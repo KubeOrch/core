@@ -1793,6 +1793,32 @@ paths:
       responses:
         '200': {description: Renewed session}
         '401': {description: Session invalid or replayed}
+  /api/agent-sessions/{sessionId}/observations:
+    post:
+      tags: [Agents]
+      operationId: ingestAgentObservations
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
+      summary: Accept a scoped read-only agent source projection
+      description: Requires the dedicated agent mTLS listener, verified registration certificate identity and current session bearer. Only normalized namespaced summaries are persisted; no desired-state mutation is performed.
+      parameters:
+        - in: path
+          name: sessionId
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentObservationBatch'
+      responses:
+        '200': {description: Projection accepted; receipt timestamp and object count}
+        '400': {description: Invalid or oversized projection}
+        '401': {description: Certificate identity or current session invalid}
+        '403': {description: "Capability, namespace, resource or scope denied"}
+        '409': {description: Observation sequence replay}
+        '503': {description: Observation persistence unavailable}
   /api/workspaces/{workspaceId}/integrations:
     get:
       x-stability-level: beta
@@ -2778,6 +2804,46 @@ components:
             $ref: "#/components/schemas/Plan"
         pageInfo:
           $ref: "#/components/schemas/PageInfo"
+      additionalProperties: false
+
+    AgentObservedObject:
+      type: object
+      required: [groupVersion, resource, namespace, name, observedAt]
+      properties:
+        groupVersion: {type: string, enum: [v1, apps/v1, batch/v1, networking.k8s.io/v1]}
+        resource: {type: string, maxLength: 64}
+        namespace: {type: string, minLength: 1, maxLength: 253}
+        name: {type: string, minLength: 1, maxLength: 253}
+        uid: {type: string, maxLength: 128}
+        resourceVersion: {type: string, maxLength: 128}
+        labels: {type: object, additionalProperties: {type: string}}
+        annotations: {type: object, additionalProperties: {type: string}}
+        fields:
+          type: object
+          description: Only whitelisted count, generation and phase summaries survive ingestion. Raw spec/data/messages are excluded.
+          additionalProperties: true
+        observedAt: {type: string, format: date-time, description: Core replaces this with its trusted receipt timestamp}
+      additionalProperties: false
+
+    AgentObservationBatch:
+      type: object
+      required: [workspaceId, environmentId, capability, sequence, snapshot, events]
+      properties:
+        workspaceId: {type: string}
+        environmentId: {type: string}
+        capability: {type: string, enum: [observe]}
+        sequence: {type: integer, format: int64, minimum: 1}
+        snapshot: {type: boolean, description: "Replace the registered source projection, including an empty snapshot"}
+        events:
+          type: array
+          maxItems: 1024
+          items:
+            type: object
+            required: [type, object]
+            properties:
+              type: {type: string, enum: [ADDED, MODIFIED, DELETED]}
+              object: {$ref: '#/components/schemas/AgentObservedObject'}
+            additionalProperties: false
       additionalProperties: false
 
     FieldViolation:
