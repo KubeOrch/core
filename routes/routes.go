@@ -141,8 +141,12 @@ func SetupRouter() *gin.Engine {
 				integrationCipher = cipher
 			}
 		}
-		integrationService := services.NewIntegrationConnectionService(repositories.NewIntegrationConnectionRepository(), integrationCipher)
+		integrationRepository := repositories.NewIntegrationConnectionRepository()
+		openCostAdapter := services.NewOpenCostAdapter(services.OpenCostAdapterConfig{AllowedHosts: strings.Split(os.Getenv("OPENCOST_ALLOWED_HOSTS"), ","), MaxRetries: 2})
+		integrationService := services.NewIntegrationConnectionService(integrationRepository, integrationCipher, openCostAdapter)
 		integrationHandler := handlers.NewIntegrationConnectionHandler(integrationService)
+		integrationDecryptor, _ := integrationCipher.(services.CredentialDecryptor)
+		openCostHandler := handlers.NewOpenCostHandler(services.NewOpenCostCostService(integrationRepository, integrationDecryptor, openCostAdapter))
 		environmentApplicationRepository := repositories.NewEnvironmentApplicationRepository()
 		environmentApplicationService := services.NewEnvironmentApplicationService(environmentApplicationRepository)
 		environmentApplicationHandler := handlers.NewEnvironmentApplicationHandler(environmentApplicationService)
@@ -171,6 +175,8 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.GET("/integrations", integrationHandler.List)
 				workspaceScoped.GET("/integrations/:integrationId", integrationHandler.Get)
+				workspaceScoped.GET("/integrations/:integrationId/opencost", openCostHandler.Detect)
+				workspaceScoped.GET("/integrations/:integrationId/costs", openCostHandler.Costs)
 				workspaceScoped.POST("/integrations", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "integration.created", integrationHandler.Create))
 				workspaceScoped.POST("/api-tokens", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.created", tokenHandler.Create))
 				workspaceScoped.POST("/api-tokens/:tokenId/rotate", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.rotated", tokenHandler.Rotate))

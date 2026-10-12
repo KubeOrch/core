@@ -12,8 +12,12 @@ import (
 
 type IntegrationConnectionRepository struct{ collection *mongo.Collection }
 
-func NewIntegrationConnectionRepository() *IntegrationConnectionRepository {
-	return &IntegrationConnectionRepository{database.IntegrationConnectionColl}
+func NewIntegrationConnectionRepository(collections ...*mongo.Collection) *IntegrationConnectionRepository {
+	collection := database.IntegrationConnectionColl
+	if len(collections) == 1 {
+		collection = collections[0]
+	}
+	return &IntegrationConnectionRepository{collection}
 }
 func (r *IntegrationConnectionRepository) FindIdempotent(c context.Context, w, actor primitive.ObjectID, key string) (models.IntegrationConnection, error) {
 	var i models.IntegrationConnection
@@ -25,6 +29,9 @@ func (r *IntegrationConnectionRepository) FindIdempotent(c context.Context, w, a
 }
 func (r *IntegrationConnectionRepository) Insert(c context.Context, i models.IntegrationConnection) error {
 	_, e := r.collection.InsertOne(c, i)
+	if mongo.IsDuplicateKeyError(e) {
+		return models.ErrDuplicateIntegrationCreationKey
+	}
 	return e
 }
 func (r *IntegrationConnectionRepository) Find(c context.Context, w, id primitive.ObjectID) (models.IntegrationConnection, error) {

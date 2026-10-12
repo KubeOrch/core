@@ -79,6 +79,8 @@ func (h *IntegrationConnectionHandler) err(c *gin.Context, e error) {
 		api.WriteProblem(c, 404, "not_found", "Integration not found", "")
 	case errors.Is(e, services.ErrInvalidIntegration):
 		api.WriteProblem(c, 400, "invalid_integration", "Invalid integration connection", "")
+	case errors.Is(e, services.ErrOpenCostInvalidConfig):
+		writeOpenCostError(c, e)
 	default:
 		api.WriteProblem(c, 500, "internal_error", "Internal server error", "")
 	}
