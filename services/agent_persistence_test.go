@@ -133,3 +133,33 @@ func TestConcurrentRevokeCannotBeOverwrittenByHeartbeat(t *testing.T) {
 	require.NotNil(t, stored.RevokedAt)
 	require.Equal(t, uint64(0), stored.LastSequence)
 }
+
+type blockedAgentSessionCreate struct {
+	*MemoryAgentStore
+	entered, release chan struct{}
+}
+
+func (s *blockedAgentSessionCreate) CreateSessionContext(ctx context.Context, v models.AgentSession) error {
+	close(s.entered)
+	<-s.release
+	return s.MemoryAgentStore.CreateSessionContext(ctx, v)
+}
+
+func TestEnrollmentCannotReturnCredentialAfterConcurrentRevocation(t *testing.T) {
+	store := &blockedAgentSessionCreate{MemoryAgentStore: NewMemoryAgentStore(), entered: make(chan struct{}), release: make(chan struct{})}
+	svc := NewAgentRegistrationService(store)
+	r, secret, err := svc.Create(primitive.NewObjectID(), primitive.NilObjectID, "ns", "agent", []string{"observe"})
+	require.NoError(t, err)
+	type result struct {
+		credential string
+		err        error
+	}
+	done := make(chan result, 1)
+	go func() { _, credential, err := svc.EnrollCredential(r.ID, secret); done <- result{credential, err} }()
+	<-store.entered
+	require.NoError(t, svc.RevokeScopedContext(context.Background(), r.WorkspaceID, r.ID))
+	close(store.release)
+	out := <-done
+	require.ErrorIs(t, out.err, ErrAgentRevoked)
+	require.Empty(t, out.credential)
+}
