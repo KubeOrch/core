@@ -218,7 +218,7 @@ func (s *AgentCostService) Request(ctx context.Context, req models.AgentCostRequ
 			continue
 		}
 		live, err := s.registration(ctx, scope)
-		if err != nil || live.Namespace != task.Namespace {
+		if err != nil || live.Namespace != task.Namespace || (!live.CurrentSessionID.IsZero() && live.CurrentSessionID != current.SessionID) {
 			return nil, nil, ErrOpenCostDisconnected
 		}
 		p := s.agents.(AgentPersistence)
