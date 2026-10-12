@@ -30,10 +30,11 @@ func NewAgentRegistrationHandler(s *services.AgentRegistrationService) *AgentReg
 }
 
 type agentCreateRequest struct {
-	Name          string   `json:"name"`
-	EnvironmentID string   `json:"environmentId"`
-	Namespace     string   `json:"namespace"`
-	Capabilities  []string `json:"capabilities"`
+	Name          string                 `json:"name"`
+	EnvironmentID string                 `json:"environmentId"`
+	Namespace     string                 `json:"namespace"`
+	Capabilities  []string               `json:"capabilities"`
+	Resources     []models.AgentResource `json:"resources"`
 }
 
 func (h *AgentRegistrationHandler) Create(c *gin.Context) {
@@ -78,7 +79,7 @@ func (h *AgentRegistrationHandler) Create(c *gin.Context) {
 			return
 		}
 	}
-	r, secret, err := h.Service.CreateContext(c.Request.Context(), w, env, req.Namespace, req.Name, req.Capabilities)
+	r, secret, err := h.Service.CreateScopedContext(c.Request.Context(), w, env, req.Namespace, req.Name, req.Capabilities, req.Resources)
 	if err != nil {
 		if errors.Is(err, services.ErrAgentPersistence) {
 			writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")

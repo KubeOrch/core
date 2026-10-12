@@ -123,6 +123,31 @@ func (s *AgentRegistrationService) Create(workspace, environment primitive.Objec
 	return s.CreateContext(context.Background(), workspace, environment, namespace, name, caps)
 }
 func (s *AgentRegistrationService) CreateContext(ctx context.Context, workspace, environment primitive.ObjectID, namespace, name string, caps []string) (models.AgentRegistration, string, error) {
+	return s.CreateScopedContext(ctx, workspace, environment, namespace, name, caps, nil)
+}
+func (s *AgentRegistrationService) CreateScopedContext(ctx context.Context, workspace, environment primitive.ObjectID, namespace, name string, caps []string, resources []models.AgentResource) (models.AgentRegistration, string, error) {
+	if strings.TrimSpace(name) == "" || len(name) > 128 || len(caps) > 32 {
+		return models.AgentRegistration{}, "", ErrAgentCapability
+	}
+	if resources != nil {
+		if environment == primitive.NilObjectID || !ValidAgentNamespace(namespace) || len(resources) == 0 || len(resources) > 13 {
+			return models.AgentRegistration{}, "", ErrAgentCapability
+		}
+		seen := map[models.AgentResource]bool{}
+		for _, resource := range resources {
+			allowed := false
+			for _, supported := range models.Stage1AgentResources() {
+				if resource == supported {
+					allowed = true
+					break
+				}
+			}
+			if !allowed || resource.Resource == "secrets" || seen[resource] {
+				return models.AgentRegistration{}, "", ErrAgentCapability
+			}
+			seen[resource] = true
+		}
+	}
 	if workspace == primitive.NilObjectID || len(caps) == 0 || len(namespace) > 253 || strings.ContainsAny(namespace, " /\\") {
 		return models.AgentRegistration{}, "", ErrAgentCapability
 	}
@@ -139,6 +164,7 @@ func (s *AgentRegistrationService) CreateContext(ctx context.Context, workspace,
 	secret := hex.EncodeToString(secretBytes)
 	now := s.now()
 	r := models.AgentRegistration{ID: primitive.NewObjectID(), WorkspaceID: workspace, EnvironmentID: environment, Namespace: namespace, Name: name, Status: models.AgentPending, Capabilities: append([]string(nil), caps...), SecretHash: hashAgentSecret(secret), EnrollmentExpiresAt: now.Add(15 * time.Minute), CreatedAt: now, UpdatedAt: now}
+	r.Resources = append([]models.AgentResource(nil), resources...)
 	p, err := s.persistence()
 	if err != nil {
 		return models.AgentRegistration{}, "", err
@@ -173,9 +199,15 @@ func (s *AgentRegistrationService) EnrollCredentialContext(ctx context.Context, 
 	if !ok {
 		return models.AgentSession{}, "", ErrAgentNotFound
 	}
-	session := models.AgentSession{ID: primitive.NewObjectID(), RegistrationID: id, WorkspaceID: r.WorkspaceID, EnvironmentID: r.EnvironmentID, Namespace: r.Namespace, Capabilities: append([]string(nil), r.Capabilities...), Resources: models.Stage1AgentResources(), CredentialHash: hashAgentSecret(credential), ExpiresAt: now.Add(s.sessionTTL), LastHeartbeat: now}
+	session := s.sessionForRegistration(r, credential, now)
 	if err := p.CreateSessionContext(ctx, session); err != nil {
 		return models.AgentSession{}, "", ErrAgentPersistence
+	}
+	if ok, err := p.SwapActiveSessionContext(ctx, id, primitive.NilObjectID, session.ID, now); err != nil || !ok {
+		if err != nil {
+			return models.AgentSession{}, "", ErrAgentPersistence
+		}
+		return models.AgentSession{}, "", ErrAgentRevoked
 	}
 	current, found, err := p.LookupRegistrationContext(ctx, id)
 	if err != nil {
@@ -183,6 +215,9 @@ func (s *AgentRegistrationService) EnrollCredentialContext(ctx context.Context, 
 	}
 	if !found || current.Status != models.AgentActive {
 		return models.AgentSession{}, "", ErrAgentRevoked
+	}
+	if current.CurrentSessionID != session.ID {
+		return models.AgentSession{}, "", ErrAgentReplay
 	}
 	return session, credential, nil
 }
@@ -212,7 +247,7 @@ func (s *AgentRegistrationService) HeartbeatContext(ctx context.Context, id prim
 		return sess, ErrAgentNotFound
 	}
 	now := s.now()
-	if r.Status == models.AgentRevoked || sess.RevokedAt != nil {
+	if r.Status == models.AgentRevoked || sess.RevokedAt != nil || (r.CurrentSessionID != primitive.NilObjectID && r.CurrentSessionID != sess.ID) {
 		return sess, ErrAgentRevoked
 	}
 	if !sess.ExpiresAt.After(now) {
@@ -284,7 +319,7 @@ func (s *AgentRegistrationService) ValidateCommand(e models.AgentCommandEnvelope
 		return sess, ErrAgentNotFound
 	}
 	now := s.now()
-	if r.Status == models.AgentRevoked || sess.RevokedAt != nil {
+	if r.Status == models.AgentRevoked || sess.RevokedAt != nil || (r.CurrentSessionID != primitive.NilObjectID && r.CurrentSessionID != sess.ID) {
 		return sess, ErrAgentRevoked
 	}
 	if !sess.ExpiresAt.After(now) || !e.ExpiresAt.After(now) || e.IssuedAt.After(now.Add(time.Minute)) {

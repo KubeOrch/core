@@ -70,6 +70,8 @@ func TestAgentMTLSEnrollmentSessionAndRevocation(t *testing.T) {
 	h := NewAgentRegistrationHandler(svc)
 	r.POST("/api/agent-registrations/:registrationId/enroll", h.Enroll)
 	r.POST("/api/agent-sessions/:sessionId/heartbeat", h.Heartbeat)
+	r.GET("/api/agent-registrations/:registrationId/resume-info", h.ResumeInfo)
+	r.POST("/api/agent-registrations/:registrationId/resume", h.Resume)
 	s := httptest.NewUnstartedServer(r)
 	s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{serverCert}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert}
 	s.StartTLS()
@@ -112,7 +114,35 @@ func TestAgentMTLSEnrollmentSessionAndRevocation(t *testing.T) {
 	require.Equal(t, 401, code, "expired session accepted")
 	session.ExpiresAt = time.Now().Add(time.Minute)
 	store.PutSession(session)
+	resp, err := c.Get(s.URL + "/api/agent-registrations/" + registration.ID.Hex() + "/resume-info")
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+	require.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	raw, err = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), enrolled.Credential)
+	require.Contains(t, string(raw), enrolled.Session.ID.Hex())
+	resumePath := "/api/agent-registrations/" + registration.ID.Hex() + "/resume"
+	code, _ = post(resumePath, "", map[string]string{})
+	require.Equal(t, 400, code, "missing CAS input accepted")
+	code, raw = post(resumePath, "", map[string]string{"expectedSessionId": enrolled.Session.ID.Hex()})
+	require.Equal(t, 200, code, string(raw))
+	var resumed struct {
+		Session    models.AgentSession `json:"session"`
+		Credential string              `json:"credential"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &resumed))
+	require.NotEqual(t, enrolled.Session.ID, resumed.Session.ID)
+	code, _ = post("/api/agent-sessions/"+enrolled.Session.ID.Hex()+"/heartbeat", "Bearer "+enrolled.Credential, map[string]uint64{"sequence": 3})
+	require.Equal(t, 401, code, "superseded bearer accepted")
+	code, _ = post(resumePath, "", map[string]string{"expectedSessionId": enrolled.Session.ID.Hex()})
+	require.Equal(t, 409, code, "CAS replay accepted")
+	code, _ = post("/api/agent-sessions/"+resumed.Session.ID.Hex()+"/heartbeat", "Bearer "+resumed.Credential, map[string]uint64{"sequence": 1})
+	require.Equal(t, 200, code)
 	require.NoError(t, svc.Revoke(registration.ID))
+	code, _ = post(resumePath, "", map[string]string{"expectedSessionId": resumed.Session.ID.Hex()})
+	require.Equal(t, 401, code, "revoked registration resumed")
 	code, raw = post("/api/agent-sessions/"+enrolled.Session.ID.Hex()+"/heartbeat", "Bearer "+enrolled.Credential, map[string]uint64{"sequence": 3})
 	require.Equal(t, 401, code)
 	require.NotContains(t, string(raw), enrolled.Credential)
@@ -127,6 +157,8 @@ func TestAgentHTTPAndWrongAudienceFailClosed(t *testing.T) {
 	r := gin.New()
 	h := NewAgentRegistrationHandler(svc)
 	r.POST("/api/agent-registrations/:registrationId/enroll", h.Enroll)
+	r.GET("/api/agent-registrations/:registrationId/resume-info", h.ResumeInfo)
+	r.POST("/api/agent-registrations/:registrationId/resume", h.Resume)
 	path := "/api/agent-registrations/" + registration.ID.Hex() + "/enroll"
 	for _, identity := range []string{"", "spiffe://another-service/agent/" + registration.ID.Hex(), agenttransport.IdentityPrefix + primitive.NewObjectID().Hex()} {
 		req := httptest.NewRequest("POST", path, strings.NewReader(`{"secret":"`+secret+`"}`))
@@ -138,6 +170,14 @@ func TestAgentHTTPAndWrongAudienceFailClosed(t *testing.T) {
 		r.ServeHTTP(w, req)
 		require.Equal(t, 401, w.Code, identity)
 		require.NotContains(t, w.Body.String(), secret)
+		for _, operation := range []struct{ method, suffix string }{{"GET", "resume-info"}, {"POST", "resume"}} {
+			attempt := httptest.NewRequest(operation.method, "/api/agent-registrations/"+registration.ID.Hex()+"/"+operation.suffix, strings.NewReader(`{"expectedSessionId":""}`))
+			attempt.TLS = req.TLS
+			attempt.Header.Set("X-Client-Cert", identity)
+			response := httptest.NewRecorder()
+			r.ServeHTTP(response, attempt)
+			require.Equal(t, 401, response.Code, operation.suffix+identity)
+		}
 	}
 	_, err = svc.Enroll(registration.ID, secret)
 	require.NoError(t, err, "unauthorized attempts consumed enrollment secret")

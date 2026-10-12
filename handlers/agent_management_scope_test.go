@@ -36,6 +36,7 @@ func agentManagementRouter(svc *services.AgentRegistrationService, role models.M
 	}}))
 	g.POST("/agent-registrations", h.Create)
 	g.POST("/agent-registrations/:registrationId/revoke", h.Revoke)
+	g.POST("/agent-registrations/:registrationId/installation-preview", h.InstallationPreview)
 	return r
 }
 

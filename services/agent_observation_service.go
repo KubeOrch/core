@@ -133,7 +133,7 @@ func (s *AgentObservationService) Get(ctx context.Context, workspace, environmen
 		return state, ErrAgentPersistence
 	}
 	state.Stale = s.now().Sub(state.ReceivedAt) > s.staleAfter
-	state.Connected = sessionOK && registrationOK && reg.Status == models.AgentActive && session.RevokedAt == nil && session.ExpiresAt.After(s.now()) && observationContains(reg.Capabilities, "observe") && observationContains(session.Capabilities, "observe") && reg.WorkspaceID == workspace && reg.EnvironmentID == environment && !state.Stale
+	state.Connected = sessionOK && registrationOK && reg.Status == models.AgentActive && (reg.CurrentSessionID == primitive.NilObjectID || reg.CurrentSessionID == state.SessionID) && session.RevokedAt == nil && session.ExpiresAt.After(s.now()) && observationContains(reg.Capabilities, "observe") && observationContains(session.Capabilities, "observe") && reg.WorkspaceID == workspace && reg.EnvironmentID == environment && !state.Stale
 	if !state.Connected {
 		state.Stale = true
 	}

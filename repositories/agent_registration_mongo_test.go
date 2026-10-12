@@ -51,6 +51,30 @@ func TestAgentMongoDurabilityCASAndRevocation(t *testing.T) {
 	require.NotEqual(t, credential, storedSession.CredentialHash)
 	require.Equal(t, r.EnvironmentID, storedSession.EnvironmentID)
 	require.Equal(t, r.Namespace, storedSession.Namespace)
+	// A process/replica restart uses the same verified registration certificate,
+	// but rotates the bearer atomically and invalidates the prior session.
+	var rotations atomic.Int32
+	var rotateWG sync.WaitGroup
+	rotateStart := make(chan struct{})
+	for i := 0; i < 12; i++ {
+		rotateWG.Add(1)
+		go func() {
+			defer rotateWG.Done()
+			<-rotateStart
+			if _, _, err := svcA.ResumeCredentialContext(ctx, r.ID, session.ID); err == nil {
+				rotations.Add(1)
+			}
+		}()
+	}
+	close(rotateStart)
+	rotateWG.Wait()
+	require.Equal(t, int32(1), rotations.Load())
+	_, _, err = svcB.AuthorizeSessionContext(ctx, session.ID, r.ID, credential)
+	require.ErrorIs(t, err, services.ErrAgentRevoked)
+	registration, err := svcB.ResumeInfoContext(ctx, r.ID)
+	require.NoError(t, err)
+	session, credential, err = svcB.ResumeCredentialContext(ctx, r.ID, registration.CurrentSessionID)
+	require.NoError(t, err)
 	var wins atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})

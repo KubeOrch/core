@@ -181,6 +181,7 @@ func APITokenRouteScope(path, method string) string {
 		"GET /integrations": "integrations:read", "GET /integrations/:integrationId": "integrations:read", "POST /integrations": "integrations:write",
 		"GET /integrations/:integrationId/opencost": "integrations:read", "GET /integrations/:integrationId/costs": "costs:read",
 		"POST /agent-registrations": "agents:write", "POST /agent-registrations/:registrationId/revoke": "agents:write",
+		"POST /agent-registrations/:registrationId/installation-preview": "agents:write",
 	}
 	return scopes[method+" "+suffix]
 }

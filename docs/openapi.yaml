@@ -1750,9 +1750,112 @@ paths:
                 environmentId: {type: string}
                 namespace: {type: string, maxLength: 253}
                 capabilities: {type: array, minItems: 1, maxItems: 32, items: {type: string, maxLength: 64}}
+                resources:
+                  type: array
+                  minItems: 1
+                  maxItems: 13
+                  description: Explicit installation grant. Requires environmentId and one DNS-label namespace. Secret reads and cluster-scoped resources are denied. Omit only for legacy registration compatibility.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [group, version, resource]
+                    properties:
+                      group: {type: string}
+                      version: {type: string, enum: [v1]}
+                      resource: {type: string}
       responses:
         '201': {description: Registration and one-time enrollment secret}
         '400': {$ref: '#/components/responses/BadRequest'}
+  /api/workspaces/{workspaceId}/agent-registrations/{registrationId}/installation-preview:
+    post:
+      tags: [Agents]
+      operationId: previewAgentInstallation
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [agents:write]
+      x-kubeorch-idempotency: not-applicable
+      security: [{bearerAuth: []}]
+      summary: Preview selected namespace RBAC and Helm installation values
+      description: Owner/admin JWT session required. Returns public configuration and references to existing Secrets, never credential values. Observe-only preview requires the persisted observe capability and explicit resource grant. Cost-only chart installation is configured manually using operator-selected service settings. Run returned command from the Agent repository checkout.
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - {in: path, name: registrationId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endpoint, releaseName, installationNamespace, imageRepository, imageDigest, tlsSecretName, controlPlaneCIDRs, controlPlanePort, kubeAPICIDRs, kubeAPIPort]
+              properties:
+                endpoint: {type: string, format: uri}
+                releaseName: {type: string}
+                installationNamespace: {type: string}
+                imageRepository: {type: string}
+                imageDigest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+                tlsSecretName: {type: string}
+                enrollmentSecretName: {type: string}
+                controlPlaneCIDRs: {type: array, minItems: 1, maxItems: 32, items: {type: string}}
+                controlPlanePort: {type: integer, minimum: 1, maximum: 65535}
+                kubeAPICIDRs: {type: array, minItems: 1, maxItems: 32, items: {type: string}}
+                kubeAPIPort: {type: integer, minimum: 1, maximum: 65535}
+      responses:
+        '200': {description: 'Helm values, Role/RoleBinding YAML, certificate identity and installation command'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '500': {$ref: '#/components/responses/APIError'}
+  /api/agent-registrations/{registrationId}/resume-info:
+    get:
+      tags: [Agents]
+      operationId: agentResumeInfo
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
+      x-kubeorch-agent-auth: verified-registration-mtls
+      security: []
+      summary: Read active registration session rotation information
+      description: Dedicated mTLS listener only. Certificate URI identity must equal registrationId. Active registration required; response is no-store and includes no credential. A bounded rotation rate limit applies.
+      parameters:
+        - {in: path, name: registrationId, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Current session identifier and public persisted registration grants}
+        '401': {$ref: '#/components/responses/APIError'}
+        '429': {$ref: '#/components/responses/APIError'}
+        '500': {$ref: '#/components/responses/APIError'}
+  /api/agent-registrations/{registrationId}/resume:
+    post:
+      tags: [Agents]
+      operationId: resumeAgentSession
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
+      x-kubeorch-agent-auth: verified-registration-mtls
+      x-kubeorch-idempotency: compare-and-swap
+      security: []
+      summary: Rotate an active registration session after restart
+      description: Dedicated mTLS listener only. Atomically swaps current session if expectedSessionId matches the active registration; old and orphan sessions cannot authorize. Grants derive exclusively from persisted registration. Revocation denies resume. Credential is show-once/no-store and stored as a hash only.
+      parameters:
+        - {in: path, name: registrationId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedSessionId]
+              properties:
+                expectedSessionId: {type: string, description: 'Current session ID from resume-info; empty only for an active registration without a session pointer.'}
+      responses:
+        '200': {description: Replacement session and show-once credential}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '429': {$ref: '#/components/responses/APIError'}
+        '500': {$ref: '#/components/responses/APIError'}
   /api/agent-registrations/{registrationId}/enroll:
     post:
       tags: [Agents]
