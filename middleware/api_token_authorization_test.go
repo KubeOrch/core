@@ -7,7 +7,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -112,4 +114,38 @@ func TestAPITokensCannotBootstrapAndInvalidNeverFallsBack(t *testing.T) {
 		}
 		require.Equal(t, expected, response.Code)
 	}
+}
+
+func TestAPITokenRouteScopeMatchesEveryWorkspaceOperationPolicy(t *testing.T) {
+	for key, want := range workspaceOperationScopes {
+		method, path, found := strings.Cut(key, " ")
+		require.True(t, found, "invalid operation policy key %q", key)
+		// Token lifecycle routes are intentionally session-only and are rejected
+		// by SessionIdentityOnly before token scope authorization runs.
+		if strings.Contains(path, "/api-tokens") {
+			continue
+		}
+		require.Equal(t, want, APITokenRouteScope(path, method), key)
+	}
+	// A newly-added route must be explicitly registered in both policy maps.
+	require.Empty(t, APITokenRouteScope("/v1/api/workspaces/:workspaceId/new-resource", http.MethodGet))
+}
+
+func TestAPITokenAuthorizationMalformedIdentityFailsClosedWithoutPanic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	workspaceID := primitive.NewObjectID()
+	router.Use(func(c *gin.Context) {
+		c.Set("apiTokenIdentity", "malformed-context-value")
+		c.Next()
+	})
+	router.GET("/v1/api/workspaces/:workspaceId", APITokenAuthorizationMiddleware(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	response := httptest.NewRecorder()
+	require.NotPanics(t, func() {
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/api/workspaces/"+workspaceID.Hex(), nil))
+	})
+	require.Equal(t, http.StatusUnauthorized, response.Code)
 }
