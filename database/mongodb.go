@@ -29,6 +29,7 @@ var (
 	NotificationChannelColl *mongo.Collection
 	NotificationColl        *mongo.Collection
 	WorkspaceColl           *mongo.Collection
+	APITokenColl            *mongo.Collection
 	EnvironmentColl         *mongo.Collection
 	ApplicationColl         *mongo.Collection
 	ArtifactColl            *mongo.Collection
@@ -84,6 +85,7 @@ func Connect() error {
 	NotificationChannelColl = Database.Collection("notification_channels")
 	NotificationColl = Database.Collection("notifications")
 	WorkspaceColl = Database.Collection("workspaces")
+	APITokenColl = Database.Collection("api_tokens")
 	EnvironmentColl = Database.Collection("environments")
 	ApplicationColl = Database.Collection("applications")
 	ArtifactColl = Database.Collection("artifacts")
@@ -232,6 +234,10 @@ func createIndexes() error {
 		logrus.Warnf("Failed to create notifications indexes: %v", err)
 	}
 
+	tokenIndexes := []mongo.IndexModel{{Keys: bson.D{{Key: "hash", Value: 1}}, Options: options.Index().SetUnique(true)}, {Keys: bson.D{{Key: "workspace_id", Value: 1}, {Key: "_id", Value: 1}}}, {Keys: bson.D{{Key: "workspace_id", Value: 1}, {Key: "user_id", Value: 1}, {Key: "_id", Value: 1}}}}
+	if _, err := APITokenColl.Indexes().CreateMany(ctx, tokenIndexes); err != nil {
+		return fmt.Errorf("failed to create API token indexes: %v", err)
+	}
 	workspaceIndexes := []mongo.IndexModel{
 		{
 			Keys: bson.D{{Key: "memberships.user_id", Value: 1}, {Key: "_id", Value: -1}},

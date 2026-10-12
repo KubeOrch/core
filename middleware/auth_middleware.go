@@ -17,11 +17,10 @@ func AuthMiddleware() gin.HandlerFunc {
 		// Log WebSocket-related requests
 		if strings.Contains(c.Request.URL.Path, "terminal") || c.GetHeader("Upgrade") == "websocket" {
 			logrus.WithFields(logrus.Fields{
-				"path":         c.Request.URL.Path,
-				"method":       c.Request.Method,
-				"upgrade":      c.GetHeader("Upgrade"),
-				"connection":   c.GetHeader("Connection"),
-				"query_params": c.Request.URL.RawQuery,
+				"path":       c.Request.URL.Path,
+				"method":     c.Request.Method,
+				"upgrade":    c.GetHeader("Upgrade"),
+				"connection": c.GetHeader("Connection"),
 			}).Info("WebSocket/Terminal request in AuthMiddleware")
 		}
 
