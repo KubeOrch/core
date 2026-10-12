@@ -177,6 +177,13 @@ func (s *AgentRegistrationService) EnrollCredentialContext(ctx context.Context, 
 	if err := p.CreateSessionContext(ctx, session); err != nil {
 		return models.AgentSession{}, "", ErrAgentPersistence
 	}
+	current, found, err := p.LookupRegistrationContext(ctx, id)
+	if err != nil {
+		return models.AgentSession{}, "", ErrAgentPersistence
+	}
+	if !found || current.Status != models.AgentActive {
+		return models.AgentSession{}, "", ErrAgentRevoked
+	}
 	return session, credential, nil
 }
 func (s *AgentRegistrationService) EnrollCredential(id primitive.ObjectID, secret string) (models.AgentSession, string, error) {
