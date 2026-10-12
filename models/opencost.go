@@ -12,6 +12,7 @@ const (
 	CostStale        CostDataStatus = "stale"
 	CostUnauthorized CostDataStatus = "unauthorized"
 	CostUnmapped     CostDataStatus = "unmapped"
+	CostUnknown      CostDataStatus = "unknown"
 )
 
 type OpenCostQueryWindow struct {

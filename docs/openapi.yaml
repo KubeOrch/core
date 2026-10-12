@@ -2085,6 +2085,78 @@ paths:
         "404": { description: Integration not found in workspace }
         "502": { description: "Provider authorization, capability, or data failure" }
         "503": { description: Provider or credential store unavailable }
+  /api/workspaces/{workspaceId}/applications/{applicationId}/manifests:
+    get:
+      tags: [Applications]
+      operationId: exportApplicationManifests
+      summary: Generate managed manifests from saved application nodes
+      description: Read-only generation of desiredState.nodes. Nodes use existing WorkflowNode identity/type/position/data with exactly one data.manifest or data.templateValues object. Core templates are selected by an allowlisted node type. Reserved labels and server-derived revision are stamped on resource and Pod template metadata. Conflicting identities and invalid selectors are rejected. No Kubernetes apply is performed.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [applications:read]
+      security:
+        - bearerAuth: []
+        - apiTokenAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: Generated managed YAML and deterministic canvas component mapping
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationManifestResponse" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+  /api/workspaces/{workspaceId}/applications/{applicationId}/costs:
+    get:
+      tags: [Applications]
+      operationId: queryApplicationObservedCosts
+      summary: Query observed cost for exactly one application and environment
+      description: Application and environment identities come from the saved workspace-owned application. Both current and seven-day prior raw allocations require matching canonical application/environment labels before totals, efficiency or comparison. Missing allocation data is distinct from observed zero. Supports environment-restricted API tokens.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [costs:read]
+      security:
+        - bearerAuth: []
+        - apiTokenAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/ApplicationId"
+        - name: integrationId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: start
+          in: query
+          schema: { type: string, format: date-time }
+        - name: end
+          in: query
+          schema: { type: string, format: date-time }
+        - name: sevenDay
+          in: query
+          schema: { type: boolean, default: true }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
+      responses:
+        "200":
+          description: Scoped observed costs and per-node component mapping with explicit data quality
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationCostResponse" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
 components:
   securitySchemes:
     apiTokenAuth:
@@ -2183,6 +2255,42 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    ApplicationComponent:
+      type: object
+      required: [nodeId, componentLabel]
+      properties:
+        nodeId: { type: string }
+        componentLabel: { type: string, maxLength: 63 }
+    ApplicationManifestResponse:
+      type: object
+      required: [workspaceId, applicationId, environmentId, revision, components, manifests, yaml]
+      properties:
+        workspaceId: { type: string }
+        applicationId: { type: string }
+        environmentId: { type: string }
+        revision: { type: string, description: Deterministic server-derived desired-state revision used as kubeorch.io/release. }
+        components: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/ApplicationComponent" } }
+        manifests: { type: array, items: { type: object, additionalProperties: true } }
+        yaml: { type: string, description: Generated manifests separated with YAML document separators. }
+    ApplicationComponentCost:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationComponent"
+        - type: object
+          required: [status]
+          properties:
+            status: { $ref: "#/components/schemas/CostDataStatus" }
+            cost: { type: number, description: Omitted when no observed amount is available; zero is an observed amount. }
+    ApplicationCostResponse:
+      type: object
+      required: [workspaceId, applicationId, environmentId, integrationId, costs, components, unmappedComponentCount]
+      properties:
+        workspaceId: { type: string }
+        applicationId: { type: string }
+        environmentId: { type: string }
+        integrationId: { type: string }
+        costs: { $ref: "#/components/schemas/OpenCostCostResponse" }
+        components: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/ApplicationComponentCost" } }
+        unmappedComponentCount: { type: integer, minimum: 0, description: Matching application allocations whose component label does not identify a saved canvas node. }
     OpenCostDiscoveryResponse:
       type: object
       required: [provider, status, capabilities, retrievedAt]
@@ -2194,7 +2302,7 @@ components:
         retrievedAt: { type: string, format: date-time }
     CostDataStatus:
       type: string
-      enum: [available, unavailable, stale, unauthorized, unmapped]
+      enum: [available, unavailable, stale, unauthorized, unmapped, unknown]
     OpenCostQueryWindow:
       type: object
       required: [start, end]

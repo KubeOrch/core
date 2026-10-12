@@ -115,7 +115,7 @@ func resolveTokenEnvironment(c *gin.Context, resolver APITokenResourceResolver) 
 	case "/v1/api/workspaces/:workspaceId/environments/:environmentId":
 		id, ok := parse("environmentId")
 		return id, ok
-	case "/v1/api/workspaces/:workspaceId/applications/:applicationId", "/v1/api/workspaces/:workspaceId/applications/:applicationId/releases":
+	case "/v1/api/workspaces/:workspaceId/applications/:applicationId", "/v1/api/workspaces/:workspaceId/applications/:applicationId/releases", "/v1/api/workspaces/:workspaceId/applications/:applicationId/manifests", "/v1/api/workspaces/:workspaceId/applications/:applicationId/costs":
 		if resolver == nil {
 			return primitive.NilObjectID, false
 		}
@@ -174,6 +174,7 @@ func APITokenRouteScope(path, method string) string {
 		"GET /members": "memberships:read", "POST /members": "memberships:write", "PATCH /members/:memberId": "memberships:write", "DELETE /members/:memberId": "memberships:write",
 		"GET /environments": "environments:read", "POST /environments": "environments:write", "GET /environments/:environmentId": "environments:read", "PATCH /environments/:environmentId": "environments:write",
 		"GET /applications": "applications:read", "POST /applications": "applications:write", "GET /applications/:applicationId": "applications:read", "PATCH /applications/:applicationId": "applications:write", "DELETE /applications/:applicationId": "applications:write",
+		"GET /applications/:applicationId/manifests": "applications:read", "GET /applications/:applicationId/costs": "costs:read",
 		"GET /artifacts": "artifacts:read", "POST /artifacts": "artifacts:write", "GET /artifacts/:artifactId": "artifacts:read",
 		"GET /applications/:applicationId/releases": "releases:read", "POST /applications/:applicationId/releases": "releases:write", "GET /applications/:applicationId/releases/:releaseId": "releases:read",
 		"GET /plans": "plans:read", "POST /plans": "plans:write", "GET /plans/:planId": "plans:read", "POST /plans/:planId/approval-requests": "plans:write", "POST /plans/:planId/decisions": "plans:approve",

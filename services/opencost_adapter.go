@@ -167,6 +167,8 @@ type OpenCostQuery struct {
 	Start           time.Time
 	End             time.Time
 	WorkspaceID     string
+	ApplicationID   string
+	EnvironmentID   string
 	GroupBy         []string
 	Limit           int
 	IncludeSevenDay bool
@@ -202,6 +204,9 @@ func (a *OpenCostAdapter) Query(ctx context.Context, credentials map[string]stri
 	if query.WorkspaceID == "" {
 		return models.OpenCostCostResponse{}, fmt.Errorf("%w: workspace is required", ErrOpenCostInvalidWindow)
 	}
+	if query.ApplicationID != "" && query.EnvironmentID == "" {
+		return models.OpenCostCostResponse{}, fmt.Errorf("%w: application requires an environment", ErrOpenCostInvalidWindow)
+	}
 	for _, dimension := range query.GroupBy {
 		if !validOpenCostDimension(dimension) {
 			return models.OpenCostCostResponse{}, fmt.Errorf("%w: unsupported dimension", ErrOpenCostInvalidWindow)
@@ -232,7 +237,7 @@ func (a *OpenCostAdapter) Query(ctx context.Context, credentials map[string]stri
 		current.Source.AttributionDimensions = []string{"workspace", "application", "environment", "component", "release"}
 	}
 	if query.IncludeSevenDay {
-		previous := OpenCostQuery{Start: window.Start.Add(-7 * 24 * time.Hour), End: window.End.Add(-7 * 24 * time.Hour), WorkspaceID: query.WorkspaceID, GroupBy: query.GroupBy, Limit: query.Limit}
+		previous := OpenCostQuery{Start: window.Start.Add(-7 * 24 * time.Hour), End: window.End.Add(-7 * 24 * time.Hour), WorkspaceID: query.WorkspaceID, ApplicationID: query.ApplicationID, EnvironmentID: query.EnvironmentID, GroupBy: query.GroupBy, Limit: query.Limit}
 		prior, priorErr := a.queryWindow(ctx, base, token, currency, OpenCostQueryWindow{Start: previous.Start, End: previous.End}, previous)
 		if priorErr != nil {
 			current.SevenDay = &models.CostComparison{Status: statusForCostError(priorErr), Currency: current.Currency, CurrentWindow: window, PreviousWindow: OpenCostQueryWindow{Start: previous.Start, End: previous.End}}
@@ -282,7 +287,7 @@ func (a *OpenCostAdapter) queryWindow(ctx context.Context, base *url.URL, token,
 	if response.StatusCode == http.StatusNoContent {
 		return models.OpenCostCostResponse{}, ErrOpenCostUnavailable
 	}
-	result, err := parseAllocationResponse(body, query.WorkspaceID, currency, window, a.now())
+	result, err := parseScopedAllocationResponse(body, query, currency, window, a.now())
 	if err != nil {
 		return models.OpenCostCostResponse{}, err
 	}
@@ -495,6 +500,11 @@ func discoverVersion(body []byte) string {
 }
 
 func parseAllocationResponse(body []byte, workspaceID, configuredCurrency string, window OpenCostQueryWindow, retrieved time.Time) (models.OpenCostCostResponse, error) {
+	return parseScopedAllocationResponse(body, OpenCostQuery{WorkspaceID: workspaceID}, configuredCurrency, window, retrieved)
+}
+
+func parseScopedAllocationResponse(body []byte, query OpenCostQuery, configuredCurrency string, window OpenCostQueryWindow, retrieved time.Time) (models.OpenCostCostResponse, error) {
+	workspaceID := query.WorkspaceID
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return models.OpenCostCostResponse{}, fmt.Errorf("%w: invalid allocation JSON", ErrOpenCostUnavailable)
@@ -551,7 +561,21 @@ func parseAllocationResponse(body []byte, workspaceID, configuredCurrency string
 	unmapped := false
 	stale := false
 	for _, raw := range allocations {
+		if err := rejectCanonicalAliasConflicts(raw); err != nil {
+			return models.OpenCostCostResponse{}, err
+		}
 		item := parseRawAllocation(raw, currency)
+		if query.EnvironmentID != "" {
+			canonicalWorkspace := canonicalAllocationWorkspace(raw)
+			if canonicalWorkspace == "" {
+				unmapped = true
+				continue
+			}
+			if canonicalWorkspace != workspaceID {
+				continue
+			}
+			item.Attribution.WorkspaceID = canonicalWorkspace
+		}
 		if workspaceID != "" && item.Attribution.WorkspaceID != "" && item.Attribution.WorkspaceID != workspaceID {
 			continue
 		}
@@ -560,6 +584,20 @@ func parseAllocationResponse(body []byte, workspaceID, configuredCurrency string
 		if workspaceID != "" && item.Attribution.WorkspaceID == "" {
 			unmapped = true
 			continue
+		}
+		if query.EnvironmentID != "" {
+			application, environment := canonicalAllocationScope(raw)
+			if environment == "" || query.ApplicationID != "" && application == "" {
+				unmapped = true
+				continue
+			}
+			if environment != query.EnvironmentID || query.ApplicationID != "" && application != query.ApplicationID {
+				continue
+			}
+			if application != "" {
+				item.Attribution.Application = application
+			}
+			item.Attribution.Environment = environment
 		}
 		if _, hasCost := firstNumberOK(raw.Data, "totalCost", "cost"); !hasCost {
 			return models.OpenCostCostResponse{}, fmt.Errorf("%w: allocation cost missing", ErrOpenCostUnavailable)
@@ -606,6 +644,43 @@ type rawAllocation struct {
 	Data map[string]json.RawMessage
 }
 
+func canonicalAllocationScope(raw rawAllocation) (string, string) {
+	var properties struct {
+		Labels map[string]string `json:"labels"`
+	}
+	if json.Unmarshal(raw.Data["properties"], &properties) != nil {
+		return "", ""
+	}
+	return firstProperty(properties.Labels, "kubeorch.io/application-id", "kubeorch_io_application_id"), firstProperty(properties.Labels, "kubeorch.io/environment-id", "kubeorch_io_environment_id")
+}
+
+func canonicalAllocationWorkspace(raw rawAllocation) string {
+	var properties struct {
+		Labels map[string]string `json:"labels"`
+	}
+	if json.Unmarshal(raw.Data["properties"], &properties) != nil {
+		return ""
+	}
+	return firstProperty(properties.Labels, "kubeorch.io/workspace-id", "kubeorch_io_workspace_id")
+}
+
+func rejectCanonicalAliasConflicts(raw rawAllocation) error {
+	var properties struct {
+		Labels map[string]string `json:"labels"`
+	}
+	if json.Unmarshal(raw.Data["properties"], &properties) != nil {
+		return nil
+	}
+	for _, suffix := range []string{"workspace-id", "application-id", "environment-id", "component", "release"} {
+		canonical, hasCanonical := properties.Labels["kubeorch.io/"+suffix]
+		sanitized, hasSanitized := properties.Labels["kubeorch_io_"+strings.ReplaceAll(suffix, "-", "_")]
+		if hasCanonical && hasSanitized && canonical != sanitized {
+			return fmt.Errorf("%w: conflicting canonical attribution labels", ErrOpenCostUnavailable)
+		}
+	}
+	return nil
+}
+
 func parseRawAllocation(raw rawAllocation, currency string) models.CostAllocation {
 	properties := map[string]string{}
 	if rawProperties := raw.Data["properties"]; len(rawProperties) > 0 {
@@ -627,7 +702,7 @@ func parseRawAllocation(raw rawAllocation, currency string) models.CostAllocatio
 			}
 		}
 	}
-	attribution := models.CostAttribution{Status: models.CostAvailable, WorkspaceID: firstProperty(properties, "kubeorch.io/workspace-id", "kubeorch.io/workspace", "workspace_id", "workspace"), Application: firstProperty(properties, "kubeorch.io/application-id", "kubeorch.io/application", "application", "app", "app.kubernetes.io/name"), Environment: firstProperty(properties, "kubeorch.io/environment-id", "kubeorch.io/environment", "environment", "env", "namespace"), Component: firstProperty(properties, "kubeorch.io/component", "component", "app.kubernetes.io/component", "workload", "controller"), Release: firstProperty(properties, "kubeorch.io/release", "release", "app.kubernetes.io/version", "version")}
+	attribution := models.CostAttribution{Status: models.CostAvailable, WorkspaceID: firstProperty(properties, "kubeorch.io/workspace-id", "kubeorch_io_workspace_id", "kubeorch.io/workspace", "workspace_id", "workspace"), Application: firstProperty(properties, "kubeorch.io/application-id", "kubeorch_io_application_id", "kubeorch.io/application", "application", "app", "app.kubernetes.io/name"), Environment: firstProperty(properties, "kubeorch.io/environment-id", "kubeorch_io_environment_id", "kubeorch.io/environment", "environment", "env", "namespace"), Component: firstProperty(properties, "kubeorch.io/component", "kubeorch_io_component", "component", "app.kubernetes.io/component", "workload", "controller"), Release: firstProperty(properties, "kubeorch.io/release", "kubeorch_io_release", "release", "app.kubernetes.io/version", "version")}
 	if attribution.Application == "" || attribution.Environment == "" {
 		attribution.Status = models.CostUnmapped
 		attribution.UnmappedKeys = []string{}

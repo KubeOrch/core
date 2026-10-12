@@ -56,6 +56,8 @@ var workspaceOperationScopes = map[string]string{
 	"POST /v1/api/workspaces/:workspaceId/api-tokens":                                               "tokens:manage-self",
 	"POST /v1/api/workspaces/:workspaceId/api-tokens/:tokenId/rotate":                               "tokens:manage-self",
 	"POST /v1/api/workspaces/:workspaceId/api-tokens/:tokenId/revoke":                               "tokens:manage-self",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/manifests":                     "applications:read",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/costs":                         "costs:read",
 }
 
 // WorkspaceRoleMiddleware must run after canonical membership lookup and before
