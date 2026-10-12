@@ -33,6 +33,12 @@ type IntegrationReplayStore interface {
 type CredentialCipher interface {
 	Encrypt(map[string]string) (string, error)
 }
+type UnconfiguredCredentialCipher struct{}
+
+func (UnconfiguredCredentialCipher) Encrypt(map[string]string) (string, error) {
+	return "", errors.New("integration credential encryption is not configured")
+}
+
 type AESCredentialCipher struct{ aead cipher.AEAD }
 
 func NewAESCredentialCipher(key []byte) (*AESCredentialCipher, error) {

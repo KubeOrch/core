@@ -134,11 +134,13 @@ func SetupRouter() *gin.Engine {
 		tokenService := services.NewAPITokenService(repositories.NewAPITokenRepository(), repositories.NewEnvironmentApplicationRepository())
 		tokenHandler := handlers.NewAPITokenHandler(tokenService)
 		integrationKey := os.Getenv("ENCRYPTION_KEY")
-		if integrationKey == "" {
-			integrationKey = "integration-credentials-unconfigured"
+		var integrationCipher services.CredentialCipher = services.UnconfiguredCredentialCipher{}
+		if integrationKey != "" {
+			integrationDigest := sha256.Sum256([]byte(integrationKey))
+			if cipher, cipherErr := services.NewAESCredentialCipher(integrationDigest[:]); cipherErr == nil {
+				integrationCipher = cipher
+			}
 		}
-		integrationDigest := sha256.Sum256([]byte(integrationKey))
-		integrationCipher, _ := services.NewAESCredentialCipher(integrationDigest[:])
 		integrationService := services.NewIntegrationConnectionService(repositories.NewIntegrationConnectionRepository(), integrationCipher)
 		integrationHandler := handlers.NewIntegrationConnectionHandler(integrationService)
 		environmentApplicationRepository := repositories.NewEnvironmentApplicationRepository()
