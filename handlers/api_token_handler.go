@@ -94,6 +94,8 @@ func tokenProblem(c *gin.Context, err error) {
 		api.WriteProblem(c, 400, "invalid_request", "Invalid token request", "Provide a name, unique supported scopes, and an expiry within one year.")
 	case errors.Is(err, repositories.ErrAPITokenNotFound):
 		api.WriteProblem(c, 404, "resource_not_found", "Resource not found", "The requested resource was not found.")
+	case errors.Is(err, services.ErrAPITokenForbidden):
+		api.WriteProblem(c, 403, "token_operation_forbidden", "Operation forbidden", "The current workspace role cannot perform this token operation.")
 	case errors.Is(err, repositories.ErrInvalidCursor):
 		api.WriteProblem(c, 400, "invalid_pagination", "Invalid pagination", "The cursor is invalid for this collection.")
 	default:

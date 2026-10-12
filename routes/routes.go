@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -12,7 +13,45 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/viper"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
+
+type apiTokenResourceResolver struct {
+	applications *repositories.EnvironmentApplicationRepository
+	artifacts    *repositories.ArtifactReleaseRepository
+	plans        *repositories.PlanApprovalRepository
+}
+
+func (r apiTokenResourceResolver) ResolveApplicationEnvironment(ctx context.Context, w, id primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	a, err := r.applications.GetApplication(ctx, w, id)
+	if err != nil || a == nil {
+		return primitive.NilObjectID, false, err
+	}
+	return a.EnvironmentID, true, nil
+}
+func (r apiTokenResourceResolver) ResolveArtifactEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	return primitive.NilObjectID, false, nil
+}
+func (r apiTokenResourceResolver) ResolveReleaseEnvironment(ctx context.Context, w, appID, releaseID primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	rel, err := r.artifacts.GetRelease(ctx, w, appID, releaseID)
+	if err != nil || rel == nil {
+		return primitive.NilObjectID, false, err
+	}
+	a, err := r.applications.GetApplication(ctx, w, rel.ApplicationID)
+	if err != nil || a == nil {
+		return primitive.NilObjectID, false, err
+	}
+	return a.EnvironmentID, true, nil
+}
+func (r apiTokenResourceResolver) ResolvePlanEnvironment(ctx context.Context, w, id primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	p, err := r.plans.GetPlan(ctx, w, id)
+	if err != nil || p == nil {
+		return primitive.NilObjectID, false, err
+	}
+	return p.EnvironmentID, true, nil
+}
+
+var _ middleware.APITokenResourceResolver = apiTokenResourceResolver{}
 
 func SetupRouter() *gin.Engine {
 	r := gin.New()
@@ -110,7 +149,7 @@ func SetupRouter() *gin.Engine {
 			workspaces.GET("", middleware.SessionIdentityOnly(), workspaceHandler.List)
 
 			workspaceScoped := workspaces.Group("/:workspaceId")
-			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddleware(auditService))
+			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.POST("/api-tokens", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.created", tokenHandler.Create))
