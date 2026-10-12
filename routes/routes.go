@@ -2,6 +2,8 @@ package routes
 
 import (
 	"context"
+	"crypto/sha256"
+	"os"
 	"strings"
 	"time"
 
@@ -131,6 +133,14 @@ func SetupRouter() *gin.Engine {
 		workspaceHandler := handlers.NewWorkspaceHandler(workspaceService)
 		tokenService := services.NewAPITokenService(repositories.NewAPITokenRepository(), repositories.NewEnvironmentApplicationRepository())
 		tokenHandler := handlers.NewAPITokenHandler(tokenService)
+		integrationKey := os.Getenv("ENCRYPTION_KEY")
+		if integrationKey == "" {
+			integrationKey = "integration-credentials-unconfigured"
+		}
+		integrationDigest := sha256.Sum256([]byte(integrationKey))
+		integrationCipher, _ := services.NewAESCredentialCipher(integrationDigest[:])
+		integrationService := services.NewIntegrationConnectionService(repositories.NewIntegrationConnectionRepository(), integrationCipher)
+		integrationHandler := handlers.NewIntegrationConnectionHandler(integrationService)
 		environmentApplicationRepository := repositories.NewEnvironmentApplicationRepository()
 		environmentApplicationService := services.NewEnvironmentApplicationService(environmentApplicationRepository)
 		environmentApplicationHandler := handlers.NewEnvironmentApplicationHandler(environmentApplicationService)
@@ -152,6 +162,9 @@ func SetupRouter() *gin.Engine {
 			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
+				workspaceScoped.GET("/integrations", integrationHandler.List)
+				workspaceScoped.GET("/integrations/:integrationId", integrationHandler.Get)
+				workspaceScoped.POST("/integrations", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "integration.created", integrationHandler.Create))
 				workspaceScoped.POST("/api-tokens", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.created", tokenHandler.Create))
 				workspaceScoped.POST("/api-tokens/:tokenId/rotate", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.rotated", tokenHandler.Rotate))
 				workspaceScoped.POST("/api-tokens/:tokenId/revoke", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.revoked", tokenHandler.Revoke))

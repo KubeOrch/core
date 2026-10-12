@@ -1,0 +1,49 @@
+package repositories
+
+import (
+	"context"
+	"errors"
+	"github.com/KubeOrch/core/database"
+	"github.com/KubeOrch/core/models"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
+)
+
+type IntegrationConnectionRepository struct{ collection *mongo.Collection }
+
+func NewIntegrationConnectionRepository() *IntegrationConnectionRepository {
+	return &IntegrationConnectionRepository{database.IntegrationConnectionColl}
+}
+func (r *IntegrationConnectionRepository) Insert(c context.Context, i models.IntegrationConnection) error {
+	_, e := r.collection.InsertOne(c, i)
+	return e
+}
+func (r *IntegrationConnectionRepository) Find(c context.Context, w, id primitive.ObjectID) (models.IntegrationConnection, error) {
+	var i models.IntegrationConnection
+	e := r.collection.FindOne(c, bson.M{"_id": id, "workspace_id": w}).Decode(&i)
+	if errors.Is(e, mongo.ErrNoDocuments) {
+		return i, models.ErrIntegrationNotFound
+	}
+	return i, e
+}
+func (r *IntegrationConnectionRepository) List(c context.Context, w primitive.ObjectID) ([]models.IntegrationConnection, error) {
+	cur, e := r.collection.Find(c, bson.M{"workspace_id": w})
+	if e != nil {
+		return nil, e
+	}
+	defer cur.Close(c)
+	var out []models.IntegrationConnection
+	e = cur.All(c, &out)
+	return out, e
+}
+func (r *IntegrationConnectionRepository) Update(c context.Context, i models.IntegrationConnection) error {
+	res, e := r.collection.ReplaceOne(c, bson.M{"_id": i.ID, "workspace_id": i.WorkspaceID}, i)
+	if e != nil {
+		return e
+	}
+	if res.MatchedCount == 0 {
+		return models.ErrIntegrationNotFound
+	}
+	return nil
+}
