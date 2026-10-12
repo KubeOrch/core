@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/KubeOrch/core/database"
-	"github.com/KubeOrch/core/handlers"
 	"github.com/KubeOrch/core/pkg/agenttransport"
 	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/repositories"
@@ -116,18 +115,16 @@ func main() {
 	}
 
 	// The optional agent listener terminates mTLS in Core. It exposes only
-	// enrollment and heartbeat routes and never trusts forwarded TLS headers.
+	// enrollment, heartbeat and observation routes; forwarded TLS headers do not
+	// establish agent identity.
 	var agentSrv *http.Server
 	if addr := os.Getenv("AGENT_TLS_ADDR"); addr != "" {
 		tlsConf, err := agenttransport.ServerTLSConfig(os.Getenv("AGENT_TLS_CERT_FILE"), os.Getenv("AGENT_TLS_KEY_FILE"), os.Getenv("AGENT_TLS_CLIENT_CA_FILE"))
 		if err != nil {
 			logrus.Fatalf("Invalid agent TLS configuration: %v", err)
 		}
-		agentRouter := gin.New()
-		agentRouter.Use(gin.Recovery())
-		agentHandler := handlers.NewAgentRegistrationHandler(services.NewAgentRegistrationService(repositories.NewAgentRegistrationRepository()))
-		agentRouter.POST("/api/agent-registrations/:registrationId/enroll", agentHandler.Enroll)
-		agentRouter.POST("/api/agent-sessions/:sessionId/heartbeat", agentHandler.Heartbeat)
+		agentStore := repositories.NewAgentRegistrationRepository()
+		agentRouter := routes.NewAgentMTLSRouter(services.NewAgentRegistrationService(agentStore), services.NewAgentObservationService(agentStore, repositories.NewAgentObservationRepository(database.Database)))
 		agentSrv = &http.Server{Addr: addr, Handler: agentRouter, TLSConfig: tlsConf, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 		go func() {
 			if err := agentSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
