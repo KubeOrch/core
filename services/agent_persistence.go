@@ -157,5 +157,6 @@ func (s *AgentRegistrationService) AuthorizeSessionContext(ctx context.Context, 
 		return sess, r, ErrAgentExpired
 	}
 	sess.Resources = effectiveAgentResources(sess.Resources, r.Resources)
+	sess.Capabilities = effectiveAgentCapabilities(sess.Capabilities, r.Capabilities)
 	return sess, r, nil
 }

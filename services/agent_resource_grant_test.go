@@ -89,3 +89,48 @@ func TestLiveResourceGrantRemovalEmptyAndWideningWithoutSessionExpansion(t *test
 		t.Fatalf("legacy fallback expanded session: %v", err)
 	}
 }
+
+func TestLiveObserveCapabilityRemovalPreservesCostsWithoutSessionExpansion(t *testing.T) {
+	ctx := context.Background()
+	store := services.NewMemoryAgentStore()
+	agents := services.NewAgentRegistrationService(store)
+	r, secret, err := agents.CreateScopedContext(ctx, primitive.NewObjectID(), primitive.NewObjectID(), "observed", "agent", []string{"observe"}, []models.AgentResource{{Version: "v1", Resource: "pods"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, bearer, err := agents.EnrollCredentialContext(ctx, r.ID, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed a persisted mixed Observe/cost fixture. The companion feature owns
+	// costs.read creation; this test exercises shared authorization independently.
+	session.Capabilities = []string{"observe", "costs.read"}
+	store.PutSession(session)
+	registration, _ := store.GetRegistration(r.ID)
+	registration.Capabilities = []string{"costs.read"}
+	store.PutRegistration(registration)
+	response, err := agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 1)
+	if err != nil || !reflect.DeepEqual(response.Capabilities, []string{"costs.read"}) {
+		t.Fatalf("heartbeat did not remove Observe: %#v %v", response.Capabilities, err)
+	}
+	response, _, err = agents.AuthorizeSessionContext(ctx, session.ID, r.ID, bearer)
+	if err != nil || !reflect.DeepEqual(response.Capabilities, []string{"costs.read"}) {
+		t.Fatalf("shared auth did not remove Observe: %#v %v", response.Capabilities, err)
+	}
+	registration.Capabilities = []string{"costs.read", "metrics"}
+	store.PutRegistration(registration)
+	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 2)
+	if err != nil || !reflect.DeepEqual(response.Capabilities, []string{"costs.read"}) {
+		t.Fatalf("new registration capability expanded original session: %#v %v", response.Capabilities, err)
+	}
+	persisted, _ := store.GetSession(session.ID)
+	if !reflect.DeepEqual(persisted.Capabilities, []string{"observe", "costs.read"}) {
+		t.Fatal("stored original capability bound changed")
+	}
+	registration.Capabilities = []string{}
+	store.PutRegistration(registration)
+	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 3)
+	if err != nil || response.Capabilities == nil || len(response.Capabilities) != 0 {
+		t.Fatalf("empty capability grant not denied: %#v %v", response.Capabilities, err)
+	}
+}

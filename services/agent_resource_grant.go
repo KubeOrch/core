@@ -24,3 +24,22 @@ func effectiveAgentResources(session, registration []models.AgentResource) []mod
 	}
 	return effective
 }
+
+// Capabilities can narrow during a lease without creating a new session.
+// The persisted session retains its original upper bound; adding a capability
+// to a registration cannot add it to an already issued session.
+func effectiveAgentCapabilities(session, registration []string) []string {
+	allowed := make(map[string]bool, len(registration))
+	for _, capability := range registration {
+		allowed[capability] = true
+	}
+	effective := []string{}
+	seen := make(map[string]bool, len(session))
+	for _, capability := range session {
+		if allowed[capability] && !seen[capability] {
+			effective = append(effective, capability)
+			seen[capability] = true
+		}
+	}
+	return effective
+}

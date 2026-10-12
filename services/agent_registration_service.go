@@ -264,6 +264,7 @@ func (s *AgentRegistrationService) HeartbeatContext(ctx context.Context, id prim
 		return models.AgentSession{}, ErrAgentReplay
 	}
 	updated.Resources = effectiveAgentResources(updated.Resources, r.Resources)
+	updated.Capabilities = effectiveAgentCapabilities(updated.Capabilities, r.Capabilities)
 	return updated, nil
 }
 func (s *AgentRegistrationService) HeartbeatAuthenticated(id primitive.ObjectID, credential string, seq uint64) (models.AgentSession, error) {
@@ -330,7 +331,7 @@ func (s *AgentRegistrationService) ValidateCommand(e models.AgentCommandEnvelope
 		return sess, ErrAgentReplay
 	}
 	allowed := false
-	for _, c := range sess.Capabilities {
+	for _, c := range effectiveAgentCapabilities(sess.Capabilities, r.Capabilities) {
 		if c == e.Capability {
 			allowed = true
 			break
