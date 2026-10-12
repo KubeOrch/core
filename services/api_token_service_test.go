@@ -203,3 +203,19 @@ func TestAPITokenEnvironmentMustBelongToWorkspace(t *testing.T) {
 	_, err = s.Create(ctx, w, u, r)
 	require.NoError(t, err)
 }
+
+func TestAPITokenRotateRechecksCurrentRoleScopes(t *testing.T) {
+	s, store, w, u := tokenFixture()
+	ctx := context.Background()
+	input := tokenInput(s)
+	input.Scopes = []string{"applications:write"}
+	created, err := s.Create(ctx, w, u, input)
+	require.NoError(t, err)
+	id, _ := primitive.ObjectIDFromHex(created.Token.ID)
+	_, err = s.RotateForRole(ctx, w, u, id, models.MembershipRoleViewer)
+	require.ErrorIs(t, err, ErrAPITokenForbidden)
+	require.Equal(t, 0, store.tokens[id].RotationCount)
+	_, err = s.RotateForRole(ctx, w, u, id, models.MembershipRoleOperator)
+	require.NoError(t, err)
+	require.Equal(t, 1, store.tokens[id].RotationCount)
+}
