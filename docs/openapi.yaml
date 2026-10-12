@@ -1932,7 +1932,8 @@ components:
         maxLength: 128
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
-  schemas:`n    IntegrationConnectionResponse:
+  schemas:
+    IntegrationConnectionResponse:
       type: object
       required: [id, workspaceId, provider, name, status, credentialConfigured]
       properties:
