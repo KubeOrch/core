@@ -15,6 +15,14 @@ type IntegrationConnectionRepository struct{ collection *mongo.Collection }
 func NewIntegrationConnectionRepository() *IntegrationConnectionRepository {
 	return &IntegrationConnectionRepository{database.IntegrationConnectionColl}
 }
+func (r *IntegrationConnectionRepository) FindIdempotent(c context.Context, w, actor primitive.ObjectID, key string) (models.IntegrationConnection, error) {
+	var i models.IntegrationConnection
+	e := r.collection.FindOne(c, bson.M{"workspace_id": w, "created_by": actor, "idempotency_key": key}).Decode(&i)
+	if errors.Is(e, mongo.ErrNoDocuments) {
+		return i, models.ErrIntegrationNotFound
+	}
+	return i, e
+}
 func (r *IntegrationConnectionRepository) Insert(c context.Context, i models.IntegrationConnection) error {
 	_, e := r.collection.InsertOne(c, i)
 	return e

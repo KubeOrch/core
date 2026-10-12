@@ -27,6 +27,9 @@ type IntegrationConnectionStore interface {
 	List(context.Context, primitive.ObjectID) ([]models.IntegrationConnection, error)
 	Update(context.Context, models.IntegrationConnection) error
 }
+type IntegrationReplayStore interface {
+	FindIdempotent(context.Context, primitive.ObjectID, primitive.ObjectID, string) (models.IntegrationConnection, error)
+}
 type CredentialCipher interface {
 	Encrypt(map[string]string) (string, error)
 }
@@ -117,6 +120,18 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 		return prior.response, nil
 	}
 	s.replayMu.Unlock()
+	if persisted, ok := s.store.(IntegrationReplayStore); ok {
+		if prior, err := persisted.FindIdempotent(ctx, w, actor, key); err == nil {
+			response := prior.Response()
+			if prior.RequestHash != hash {
+				return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
+			}
+			s.replayMu.Lock()
+			s.replay[replayKey] = integrationReplay{hash: hash, response: response}
+			s.replayMu.Unlock()
+			return response, nil
+		}
+	}
 	r.Provider = strings.TrimSpace(r.Provider)
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Provider == "" || len(r.Provider) > 80 || r.Name == "" || len(r.Name) > 120 {
@@ -138,7 +153,7 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 		caps = append(caps, result.Capabilities...)
 		perms = append(perms, result.Permissions...)
 	}
-	item := models.IntegrationConnection{ID: primitive.NewObjectID(), WorkspaceID: w, Provider: r.Provider, Name: r.Name, Status: status, Capabilities: caps, Permissions: perms, EncryptedCredentials: enc, CredentialConfigured: len(r.Credentials) > 0, CreatedAt: now, UpdatedAt: now}
+	item := models.IntegrationConnection{ID: primitive.NewObjectID(), WorkspaceID: w, CreatedBy: actor, IdempotencyKey: key, RequestHash: hash, Provider: r.Provider, Name: r.Name, Status: status, Capabilities: caps, Permissions: perms, EncryptedCredentials: enc, CredentialConfigured: len(r.Credentials) > 0, CreatedAt: now, UpdatedAt: now}
 	if err := s.store.Insert(ctx, item); err != nil {
 		return models.IntegrationConnectionResponse{}, err
 	}
