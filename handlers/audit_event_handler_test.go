@@ -172,6 +172,11 @@ func TestAuditWriterDoesNotWriteUnderlyingUntilCommitted(t *testing.T) {
 	require.Equal(t, 201, w.Status())
 	require.Equal(t, 4, w.Size())
 	require.True(t, w.Written())
+	conn, reader, hijackErr := w.Hijack()
+	require.Error(t, hijackErr)
+	require.Nil(t, conn)
+	require.Nil(t, reader)
+	require.Nil(t, w.Pusher())
 
 }
 
