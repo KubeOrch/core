@@ -24,6 +24,9 @@ type IntegrationConnection struct {
 	WorkspaceID          primitive.ObjectID `bson:"workspace_id" json:"-"`
 	Provider             string             `bson:"provider" json:"provider"`
 	Name                 string             `bson:"name" json:"name"`
+	Transport            string             `bson:"transport,omitempty" json:"transport"`
+	AgentRegistrationID  primitive.ObjectID `bson:"agent_registration_id,omitempty" json:"-"`
+	EnvironmentID        primitive.ObjectID `bson:"environment_id,omitempty" json:"-"`
 	Status               IntegrationStatus  `bson:"status" json:"status"`
 	Capabilities         []string           `bson:"capabilities,omitempty" json:"capabilities,omitempty"`
 	Permissions          []string           `bson:"permissions,omitempty" json:"permissions,omitempty"`
@@ -42,6 +45,9 @@ type IntegrationConnectionResponse struct {
 	WorkspaceID          string            `json:"workspaceId"`
 	Provider             string            `json:"provider"`
 	Name                 string            `json:"name"`
+	Transport            string            `json:"transport"`
+	AgentRegistrationID  string            `json:"agentRegistrationId,omitempty"`
+	EnvironmentID        string            `json:"environmentId,omitempty"`
 	Status               IntegrationStatus `json:"status"`
 	Capabilities         []string          `json:"capabilities,omitempty"`
 	Permissions          []string          `json:"permissions,omitempty"`
@@ -53,13 +59,27 @@ type IntegrationConnectionResponse struct {
 }
 
 func (i IntegrationConnection) Response() IntegrationConnectionResponse {
-	return IntegrationConnectionResponse{ID: i.ID.Hex(), WorkspaceID: i.WorkspaceID.Hex(), Provider: i.Provider, Name: i.Name, Status: i.Status, Capabilities: append([]string(nil), i.Capabilities...), Permissions: append([]string(nil), i.Permissions...), CredentialConfigured: i.CredentialConfigured, LastCheckedAt: i.LastCheckedAt, RetryAfterSeconds: i.RetryAfterSeconds, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
+	t := i.Transport
+	if t == "" {
+		t = "direct"
+	}
+	r, e := "", ""
+	if !i.AgentRegistrationID.IsZero() {
+		r = i.AgentRegistrationID.Hex()
+	}
+	if !i.EnvironmentID.IsZero() {
+		e = i.EnvironmentID.Hex()
+	}
+	return IntegrationConnectionResponse{ID: i.ID.Hex(), WorkspaceID: i.WorkspaceID.Hex(), Provider: i.Provider, Name: i.Name, Transport: t, AgentRegistrationID: r, EnvironmentID: e, Status: i.Status, Capabilities: append([]string(nil), i.Capabilities...), Permissions: append([]string(nil), i.Permissions...), CredentialConfigured: i.CredentialConfigured, LastCheckedAt: i.LastCheckedAt, RetryAfterSeconds: i.RetryAfterSeconds, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
 
 type CreateIntegrationConnectionRequest struct {
-	Provider    string            `json:"provider"`
-	Name        string            `json:"name"`
-	Credentials map[string]string `json:"credentials,omitempty"`
+	Provider            string            `json:"provider"`
+	Name                string            `json:"name"`
+	Transport           string            `json:"transport,omitempty"`
+	AgentRegistrationID string            `json:"agentRegistrationId,omitempty"`
+	EnvironmentID       string            `json:"environmentId,omitempty"`
+	Credentials         map[string]string `json:"credentials,omitempty"`
 }
 type UpdateIntegrationConnectionRequest struct {
 	Name        *string           `json:"name,omitempty"`

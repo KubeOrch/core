@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/handlers"
 	"github.com/KubeOrch/core/middleware"
 	"github.com/KubeOrch/core/repositories"
@@ -142,8 +143,9 @@ func SetupRouter() *gin.Engine {
 			}
 		}
 		integrationRepository := repositories.NewIntegrationConnectionRepository()
-		openCostAdapter := services.NewOpenCostAdapter(services.OpenCostAdapterConfig{AllowedHosts: strings.Split(os.Getenv("OPENCOST_ALLOWED_HOSTS"), ","), MaxRetries: 2})
-		integrationService := services.NewIntegrationConnectionService(integrationRepository, integrationCipher, openCostAdapter)
+		agentCosts := services.NewAgentCostService(repositories.NewAgentRegistrationRepository(), repositories.NewAgentCostTaskRepository(database.Database)).WithAudit(services.NewAuditEventService(repositories.NewAuditEventRepository()))
+		openCostAdapter := services.NewOpenCostAdapter(services.OpenCostAdapterConfig{AllowedHosts: strings.Split(os.Getenv("OPENCOST_ALLOWED_HOSTS"), ","), MaxRetries: 2, AgentCosts: agentCosts})
+		integrationService := services.NewIntegrationConnectionService(integrationRepository, integrationCipher, openCostAdapter).WithAgentCosts(agentCosts)
 		integrationHandler := handlers.NewIntegrationConnectionHandler(integrationService)
 		integrationDecryptor, _ := integrationCipher.(services.CredentialDecryptor)
 		openCostHandler := handlers.NewOpenCostHandler(services.NewOpenCostCostService(integrationRepository, integrationDecryptor, openCostAdapter))

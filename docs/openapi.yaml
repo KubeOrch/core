@@ -80,7 +80,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [human, api-token]
+            enum: [human, api-token, agent]
         - name: resourceType
           in: query
           schema:
@@ -1821,6 +1821,55 @@ paths:
         '403': {description: "Capability, namespace, resource or scope denied"}
         '409': {description: Observation sequence replay}
         '503': {description: Observation persistence unavailable}
+  /api/agent-sessions/{sessionId}/cost-tasks/poll:
+    post:
+      tags: [Agents]
+      operationId: pollAgentCostTask
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
+      summary: Poll one bounded read-only private OpenCost task
+      description: Dedicated mTLS listener only. Current session bearer, verified registration certificate and costs.read grant required. Tenant and namespace come from server registration. Claimed jobs are never reassigned; deadlines are checked independently of TTL cleanup.
+      parameters:
+        - {in: path, name: sessionId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: One session-bound task, or null when queue is empty
+          content:
+            application/json:
+              schema: {type: object, properties: {task: {$ref: '#/components/schemas/AgentCostTask', nullable: true}}}
+        '400': {description: Invalid poll body}
+        '401': {description: Certificate identity or session invalid}
+        '403': {description: Cost capability or scope denied}
+        '503': {description: Durable task persistence unavailable}
+  /api/agent-sessions/{sessionId}/cost-tasks/{taskId}/result:
+    post:
+      tags: [Agents]
+      operationId: completeAgentCostTask
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
+      summary: Complete the current session's private OpenCost task
+      description: Dedicated mTLS listener only. Typed sanitized JSON up to four MiB or a fixed error code. Expired, revoked and foreign tasks fail closed. Identical live completion retries succeed; conflicting retries return 409. No provider credential or arbitrary error text is accepted.
+      parameters:
+        - {in: path, name: sessionId, required: true, schema: {type: string}}
+        - {in: path, name: taskId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentCostResult'}
+      responses:
+        '204': {description: Result accepted or identical result replayed}
+        '400': {description: Invalid or oversized result}
+        '401': {description: Certificate identity or session invalid}
+        '403': {description: "Cost capability, tenant, session or deadline denied"}
+        '404': {description: Task absent}
+        '409': {description: Conflicting result replay}
+        '503': {description: Durable task persistence unavailable}
   /api/workspaces/{workspaceId}/integrations:
     get:
       x-stability-level: beta
@@ -2122,6 +2171,34 @@ components:
         items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/CostAllocation" } }
         summary: { $ref: "#/components/schemas/CostSummary" }
         sevenDay: { $ref: "#/components/schemas/CostComparison" }
+    AgentCostTask:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, environmentId, namespace, sessionId, request, expiresAt]
+      properties:
+        id: {type: string}
+        workspaceId: {type: string}
+        environmentId: {type: string}
+        namespace: {type: string}
+        sessionId: {type: string}
+        expiresAt: {type: string, format: date-time, description: Absolute deadline at most 12 seconds from creation.}
+        request:
+          type: object
+          additionalProperties: false
+          required: [operation]
+          properties:
+            operation: {type: string, enum: [installInfo, allocation]}
+            start: {type: string, format: date-time}
+            end: {type: string, format: date-time}
+            aggregate: {type: string, enum: [namespace, container]}
+    AgentCostResult:
+      type: object
+      additionalProperties: false
+      required: [statusCode]
+      properties:
+        statusCode: {type: integer, enum: [0, 200]}
+        body: {type: object, description: Positive-schema version or allocation JSON; maximum serialized size four MiB.}
+        errorCode: {type: string, enum: [unavailable, unauthorized, unsupported, invalid_response, deadline, invalid_task]}
     IntegrationConnectionResponse:
       type: object
       required: [id, workspaceId, provider, name, status, credentialConfigured]
@@ -2130,6 +2207,9 @@ components:
         workspaceId: { type: string }
         provider: { type: string }
         name: { type: string }
+        transport: {type: string, enum: [direct, agent], default: direct}
+        agentRegistrationId: {type: string, description: Required only in agent mode; scoped to this workspace and environment.}
+        environmentId: {type: string, description: Required only in agent mode.}
         status: { type: string, enum: [healthy, degraded, disconnected, unauthorized, unsupported] }
         capabilities: { type: array, items: { type: string } }
         permissions: { type: array, items: { type: string } }
@@ -2144,6 +2224,9 @@ components:
       properties:
         provider: { type: string, maxLength: 80 }
         name: { type: string, maxLength: 120 }
+        transport: {type: string, enum: [direct, agent], default: direct}
+        agentRegistrationId: {type: string, description: Required only in agent mode; scoped to this workspace and environment.}
+        environmentId: {type: string, description: Required only in agent mode.}
         credentials: { type: object, additionalProperties: { type: string }, writeOnly: true }
     CreateAPITokenRequest:
       type: object

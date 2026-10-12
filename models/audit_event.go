@@ -42,7 +42,7 @@ type AuditEventListResponse struct {
 
 func ValidAuditAction(action string) bool {
 	switch action {
-	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated", "integration.created", "agent_registration.created", "agent_registration.revoked":
+	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated", "integration.created", "agent_registration.created", "agent_registration.revoked", "agent_cost.requested":
 		return true
 	}
 	return false
@@ -51,10 +51,12 @@ func ValidAuditOutcome(outcome string) bool {
 	return outcome == "attempted" || outcome == "succeeded" || outcome == "failed"
 }
 
-func ValidAuditActorType(value string) bool { return value == "human" || value == "api-token" }
+func ValidAuditActorType(value string) bool {
+	return value == "human" || value == "api-token" || value == "agent"
+}
 func ValidAuditResourceType(value string) bool {
 	switch value {
-	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token", "integration", "agent_registration":
+	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token", "integration", "agent_registration", "agent_cost":
 		return true
 	}
 	return false

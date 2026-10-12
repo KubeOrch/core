@@ -48,6 +48,7 @@ type OpenCostAdapterConfig struct {
 	RetryBackoff time.Duration
 	Now          func() time.Time
 	AllowedHosts []string
+	AgentCosts   *AgentCostService
 }
 
 // OpenCostAdapter implements both IntegrationAdapter discovery and bounded
@@ -60,6 +61,7 @@ type OpenCostAdapter struct {
 	retryBackoff time.Duration
 	now          func() time.Time
 	allowedHosts map[string]bool
+	agentCosts   *AgentCostService
 }
 
 func NewOpenCostAdapter(config ...OpenCostAdapterConfig) *OpenCostAdapter {
@@ -91,7 +93,7 @@ func NewOpenCostAdapter(config ...OpenCostAdapterConfig) *OpenCostAdapter {
 			hosts[host] = true
 		}
 	}
-	return &OpenCostAdapter{client: c.Client, timeout: c.Timeout, maxBodySize: c.MaxBodySize, maxRetries: c.MaxRetries, retryBackoff: c.RetryBackoff, now: c.Now, allowedHosts: hosts}
+	return &OpenCostAdapter{client: c.Client, timeout: c.Timeout, maxBodySize: c.MaxBodySize, maxRetries: c.MaxRetries, retryBackoff: c.RetryBackoff, now: c.Now, allowedHosts: hosts, agentCosts: c.AgentCosts}
 }
 
 func (a *OpenCostAdapter) Provider() string { return OpenCostProvider }
@@ -120,7 +122,7 @@ func (a *OpenCostAdapter) Check(ctx context.Context, credentials map[string]stri
 func (a *OpenCostAdapter) Detect(ctx context.Context, credentials map[string]string) (OpenCostDiscovery, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*a.timeout)
 	defer cancel()
-	base, token, err := a.credentials(credentials)
+	base, token, err := a.scopedCredentials(ctx, credentials)
 	if err != nil {
 		return OpenCostDiscovery{}, err
 	}
@@ -192,7 +194,7 @@ func (a *OpenCostAdapter) Query(ctx context.Context, credentials map[string]stri
 	if len(query.GroupBy) > 8 {
 		return models.OpenCostCostResponse{}, fmt.Errorf("%w: too many dimensions", ErrOpenCostInvalidWindow)
 	}
-	base, token, err := a.credentials(credentials)
+	base, token, err := a.scopedCredentials(ctx, credentials)
 	if err != nil {
 		return models.OpenCostCostResponse{}, err
 	}
@@ -289,6 +291,38 @@ func (a *OpenCostAdapter) queryWindow(ctx context.Context, base *url.URL, token,
 }
 
 func (a *OpenCostAdapter) doJSON(ctx context.Context, base *url.URL, token, method, path string, values url.Values) (*http.Response, []byte, error) {
+	if base.Scheme == "agent" {
+		if a.agentCosts == nil || method != http.MethodGet {
+			return nil, nil, ErrOpenCostInvalidConfig
+		}
+		req := models.AgentCostRequest{}
+		switch path {
+		case openCostHealthPath:
+			req.Operation = "installInfo"
+			if len(values) > 0 {
+				return nil, nil, ErrOpenCostInvalidConfig
+			}
+		case openCostAllocationPath:
+			req.Operation = "allocation"
+			parts := strings.Split(values.Get("window"), ",")
+			if len(parts) != 2 || len(values) != 3 || values.Get("accumulate") != "true" {
+				return nil, nil, ErrOpenCostInvalidWindow
+			}
+			var err error
+			req.Start, err = time.Parse(time.RFC3339, parts[0])
+			if err != nil {
+				return nil, nil, ErrOpenCostInvalidWindow
+			}
+			req.End, err = time.Parse(time.RFC3339, parts[1])
+			if err != nil {
+				return nil, nil, ErrOpenCostInvalidWindow
+			}
+			req.Aggregate = values.Get("aggregate")
+		default:
+			return nil, nil, ErrOpenCostInvalidConfig
+		}
+		return a.agentCosts.Request(ctx, req)
+	}
 	requestURL := *base
 	requestURL.Path = strings.TrimRight(base.Path, "/") + path
 	requestURL.RawQuery = values.Encode()
@@ -392,6 +426,16 @@ func (a *OpenCostAdapter) credentials(credentials map[string]string) (*url.URL, 
 		return nil, "", ErrOpenCostInvalidConfig
 	}
 	return base, token, nil
+}
+
+func (a *OpenCostAdapter) scopedCredentials(ctx context.Context, credentials map[string]string) (*url.URL, string, error) {
+	if scope, ok := ctx.Value(agentCostScopeKey{}).(agentCostScope); ok {
+		if a.agentCosts == nil || len(credentials) != 1 || !validCostCurrency(credentials["currency"]) || scope.registration.IsZero() {
+			return nil, "", ErrOpenCostInvalidConfig
+		}
+		return &url.URL{Scheme: "agent", Host: "private-opencost"}, "", nil
+	}
+	return a.credentials(credentials)
 }
 
 func validOpenCostDimension(value string) bool {
@@ -851,6 +895,9 @@ func (s *OpenCostCostService) Query(ctx context.Context, workspaceID, integratio
 		return models.OpenCostCostResponse{}, ErrOpenCostCredentialStore
 	}
 	query.WorkspaceID = workspaceID.Hex()
+	if connection.Transport == "agent" {
+		ctx = agentCostContext(ctx, workspaceID, connection.EnvironmentID, connection.AgentRegistrationID)
+	}
 	return s.adapter.Query(ctx, credentials, query)
 }
 
@@ -868,6 +915,9 @@ func (s *OpenCostCostService) Detect(ctx context.Context, workspaceID, integrati
 	credentials, err := s.decryptor.Decrypt(connection.EncryptedCredentials)
 	if err != nil {
 		return models.OpenCostDiscoveryResponse{}, ErrOpenCostCredentialStore
+	}
+	if connection.Transport == "agent" {
+		ctx = agentCostContext(ctx, workspaceID, connection.EnvironmentID, connection.AgentRegistrationID)
 	}
 	discovery, err := s.adapter.Detect(ctx, credentials)
 	if err != nil {
