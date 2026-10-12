@@ -18,6 +18,8 @@ func NewAgentMTLSRouter(registrations *services.AgentRegistrationService, observ
 	for _, prefix := range []string{"/api", "/v1/api"} {
 		group := router.Group(prefix)
 		group.POST("/agent-registrations/:registrationId/enroll", h.Enroll)
+		group.GET("/agent-registrations/:registrationId/resume-info", h.ResumeInfo)
+		group.POST("/agent-registrations/:registrationId/resume", h.Resume)
 		group.POST("/agent-sessions/:sessionId/heartbeat", h.Heartbeat)
 		RegisterAgentObservationRoutes(group, observations, agenttransport.RegistrationIdentity)
 	}

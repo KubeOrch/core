@@ -77,6 +77,28 @@ func TestObservationScopesCommandsAndRevocationFailClosed(t *testing.T) {
 	}
 }
 
+func TestObservationProjectionBecomesStaleWhenSessionResumes(t *testing.T) {
+	f := newObserveFixture(t)
+	ctx := context.Background()
+	if _, err := f.service.Ingest(ctx, f.session.ID, f.credential, f.batch(1)); err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.service.Get(ctx, f.registration.WorkspaceID, f.registration.EnvironmentID, f.registration.ID)
+	if err != nil || !state.Connected {
+		t.Fatalf("initial projection: %v %+v", err, state)
+	}
+	if _, _, err := f.reg.ResumeCredentialContext(ctx, f.registration.ID, f.session.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, err = f.service.Get(ctx, f.registration.WorkspaceID, f.registration.EnvironmentID, f.registration.ID)
+	if err != nil || state.Connected || !state.Stale {
+		t.Fatalf("old projection fresh after resume: %v %+v", err, state)
+	}
+	if _, err = f.service.Ingest(ctx, f.session.ID, f.credential, f.batch(2)); !errors.Is(err, services.ErrAgentRevoked) {
+		t.Fatalf("old session ingest accepted: %v", err)
+	}
+}
+
 func TestObservationRedactionSnapshotReconciliationFreshnessAndTenantIsolation(t *testing.T) {
 	f := newObserveFixture(t)
 	batch := f.batch(1)

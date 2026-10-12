@@ -361,6 +361,14 @@ func createIndexes() error {
 	if _, err = IntegrationConnectionColl.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "workspace_id", Value: 1}, {Key: "created_by", Value: 1}, {Key: "idempotency_key", Value: 1}}, Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.M{"idempotency_key": bson.M{"$exists": true}})}); err != nil {
 		return fmt.Errorf("failed to create integration indexes: %w", err)
 	}
+	// Session rotation may leave losing CAS sessions. Expired current/old/orphan
+	// sessions contain only credential hashes and are removed by Mongo's TTL job.
+	if _, err = AgentSessionColl.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetName("agent_session_expiry").SetExpireAfterSeconds(0)},
+		{Keys: bson.D{{Key: "registration_id", Value: 1}}},
+	}); err != nil {
+		return fmt.Errorf("failed to create agent session indexes: %w", err)
+	}
 	logrus.Info("Database indexes created successfully")
 	return nil
 }

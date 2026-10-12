@@ -171,6 +171,7 @@ func SetupRouter() *gin.Engine {
 			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
 				workspaceScoped.POST("/agent-registrations", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.created", agentHandler.Create))
+				workspaceScoped.POST("/agent-registrations/:registrationId/installation-preview", middleware.SessionIdentityOnly(), agentHandler.InstallationPreview)
 				workspaceScoped.POST("/agent-registrations/:registrationId/revoke", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.revoked", agentHandler.Revoke))
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.GET("/integrations", integrationHandler.List)

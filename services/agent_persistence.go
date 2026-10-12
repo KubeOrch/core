@@ -21,6 +21,7 @@ type AgentPersistence interface {
 	AuthenticateSessionContext(context.Context, primitive.ObjectID, string) (models.AgentSession, bool, error)
 	AdvanceSessionContext(context.Context, primitive.ObjectID, uint64, time.Time, time.Time) (models.AgentSession, bool, error)
 	RevokeRegistrationContext(context.Context, primitive.ObjectID, primitive.ObjectID, time.Time) (bool, error)
+	SwapActiveSessionContext(context.Context, primitive.ObjectID, primitive.ObjectID, primitive.ObjectID, time.Time) (bool, error)
 }
 
 var ErrAgentPersistence = errors.New("agent persistence unavailable")
@@ -96,7 +97,7 @@ func (s *MemoryAgentStore) AdvanceSessionContext(ctx context.Context, id primiti
 	defer s.mu.Unlock()
 	v, ok := s.sessions[id]
 	r, rOK := s.registrations[v.RegistrationID]
-	if !ok || !rOK || r.Status != models.AgentActive || v.RevokedAt != nil || !v.ExpiresAt.After(now) || seq <= v.LastSequence {
+	if !ok || !rOK || r.Status != models.AgentActive || (r.CurrentSessionID != primitive.NilObjectID && r.CurrentSessionID != id) || v.RevokedAt != nil || !v.ExpiresAt.After(now) || seq <= v.LastSequence {
 		return models.AgentSession{}, false, nil
 	}
 	v.LastSequence = seq
@@ -149,7 +150,7 @@ func (s *AgentRegistrationService) AuthorizeSessionContext(ctx context.Context, 
 	if !ok {
 		return sess, r, ErrAgentNotFound
 	}
-	if r.Status == models.AgentRevoked || sess.RevokedAt != nil {
+	if r.Status == models.AgentRevoked || sess.RevokedAt != nil || (r.CurrentSessionID != primitive.NilObjectID && r.CurrentSessionID != id) {
 		return sess, r, ErrAgentRevoked
 	}
 	if r.Status != models.AgentActive || !sess.ExpiresAt.After(s.now()) {
