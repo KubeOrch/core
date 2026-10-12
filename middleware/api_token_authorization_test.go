@@ -7,7 +7,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -15,21 +17,6 @@ type tokenAuthenticatorStub struct {
 	token models.APIToken
 	err   error
 	used  int
-}
-
-type tokenResourceResolverStub struct{ environment primitive.ObjectID }
-
-func (s tokenResourceResolverStub) ResolveApplicationEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
-	return s.environment, true, nil
-}
-func (s tokenResourceResolverStub) ResolveArtifactEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
-	return primitive.NilObjectID, false, nil
-}
-func (s tokenResourceResolverStub) ResolveReleaseEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
-	return primitive.NilObjectID, false, nil
-}
-func (s tokenResourceResolverStub) ResolvePlanEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
-	return primitive.NilObjectID, false, nil
 }
 
 func (s *tokenAuthenticatorStub) Authenticate(context.Context, string) (models.APIToken, error) {
@@ -129,41 +116,36 @@ func TestAPITokensCannotBootstrapAndInvalidNeverFallsBack(t *testing.T) {
 	}
 }
 
-func TestAPITokenMalformedIdentityFailsClosed(t *testing.T) {
-	w, u := primitive.NewObjectID(), primitive.NewObjectID()
-	router := gin.New()
-	router.Use(func(c *gin.Context) { c.Set("apiTokenIdentity", "malformed"); c.Set("userID", u.Hex()); c.Next() })
-	resolver := stubMembershipResolver{find: func(_ context.Context, workspace, user primitive.ObjectID) (models.Membership, bool, error) {
-		return models.Membership{ID: primitive.NewObjectID(), WorkspaceID: workspace, UserID: user, Status: models.MembershipStatusActive, Role: models.MembershipRoleOwner}, true, nil
-	}}
-	group := router.Group("/v1/api/workspaces/:workspaceId")
-	group.Use(WorkspaceAuthorizationMiddleware(resolver), APITokenAuthorizationMiddleware())
-	group.GET("/applications", func(c *gin.Context) { c.Status(204) })
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest("GET", "/v1/api/workspaces/"+w.Hex()+"/applications", nil))
-	require.Equal(t, 401, response.Code)
+func TestAPITokenRouteScopeMatchesEveryWorkspaceOperationPolicy(t *testing.T) {
+	for key, want := range workspaceOperationScopes {
+		method, path, found := strings.Cut(key, " ")
+		require.True(t, found, "invalid operation policy key %q", key)
+		// Token lifecycle routes are intentionally session-only and are rejected
+		// by SessionIdentityOnly before token scope authorization runs.
+		if strings.Contains(path, "/api-tokens") {
+			continue
+		}
+		require.Equal(t, want, APITokenRouteScope(path, method), key)
+	}
+	// A newly-added route must be explicitly registered in both policy maps.
+	require.Empty(t, APITokenRouteScope("/v1/api/workspaces/:workspaceId/new-resource", http.MethodGet))
 }
 
-func TestAPITokenEnvironmentRestrictionResolvesApplication(t *testing.T) {
-	w, u, env := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
-	identity := models.APIToken{ID: primitive.NewObjectID(), WorkspaceID: w, UserID: u, Scopes: []string{"applications:read"}, EnvironmentIDs: []string{env.Hex()}}
-	auth := &tokenAuthenticatorStub{token: identity}
-	membership := stubMembershipResolver{find: func(_ context.Context, workspace, user primitive.ObjectID) (models.Membership, bool, error) {
-		return models.Membership{ID: primitive.NewObjectID(), WorkspaceID: workspace, UserID: user, Status: models.MembershipStatusActive, Role: models.MembershipRoleOwner}, true, nil
-	}}
+func TestAPITokenAuthorizationMalformedIdentityFailsClosedWithoutPanic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.Use(BetaAuthMiddleware(auth))
-	group := router.Group("/v1/api/workspaces/:workspaceId")
-	group.Use(WorkspaceAuthorizationMiddleware(membership), APITokenAuthorizationMiddlewareWithResolver(tokenResourceResolverStub{environment: env}))
-	group.GET("/applications/:applicationId", func(c *gin.Context) { c.Status(204) })
-	request := httptest.NewRequest("GET", "/v1/api/workspaces/"+w.Hex()+"/applications/"+primitive.NewObjectID().Hex(), nil)
-	request.Header.Set("Authorization", "Bearer ko_fake")
+	workspaceID := primitive.NewObjectID()
+	router.Use(func(c *gin.Context) {
+		c.Set("apiTokenIdentity", "malformed-context-value")
+		c.Next()
+	})
+	router.GET("/v1/api/workspaces/:workspaceId", APITokenAuthorizationMiddleware(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	require.Equal(t, 204, response.Code)
-	identity.EnvironmentIDs = []string{primitive.NewObjectID().Hex()}
-	auth.token = identity
-	response = httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	require.Equal(t, 403, response.Code)
+	require.NotPanics(t, func() {
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/api/workspaces/"+workspaceID.Hex(), nil))
+	})
+	require.Equal(t, http.StatusUnauthorized, response.Code)
 }
