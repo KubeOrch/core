@@ -215,6 +215,7 @@ func SetupRouter() *gin.Engine {
 			resources.PATCH("/:id", resourcesHandler.UpdateResourceUserFields)
 			resources.GET("/:id/stream", resourcesHandler.StreamResourceStatus)
 			resources.GET("/:id/logs/stream", resourcesHandler.StreamPodLogs)
+			resources.POST("/:id/exec/terminal/ticket", resourcesHandler.CreateTerminalTicket)
 			resources.GET("/:id/exec/terminal", resourcesHandler.HandleTerminalSession)
 			resources.GET("/:id/pods", resourcesHandler.GetDeploymentPods)
 		}

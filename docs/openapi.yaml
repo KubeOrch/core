@@ -1484,6 +1484,46 @@ paths:
         "200":
           description: List of resources
 
+  /api/resources/{id}/exec/terminal/ticket:
+    post:
+      tags: [Resources]
+      summary: Exchange a bearer JWT for a single-use terminal WebSocket ticket
+      description: Returns an opaque ticket valid for two minutes. The ticket is bound to the authenticated user, resource, terminal audience, and exec method, and is consumed exactly once during WebSocket upgrade. JWTs in query parameters are rejected.
+      operationId: createTerminalSessionTicket
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: legacy-user
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method:
+                  type: string
+                  enum: [exec]
+                  default: exec
+      responses:
+        "201":
+          description: Opaque ticket created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expiresAt]
+                properties:
+                  ticket: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+
   /api/builds/start:
     post:
       tags: [Builds]

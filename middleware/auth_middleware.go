@@ -8,11 +8,37 @@ import (
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var tokenString string
+		if ticket := c.Query("ticket"); ticket != "" {
+			// WebSocket browsers cannot set Authorization headers. Consume an opaque
+			// ticket bound to this resource before allowing the upgrade.
+			resourceID, err := primitive.ObjectIDFromHex(c.Param("id"))
+			if err != nil {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid terminal session"})
+				c.Abort()
+				return
+			}
+			claimsUser, err := services.GetTerminalTicketService().ConsumeForResource(ticket, resourceID, services.TerminalTicketAudience, "exec")
+			if err != nil {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired terminal session"})
+				c.Abort()
+				return
+			}
+			c.Set("userID", claimsUser.Hex())
+			c.Set("userRole", "")
+			c.Next()
+			return
+		}
+		if c.Query("token") != "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Bearer tokens must be supplied in the Authorization header"})
+			c.Abort()
+			return
+		}
 
 		// Log WebSocket-related requests
 		if strings.Contains(c.Request.URL.Path, "terminal") || c.GetHeader("Upgrade") == "websocket" {
@@ -28,9 +54,6 @@ func AuthMiddleware() gin.HandlerFunc {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
 			tokenString = strings.TrimPrefix(authHeader, "Bearer ")
-		} else {
-			// Fallback to query parameter for WebSocket connections
-			tokenString = c.Query("token")
 		}
 
 		if tokenString == "" {
@@ -38,7 +61,7 @@ func AuthMiddleware() gin.HandlerFunc {
 				logrus.Warn("WebSocket/Terminal request rejected: no token provided")
 			}
 			c.JSON(http.StatusUnauthorized, gin.H{
-				"error": "Authorization token is required (header or query param)",
+				"error": "Authorization token is required in the Authorization header",
 			})
 			c.Abort()
 			return
