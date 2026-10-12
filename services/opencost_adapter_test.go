@@ -338,3 +338,33 @@ func TestOpenCostMatchingWorkspaceMissingCostNeverBecomesZero(t *testing.T) {
 	_, err := a.Query(context.Background(), credentials, OpenCostQuery{Start: costFixtureNow.Add(-time.Hour), End: costFixtureNow, WorkspaceID: workspaceID})
 	assert.ErrorIs(t, err, ErrOpenCostUnavailable)
 }
+
+func TestOpenCostNullAndNonNumericCostsRemainUnavailable(t *testing.T) {
+	workspaceID := primitive.NewObjectID().Hex()
+	for _, rawCost := range []string{"null", `"0"`, "false", "{}", "[]"} {
+		t.Run(rawCost, func(t *testing.T) {
+			payload := fmt.Sprintf(`{"data":[{"a":{"totalCost":%s,"properties":{"labels":{"kubeorch.io/workspace-id":"%s"}}}}]}`, rawCost, workspaceID)
+			a, credentials := fixtureOpenCost(t, fixtureProvider(t, payload))
+			_, err := a.Query(context.Background(), credentials, OpenCostQuery{Start: costFixtureNow.Add(-time.Hour), End: costFixtureNow, WorkspaceID: workspaceID})
+			assert.ErrorIs(t, err, ErrOpenCostUnavailable)
+		})
+	}
+}
+
+func TestOpenCostNullEfficiencyIsUnavailableAndOmitted(t *testing.T) {
+	workspaceID := primitive.NewObjectID().Hex()
+	payload := fmt.Sprintf(`{"data":[{"a":{"totalCost":5,"totalEfficiency":null,"cpuEfficiency":null,"ramEfficiency":null,"requestCost":null,"usageCost":null,"cpuCost":2,"ramCost":3,"cpuCoreRequestAverage":2,"cpuCoreUsageAverage":null,"ramByteRequestAverage":100,"ramByteUsageAverage":null,"properties":{"labels":{"kubeorch.io/workspace-id":"%s"}}}}]}`, workspaceID)
+	a, credentials := fixtureOpenCost(t, fixtureProvider(t, payload))
+	response, err := a.Query(context.Background(), credentials, OpenCostQuery{Start: costFixtureNow.Add(-time.Hour), End: costFixtureNow, WorkspaceID: workspaceID})
+	require.NoError(t, err)
+	require.Len(t, response.Items, 1)
+	assert.Equal(t, models.CostAvailable, response.Status)
+	assert.Equal(t, 5.0, response.Summary.TotalCost)
+	assert.Equal(t, models.CostUnavailable, response.Items[0].Efficiency.Status)
+	assert.Equal(t, models.CostUnavailable, response.Summary.Efficiency.Status)
+	serialized, err := json.Marshal(response)
+	require.NoError(t, err)
+	for _, field := range []string{`"totalEfficiency"`, `"cpuEfficiency"`, `"ramEfficiency"`, `"requestCost"`, `"usageCost"`} {
+		assert.NotContains(t, string(serialized), field)
+	}
+}

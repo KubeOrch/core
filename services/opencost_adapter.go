@@ -771,9 +771,12 @@ func jsonString(raw json.RawMessage) string {
 }
 
 func jsonNumber(raw json.RawMessage) (float64, bool) {
-	var value float64
-	if len(raw) > 0 && json.Unmarshal(raw, &value) == nil {
-		return value, true
+	// JSON null unmarshals into a float64 without an error and leaves zero.
+	// A pointer preserves the distinction between null and an observed zero;
+	// decoding into a typed number also rejects strings, booleans and objects.
+	var value *float64
+	if len(raw) > 0 && json.Unmarshal(raw, &value) == nil && value != nil {
+		return *value, true
 	}
 	return 0, false
 }
