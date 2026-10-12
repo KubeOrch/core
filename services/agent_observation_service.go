@@ -37,34 +37,55 @@ func NewAgentObservationService(agents AgentStore, store AgentObservationStore) 
 	return &AgentObservationService{agents: agents, store: store, now: time.Now, staleAfter: 2 * time.Minute}
 }
 
-// Authenticate verifies the bearer against the current registration/session;
-// the transport handler additionally verifies mTLS certificate identity.
+// Authenticate is for internal callers already operating on the agent's
+// authenticated session. HTTP handlers must use AuthenticateContext with the
+// verified certificate registration identity.
 func (s *AgentObservationService) Authenticate(sessionID primitive.ObjectID, credential string) (models.AgentSession, models.AgentRegistration, error) {
-	session, ok := s.agents.AuthenticateSession(sessionID, credential)
+	return s.AuthenticateContext(context.Background(), sessionID, primitive.NilObjectID, credential)
+}
+func (s *AgentObservationService) AuthenticateContext(ctx context.Context, sessionID, identity primitive.ObjectID, credential string) (models.AgentSession, models.AgentRegistration, error) {
+	persistence, ok := s.agents.(AgentPersistence)
 	if !ok {
-		return session, models.AgentRegistration{}, ErrAgentNotFound
+		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentPersistence
 	}
-	registration, ok := s.agents.GetRegistration(session.RegistrationID)
-	if !ok {
-		return session, registration, ErrAgentNotFound
+	if identity.IsZero() {
+		session, found, err := persistence.AuthenticateSessionContext(ctx, sessionID, credential)
+		if err != nil {
+			return session, models.AgentRegistration{}, ErrAgentPersistence
+		}
+		if !found {
+			return session, models.AgentRegistration{}, ErrAgentNotFound
+		}
+		identity = session.RegistrationID
 	}
-	if registration.Status != models.AgentActive || session.RevokedAt != nil {
-		return session, registration, ErrAgentRevoked
+	session, registration, err := NewAgentRegistrationService(s.agents).AuthorizeSessionContext(ctx, sessionID, identity, credential)
+	if err != nil {
+		return session, registration, err
 	}
-	if !session.ExpiresAt.After(s.now()) {
-		return session, registration, ErrAgentExpired
-	}
-	if registration.WorkspaceID != session.WorkspaceID || !observationContains(registration.Capabilities, "observe") || !observationContains(session.Capabilities, "observe") {
+	if registration.WorkspaceID != session.WorkspaceID || registration.EnvironmentID != session.EnvironmentID || registration.Namespace != session.Namespace || !observationContains(registration.Capabilities, "observe") || !observationContains(session.Capabilities, "observe") {
 		return session, registration, ErrAgentCapability
 	}
 	return session, registration, nil
 }
 
-func (s *AgentObservationService) Ingest(ctx context.Context, sessionID primitive.ObjectID, credential string, batch models.AgentObservationBatch) (models.AgentObservedState, error) {
-	session, registration, err := s.Authenticate(sessionID, credential)
+func (s *AgentObservationService) IngestMTLS(ctx context.Context, sessionID, identity primitive.ObjectID, credential string, batch models.AgentObservationBatch) (models.AgentObservedState, error) {
+	if identity.IsZero() {
+		return models.AgentObservedState{}, ErrAgentNotFound
+	}
+	session, registration, err := s.AuthenticateContext(ctx, sessionID, identity, credential)
 	if err != nil {
 		return models.AgentObservedState{}, err
 	}
+	return s.ingestAuthorized(ctx, session, registration, batch)
+}
+func (s *AgentObservationService) Ingest(ctx context.Context, sessionID primitive.ObjectID, credential string, batch models.AgentObservationBatch) (models.AgentObservedState, error) {
+	session, registration, err := s.AuthenticateContext(ctx, sessionID, primitive.NilObjectID, credential)
+	if err != nil {
+		return models.AgentObservedState{}, err
+	}
+	return s.ingestAuthorized(ctx, session, registration, batch)
+}
+func (s *AgentObservationService) ingestAuthorized(ctx context.Context, session models.AgentSession, registration models.AgentRegistration, batch models.AgentObservationBatch) (models.AgentObservedState, error) {
 	workspace, werr := primitive.ObjectIDFromHex(batch.WorkspaceID)
 	environment, eerr := primitive.ObjectIDFromHex(batch.EnvironmentID)
 	if werr != nil || eerr != nil || environment.IsZero() || registration.EnvironmentID.IsZero() || workspace != registration.WorkspaceID || environment != registration.EnvironmentID || registration.Namespace == "" || batch.Capability != "observe" {
@@ -79,7 +100,7 @@ func (s *AgentObservationService) Ingest(ctx context.Context, sessionID primitiv
 		if event.Type != "ADDED" && event.Type != "MODIFIED" && event.Type != "DELETED" {
 			return models.AgentObservedState{}, ErrObservationInvalid
 		}
-		if event.Object.Namespace != registration.Namespace || !observationResourceAllowed(event.Object.GroupVersion, event.Object.Resource) {
+		if event.Object.Namespace != registration.Namespace || !observationResourceAllowed(event.Object.GroupVersion, event.Object.Resource) || !sessionObservationResourceAllowed(session.Resources, event.Object.GroupVersion, event.Object.Resource) {
 			return models.AgentObservedState{}, ErrObservationScope
 		}
 		if event.Object.Name == "" || len(event.Object.Name) > 253 || strings.ContainsAny(event.Object.Name, " /\\\n\r") || len(event.Object.UID) > 128 || len(event.Object.ResourceVersion) > 128 {
@@ -102,10 +123,17 @@ func (s *AgentObservationService) Get(ctx context.Context, workspace, environmen
 	if err != nil {
 		return state, err
 	}
-	session, sessionOK := s.agents.GetSession(state.SessionID)
-	reg, registrationOK := s.agents.GetRegistration(registration)
+	persistence, ok := s.agents.(AgentPersistence)
+	if !ok {
+		return state, ErrAgentPersistence
+	}
+	session, sessionOK, sessionErr := persistence.LookupSessionContext(ctx, state.SessionID)
+	reg, registrationOK, registrationErr := persistence.LookupRegistrationContext(ctx, registration)
+	if sessionErr != nil || registrationErr != nil {
+		return state, ErrAgentPersistence
+	}
 	state.Stale = s.now().Sub(state.ReceivedAt) > s.staleAfter
-	state.Connected = sessionOK && registrationOK && reg.Status == models.AgentActive && session.RevokedAt == nil && session.ExpiresAt.After(s.now()) && !state.Stale
+	state.Connected = sessionOK && registrationOK && reg.Status == models.AgentActive && session.RevokedAt == nil && session.ExpiresAt.After(s.now()) && observationContains(reg.Capabilities, "observe") && observationContains(session.Capabilities, "observe") && reg.WorkspaceID == workspace && reg.EnvironmentID == environment && !state.Stale
 	if !state.Connected {
 		state.Stale = true
 	}
@@ -176,4 +204,17 @@ func RedactAgentObservedObject(in models.AgentObservedObject, now time.Time) mod
 		}
 	}
 	return out
+}
+
+func sessionObservationResourceAllowed(resources []models.AgentResource, groupVersion, resource string) bool {
+	for _, grant := range resources {
+		gv := grant.Version
+		if grant.Group != "" {
+			gv = grant.Group + "/" + grant.Version
+		}
+		if gv == groupVersion && grant.Resource == resource {
+			return true
+		}
+	}
+	return false
 }

@@ -41,6 +41,9 @@ active watches. Source reads mark data disconnected/stale after two minutes,
 session expiry or revocation. A quiet Kubernetes watch receives bookmarks and
 periodic watch timeouts so its next successful relist refreshes source health.
 
-Automated tests use fake Kubernetes clients/watches and memory repositories.
-Live Kubernetes RBAC, TLS deployment, Mongo durability/load and multi-instance
-acceptance remain release gates.
+Automated tests include fake Kubernetes clients/watches, real verified mTLS
+enrollment/observation exchange, and an opt-in real Mongo test using two
+repository instances for concurrent replay/CAS, scoped reads and snapshot
+reconciliation. Live Kubernetes RBAC, deployed TLS trust-root handling,
+hosted multi-instance/load acceptance and restart/restore durability remain
+release gates.

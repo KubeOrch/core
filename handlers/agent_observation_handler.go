@@ -45,7 +45,11 @@ func (h *AgentObservationHandler) Ingest(c *gin.Context) {
 		return
 	}
 	credential := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-	session, _, err := h.service.Authenticate(sessionID, credential)
+	session, _, err := h.service.AuthenticateContext(c.Request.Context(), sessionID, registrationID, credential)
+	if errors.Is(err, services.ErrAgentPersistence) {
+		writeAgentProblem(c, 503, "observation_unavailable", "Observation unavailable")
+		return
+	}
 	if err != nil || session.RegistrationID != registrationID {
 		writeAgentProblem(c, 401, "session_invalid", "Session invalid")
 		return
@@ -63,7 +67,7 @@ func (h *AgentObservationHandler) Ingest(c *gin.Context) {
 		writeAgentProblem(c, 400, "invalid_observation", "Invalid observation")
 		return
 	}
-	state, err := h.service.Ingest(c.Request.Context(), sessionID, credential, batch)
+	state, err := h.service.IngestMTLS(c.Request.Context(), sessionID, registrationID, credential, batch)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrAgentNotFound), errors.Is(err, services.ErrAgentExpired), errors.Is(err, services.ErrAgentRevoked):

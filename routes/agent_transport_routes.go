@@ -1,0 +1,25 @@
+package routes
+
+import (
+	"github.com/KubeOrch/core/handlers"
+	"github.com/KubeOrch/core/pkg/agenttransport"
+	"github.com/KubeOrch/core/services"
+	"github.com/gin-gonic/gin"
+)
+
+// NewAgentMTLSRouter exposes only enrollment, heartbeat and read-only
+// observation ingestion. Each handler requires verified TLS certificate
+// identity even if this router is accidentally mounted on an HTTP listener.
+func NewAgentMTLSRouter(registrations *services.AgentRegistrationService, observations *services.AgentObservationService) *gin.Engine {
+	router := gin.New()
+	router.Use(gin.Recovery())
+	h := handlers.NewAgentRegistrationHandler(registrations)
+	// /v1/api is canonical; /api preserves the initial dedicated-agent endpoint.
+	for _, prefix := range []string{"/api", "/v1/api"} {
+		group := router.Group(prefix)
+		group.POST("/agent-registrations/:registrationId/enroll", h.Enroll)
+		group.POST("/agent-sessions/:sessionId/heartbeat", h.Heartbeat)
+		RegisterAgentObservationRoutes(group, observations, agenttransport.RegistrationIdentity)
+	}
+	return router
+}
