@@ -1727,6 +1727,66 @@ paths:
           $ref: "#/components/responses/APIError"
         "500":
           $ref: "#/components/responses/APIError"
+  /api/workspaces/{workspaceId}/agent-registrations:
+    post:
+      tags: [Agents]
+      operationId: createAgentRegistration
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scope: agents:write
+      summary: Create an outbound cluster-agent registration
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, capabilities]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 128}
+                environmentId: {type: string}
+                namespace: {type: string, maxLength: 253}
+                capabilities: {type: array, minItems: 1, maxItems: 32, items: {type: string, maxLength: 64}}
+      responses:
+        '201': {description: Registration and one-time enrollment secret}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /api/agent-registrations/{registrationId}/enroll:
+    post:
+      tags: [Agents]
+      operationId: enrollAgentRegistration
+      summary: Exchange a one-time enrollment secret for a session
+      parameters:
+        - in: path
+          name: registrationId
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [secret], properties: {secret: {type: string, minLength: 32, maxLength: 128}}}
+      responses:
+        '200': {description: Active agent session}
+        '401': {description: Enrollment failed}
+  /api/agent-sessions/{sessionId}/heartbeat:
+    post:
+      tags: [Agents]
+      operationId: heartbeatAgentSession
+      summary: Renew an agent session lease
+      parameters:
+        - in: path
+          name: sessionId
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [sequence], properties: {sequence: {type: integer, format: int64, minimum: 1}}}
+      responses:
+        '200': {description: Renewed session}
+        '401': {description: Session invalid or replayed}
 components:
   securitySchemes:
     apiTokenAuth:
