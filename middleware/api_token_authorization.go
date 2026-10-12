@@ -3,13 +3,15 @@ package middleware
 import (
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/api"
+	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"strings"
 )
 
 // APITokenAuthorizationMiddleware is fail-closed: new routes require an explicit scope.
 // It runs after active membership resolution, before any handler or last-used write.
-func APITokenAuthorizationMiddleware() gin.HandlerFunc {
+func APITokenAuthorizationMiddleware(recorders ...services.AuditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		value, token := c.Get("apiTokenIdentity")
 		if !token {
@@ -41,7 +43,7 @@ func APITokenAuthorizationMiddleware() gin.HandlerFunc {
 			api.AbortProblem(c, 403, "insufficient_role", "Insufficient role", "The current workspace role does not permit this action.")
 			return
 		}
-		if scope == "plans:approve" && !a.Role().CanManageMembers() {
+		if (scope == "plans:approve" || scope == "audit:read") && !a.Role().CanManageMembers() {
 			api.AbortProblem(c, 403, "insufficient_role", "Insufficient role", "The current workspace role does not permit this action.")
 			return
 		}
@@ -67,10 +69,20 @@ func APITokenAuthorizationMiddleware() gin.HandlerFunc {
 			api.AbortProblem(c, 401, "invalid_token", "Invalid token", "The bearer token is invalid or expired.")
 			return
 		}
+		if len(recorders) == 1 {
+			event := models.AuditEvent{WorkspaceID: identity.WorkspaceID, ActorID: identity.UserID, TokenID: identity.ID, OperationID: primitive.NewObjectID(), RequestID: api.RequestID(c), Action: "api_token.authenticated", Outcome: "succeeded"}
+			if err := recorders[0].Record(c.Request.Context(), event); err != nil {
+				api.AbortProblem(c, 503, "audit_unavailable", "Audit unavailable", "The request could not be audited.")
+				return
+			}
+		}
 		c.Next()
 	}
 }
 func APITokenRouteScope(path, method string) string {
+	if !strings.HasPrefix(path, "/v1/api/workspaces/:workspaceId") {
+		return ""
+	}
 	suffix := strings.TrimPrefix(path, "/v1/api/workspaces/:workspaceId")
 	scopes := map[string]string{
 		"GET ": "workspaces:read", "PATCH ": "workspaces:write",

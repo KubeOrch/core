@@ -45,7 +45,7 @@ func TestAPITokenBoundaryScopeRoleAndMembership(t *testing.T) {
 		{name: "restricted list", method: "GET", path: "/applications", scope: "applications:read", restricted: true, status: 403},
 		{name: "restricted environment", method: "GET", path: "/environments/:environmentId", scope: "environments:read", restricted: true, status: 204},
 		{name: "wrong environment", method: "GET", path: "/environments/:environmentId", scope: "environments:read", restricted: true, wrongEnvironment: true, status: 403},
-		{name: "audit scope", method: "GET", path: "/audit-events", scope: "audit:read", status: 204},
+		{name: "audit scope", method: "GET", path: "/audit-events", scope: "audit:read", role: models.MembershipRoleOwner, status: 204},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			role := tc.role

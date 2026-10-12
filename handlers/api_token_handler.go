@@ -25,7 +25,7 @@ func (h *APITokenHandler) Create(c *gin.Context) {
 	}
 	if !a.Role().CanManageMembers() {
 		for _, scope := range r.Scopes {
-			if scope == "workspaces:write" || scope == "memberships:write" || scope == "plans:approve" {
+			if scope == "workspaces:write" || scope == "memberships:write" || scope == "plans:approve" || scope == "audit:read" {
 				api.WriteProblem(c, 403, "insufficient_role", "Insufficient role", "Cannot grant a scope beyond your current workspace role.")
 				return
 			}

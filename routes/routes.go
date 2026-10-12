@@ -110,7 +110,7 @@ func SetupRouter() *gin.Engine {
 			workspaces.GET("", middleware.SessionIdentityOnly(), workspaceHandler.List)
 
 			workspaceScoped := workspaces.Group("/:workspaceId")
-			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.APITokenAuthorizationMiddleware())
+			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.APITokenAuthorizationMiddleware(auditService))
 			{
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.POST("/api-tokens", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.created", tokenHandler.Create))
