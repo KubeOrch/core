@@ -1,0 +1,61 @@
+package models
+
+import (
+	"time"
+
+	"go.mongodb.org/mongo-driver/bson/primitive"
+)
+
+// AuditEvent deliberately has no extensible metadata: customer payloads cannot enter it.
+type AuditEvent struct {
+	RequestID    string             `bson:"request_id" json:"requestId"`
+	ID           primitive.ObjectID `bson:"_id" json:"id"`
+	WorkspaceID  primitive.ObjectID `bson:"workspace_id" json:"workspaceId"`
+	ActorType    string             `bson:"actor_type" json:"actorType"`
+	ResourceType string             `bson:"resource_type" json:"resourceType"`
+	ActorID      primitive.ObjectID `bson:"actor_id" json:"actorId"`
+	TokenID      primitive.ObjectID `bson:"token_id,omitempty" json:"tokenId,omitempty"`
+	OperationID  primitive.ObjectID `bson:"operation_id" json:"operationId"`
+	ResourceID   primitive.ObjectID `bson:"resource_id,omitempty" json:"resourceId,omitempty"`
+	Action       string             `bson:"action" json:"action"`
+	Outcome      string             `bson:"outcome" json:"outcome"`
+	CreatedAt    time.Time          `bson:"created_at" json:"createdAt"`
+}
+
+type AuditQuery struct {
+	ActorType    string
+	ResourceType string
+	ResourceID   primitive.ObjectID
+	Limit        int
+	Cursor       string
+	Action       string
+	Outcome      string
+	ActorID      primitive.ObjectID
+	From         time.Time
+	To           time.Time
+}
+
+type AuditEventListResponse struct {
+	Items    []AuditEvent `json:"items"`
+	PageInfo PageInfo     `json:"pageInfo"`
+}
+
+func ValidAuditAction(action string) bool {
+	switch action {
+	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated":
+		return true
+	}
+	return false
+}
+func ValidAuditOutcome(outcome string) bool {
+	return outcome == "attempted" || outcome == "succeeded" || outcome == "failed"
+}
+
+func ValidAuditActorType(value string) bool { return value == "human" || value == "api-token" }
+func ValidAuditResourceType(value string) bool {
+	switch value {
+	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token":
+		return true
+	}
+	return false
+}
