@@ -38,6 +38,8 @@ var workspaceOperationScopes = map[string]string{
 	"GET /v1/api/workspaces/:workspaceId/applications":                                    "applications:read",
 	"POST /v1/api/workspaces/:workspaceId/applications":                                   "applications:write",
 	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId":                     "applications:read",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/manifests":           "applications:read",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/costs":               "costs:read",
 	"PATCH /v1/api/workspaces/:workspaceId/applications/:applicationId":                   "applications:write",
 	"DELETE /v1/api/workspaces/:workspaceId/applications/:applicationId":                  "applications:write",
 	"GET /v1/api/workspaces/:workspaceId/artifacts":                                       "artifacts:read",

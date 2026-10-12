@@ -244,6 +244,10 @@ func (h *EnvironmentApplicationHandler) ArchiveApplication(c *gin.Context) {
 }
 
 func (h *EnvironmentApplicationHandler) writeError(c *gin.Context, err error) {
+	writeDomainError(c, err)
+}
+
+func writeDomainError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, services.ErrInvalidEnvironmentData), errors.Is(err, services.ErrInvalidApplicationData):
 		detail := invalidDomainDetail(err)

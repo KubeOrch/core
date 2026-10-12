@@ -9,6 +9,7 @@ import (
 
 	"github.com/KubeOrch/core/handlers"
 	"github.com/KubeOrch/core/middleware"
+	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-contrib/cors"
@@ -146,10 +147,12 @@ func SetupRouter() *gin.Engine {
 		integrationService := services.NewIntegrationConnectionService(integrationRepository, integrationCipher, openCostAdapter)
 		integrationHandler := handlers.NewIntegrationConnectionHandler(integrationService)
 		integrationDecryptor, _ := integrationCipher.(services.CredentialDecryptor)
-		openCostHandler := handlers.NewOpenCostHandler(services.NewOpenCostCostService(integrationRepository, integrationDecryptor, openCostAdapter))
+		openCostService := services.NewOpenCostCostService(integrationRepository, integrationDecryptor, openCostAdapter)
+		openCostHandler := handlers.NewOpenCostHandler(openCostService)
 		environmentApplicationRepository := repositories.NewEnvironmentApplicationRepository()
 		environmentApplicationService := services.NewEnvironmentApplicationService(environmentApplicationRepository)
 		environmentApplicationHandler := handlers.NewEnvironmentApplicationHandler(environmentApplicationService)
+		applicationDeliveryHandler := handlers.NewApplicationDeliveryHandler(services.NewApplicationDeliveryService(environmentApplicationRepository, template.NewEngine("templates"), openCostService))
 		artifactReleaseRepository := repositories.NewArtifactReleaseRepository()
 		artifactReleaseService := services.NewArtifactReleaseService(artifactReleaseRepository)
 		artifactReleaseHandler := handlers.NewArtifactReleaseHandler(artifactReleaseService)
@@ -195,6 +198,8 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.GET("/applications", environmentApplicationHandler.ListApplications)
 				workspaceScoped.POST("/applications", handlers.AuditedMutation(auditService, "application.created", environmentApplicationHandler.CreateApplication))
 				workspaceScoped.GET("/applications/:applicationId", environmentApplicationHandler.GetApplication)
+				workspaceScoped.GET("/applications/:applicationId/manifests", applicationDeliveryHandler.Manifests)
+				workspaceScoped.GET("/applications/:applicationId/costs", applicationDeliveryHandler.Costs)
 				workspaceScoped.PATCH("/applications/:applicationId", handlers.AuditedMutation(auditService, "application.updated", environmentApplicationHandler.UpdateApplication))
 				workspaceScoped.DELETE("/applications/:applicationId", handlers.AuditedMutation(auditService, "application.archived", environmentApplicationHandler.ArchiveApplication))
 				workspaceScoped.GET("/artifacts", artifactReleaseHandler.ListArtifacts)
