@@ -9,9 +9,11 @@ import (
 type MembershipRole string
 
 const (
-	MembershipRoleOwner  MembershipRole = "owner"
-	MembershipRoleAdmin  MembershipRole = "admin"
-	MembershipRoleMember MembershipRole = "member"
+	MembershipRoleOwner    MembershipRole = "owner"
+	MembershipRoleAdmin    MembershipRole = "admin"
+	MembershipRoleMember   MembershipRole = "member" // Deprecated compatibility role; retains existing Beta permissions.
+	MembershipRoleOperator MembershipRole = "operator"
+	MembershipRoleViewer   MembershipRole = "viewer"
 )
 
 type MembershipStatus string
@@ -99,7 +101,7 @@ type MembershipListResponse struct {
 
 func (r MembershipRole) IsValid() bool {
 	switch r {
-	case MembershipRoleOwner, MembershipRoleAdmin, MembershipRoleMember:
+	case MembershipRoleOwner, MembershipRoleAdmin, MembershipRoleMember, MembershipRoleOperator, MembershipRoleViewer:
 		return true
 	default:
 		return false
@@ -108,4 +110,25 @@ func (r MembershipRole) IsValid() bool {
 
 func (r MembershipRole) CanManageMembers() bool {
 	return r == MembershipRoleOwner || r == MembershipRoleAdmin
+}
+
+// AllowsScope is the canonical scoped-Beta operation policy. Unknown operations
+// fail closed even for owners. Token grants must also use the closed token scope
+// catalogue: tokens:manage-self is a route policy, not a delegatable token scope.
+func (r MembershipRole) AllowsScope(scope string) bool {
+	if !r.IsValid() {
+		return false
+	}
+	switch scope {
+	case "workspaces:read", "memberships:read", "environments:read", "applications:read", "artifacts:read", "releases:read", "plans:read", "tokens:manage-self":
+		return true
+	case "workspaces:write", "memberships:write", "plans:approve", "audit:read":
+		return r.CanManageMembers()
+	case "environments:write":
+		return r.CanManageMembers() || r == MembershipRoleMember
+	case "applications:write", "artifacts:write", "releases:write", "plans:write":
+		return r != MembershipRoleViewer
+	default:
+		return false
+	}
 }
