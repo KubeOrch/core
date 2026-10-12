@@ -5,13 +5,16 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"io"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -81,11 +84,17 @@ func (f FakeIntegrationAdapter) Check(context.Context, map[string]string) (Integ
 	return f.Result, nil
 }
 
+type integrationReplay struct {
+	hash     string
+	response models.IntegrationConnectionResponse
+}
 type IntegrationConnectionService struct {
 	store    IntegrationConnectionStore
 	cipher   CredentialCipher
 	adapters map[string]IntegrationAdapter
 	now      func() time.Time
+	replayMu sync.Mutex
+	replay   map[string]integrationReplay
 }
 
 func NewIntegrationConnectionService(store IntegrationConnectionStore, cipher CredentialCipher, adapters ...IntegrationAdapter) *IntegrationConnectionService {
@@ -93,9 +102,21 @@ func NewIntegrationConnectionService(store IntegrationConnectionStore, cipher Cr
 	for _, a := range adapters {
 		m[a.Provider()] = a
 	}
-	return &IntegrationConnectionService{store: store, cipher: cipher, adapters: m, now: func() time.Time { return time.Now().UTC() }}
+	return &IntegrationConnectionService{store: store, cipher: cipher, adapters: m, now: func() time.Time { return time.Now().UTC() }, replay: map[string]integrationReplay{}}
 }
-func (s *IntegrationConnectionService) Create(ctx context.Context, w primitive.ObjectID, r models.CreateIntegrationConnectionRequest) (models.IntegrationConnectionResponse, error) {
+func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor primitive.ObjectID, key string, r models.CreateIntegrationConnectionRequest) (models.IntegrationConnectionResponse, error) {
+	payload, _ := json.Marshal(r)
+	hash := fmt.Sprintf("%x", sha256.Sum256(payload))
+	replayKey := w.Hex() + ":" + actor.Hex() + ":" + key
+	s.replayMu.Lock()
+	if prior, ok := s.replay[replayKey]; ok {
+		s.replayMu.Unlock()
+		if prior.hash != hash {
+			return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
+		}
+		return prior.response, nil
+	}
+	s.replayMu.Unlock()
 	r.Provider = strings.TrimSpace(r.Provider)
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Provider == "" || len(r.Provider) > 80 || r.Name == "" || len(r.Name) > 120 {
@@ -121,7 +142,11 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w primitive.O
 	if err := s.store.Insert(ctx, item); err != nil {
 		return models.IntegrationConnectionResponse{}, err
 	}
-	return item.Response(), nil
+	response := item.Response()
+	s.replayMu.Lock()
+	s.replay[replayKey] = integrationReplay{hash: hash, response: response}
+	s.replayMu.Unlock()
+	return response, nil
 }
 func (s *IntegrationConnectionService) Get(ctx context.Context, w, id primitive.ObjectID) (models.IntegrationConnectionResponse, error) {
 	i, e := s.store.Find(ctx, w, id)
