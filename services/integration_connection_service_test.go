@@ -15,7 +15,7 @@ func TestIntegrationConnectionServiceRedactsCredentialsAndScopesWorkspace(t *tes
 	store := repositories.NewIntegrationConnectionMemoryStore()
 	s := NewIntegrationConnectionService(store, testCipher{"ciphertext"}, FakeIntegrationAdapter{ProviderName: "demo", Result: IntegrationCheckResult{Status: models.IntegrationHealthy, Capabilities: []string{"read"}, Permissions: []string{"viewer"}}})
 	w := primitive.NewObjectID()
-	r, e := s.Create(context.Background(), w, models.CreateIntegrationConnectionRequest{Provider: "demo", Name: "Demo", Credentials: map[string]string{"token": "secret"}})
+	r, e := s.Create(context.Background(), w, primitive.NilObjectID, "test-key", models.CreateIntegrationConnectionRequest{Provider: "demo", Name: "Demo", Credentials: map[string]string{"token": "secret"}})
 	if e != nil {
 		t.Fatal(e)
 	}

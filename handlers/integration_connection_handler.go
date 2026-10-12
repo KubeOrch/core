@@ -12,7 +12,7 @@ import (
 )
 
 type IntegrationConnectionApplication interface {
-	Create(context.Context, primitive.ObjectID, models.CreateIntegrationConnectionRequest) (models.IntegrationConnectionResponse, error)
+	Create(context.Context, primitive.ObjectID, primitive.ObjectID, string, models.CreateIntegrationConnectionRequest) (models.IntegrationConnectionResponse, error)
 	Get(context.Context, primitive.ObjectID, primitive.ObjectID) (models.IntegrationConnectionResponse, error)
 	List(context.Context, primitive.ObjectID) (models.IntegrationConnectionListResponse, error)
 }
@@ -64,7 +64,9 @@ func (h *IntegrationConnectionHandler) Create(c *gin.Context) {
 	if !decodeRequest(c, &req) {
 		return
 	}
-	r, e := h.app.Create(c.Request.Context(), auth.WorkspaceID(), req)
+	actor, _ := authenticatedUserID(c)
+	key, _ := requiredIdempotencyKey(c)
+	r, e := h.app.Create(c.Request.Context(), auth.WorkspaceID(), actor, key, req)
 	if e != nil {
 		h.err(c, e)
 		return
