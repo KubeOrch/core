@@ -15,27 +15,28 @@ import (
 )
 
 var (
-	Client                  *mongo.Client
-	Database                *mongo.Database
-	UserColl                *mongo.Collection
-	WorkflowColl            *mongo.Collection
-	WorkflowRunColl         *mongo.Collection
-	WorkflowVersionColl     *mongo.Collection
-	OAuthStateColl          *mongo.Collection
-	OAuthCodeColl           *mongo.Collection
-	DashboardStatsColl      *mongo.Collection
-	AlertRuleColl           *mongo.Collection
-	AlertEventColl          *mongo.Collection
-	NotificationChannelColl *mongo.Collection
-	NotificationColl        *mongo.Collection
-	WorkspaceColl           *mongo.Collection
-	APITokenColl            *mongo.Collection
-	EnvironmentColl         *mongo.Collection
-	ApplicationColl         *mongo.Collection
-	ArtifactColl            *mongo.Collection
-	ReleaseColl             *mongo.Collection
-	PlanColl                *mongo.Collection
-	AuditEventColl          *mongo.Collection
+	Client                    *mongo.Client
+	Database                  *mongo.Database
+	UserColl                  *mongo.Collection
+	WorkflowColl              *mongo.Collection
+	WorkflowRunColl           *mongo.Collection
+	WorkflowVersionColl       *mongo.Collection
+	OAuthStateColl            *mongo.Collection
+	OAuthCodeColl             *mongo.Collection
+	DashboardStatsColl        *mongo.Collection
+	AlertRuleColl             *mongo.Collection
+	AlertEventColl            *mongo.Collection
+	NotificationChannelColl   *mongo.Collection
+	NotificationColl          *mongo.Collection
+	WorkspaceColl             *mongo.Collection
+	APITokenColl              *mongo.Collection
+	EnvironmentColl           *mongo.Collection
+	ApplicationColl           *mongo.Collection
+	ArtifactColl              *mongo.Collection
+	ReleaseColl               *mongo.Collection
+	PlanColl                  *mongo.Collection
+	AuditEventColl            *mongo.Collection
+	IntegrationConnectionColl *mongo.Collection
 )
 
 func Connect() error {
@@ -92,6 +93,7 @@ func Connect() error {
 	ReleaseColl = Database.Collection("releases")
 	PlanColl = Database.Collection("plans")
 	AuditEventColl = Database.Collection("audit_events")
+	IntegrationConnectionColl = Database.Collection("integration_connections")
 
 	logrus.Info("MongoDB connection established")
 

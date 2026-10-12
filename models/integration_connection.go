@@ -1,0 +1,66 @@
+package models
+
+import (
+	"errors"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"time"
+)
+
+var ErrIntegrationNotFound = errors.New("integration connection not found")
+
+type IntegrationStatus string
+
+const (
+	IntegrationHealthy      IntegrationStatus = "healthy"
+	IntegrationDegraded     IntegrationStatus = "degraded"
+	IntegrationDisconnected IntegrationStatus = "disconnected"
+	IntegrationUnauthorized IntegrationStatus = "unauthorized"
+	IntegrationUnsupported  IntegrationStatus = "unsupported"
+)
+
+type IntegrationConnection struct {
+	ID                   primitive.ObjectID `bson:"_id" json:"-"`
+	WorkspaceID          primitive.ObjectID `bson:"workspace_id" json:"-"`
+	Provider             string             `bson:"provider" json:"provider"`
+	Name                 string             `bson:"name" json:"name"`
+	Status               IntegrationStatus  `bson:"status" json:"status"`
+	Capabilities         []string           `bson:"capabilities,omitempty" json:"capabilities,omitempty"`
+	Permissions          []string           `bson:"permissions,omitempty" json:"permissions,omitempty"`
+	EncryptedCredentials string             `bson:"encrypted_credentials,omitempty" json:"-"`
+	CredentialConfigured bool               `bson:"credential_configured" json:"credentialConfigured"`
+	LastCheckedAt        *time.Time         `bson:"last_checked_at,omitempty" json:"lastCheckedAt,omitempty"`
+	RetryAfterSeconds    int                `bson:"retry_after_seconds,omitempty" json:"retryAfterSeconds,omitempty"`
+	CreatedAt            time.Time          `bson:"created_at" json:"createdAt"`
+	UpdatedAt            time.Time          `bson:"updated_at" json:"updatedAt"`
+}
+type IntegrationConnectionResponse struct {
+	ID                   string            `json:"id"`
+	WorkspaceID          string            `json:"workspaceId"`
+	Provider             string            `json:"provider"`
+	Name                 string            `json:"name"`
+	Status               IntegrationStatus `json:"status"`
+	Capabilities         []string          `json:"capabilities,omitempty"`
+	Permissions          []string          `json:"permissions,omitempty"`
+	CredentialConfigured bool              `json:"credentialConfigured"`
+	LastCheckedAt        *time.Time        `json:"lastCheckedAt,omitempty"`
+	RetryAfterSeconds    int               `json:"retryAfterSeconds,omitempty"`
+	CreatedAt            time.Time         `json:"createdAt"`
+	UpdatedAt            time.Time         `json:"updatedAt"`
+}
+
+func (i IntegrationConnection) Response() IntegrationConnectionResponse {
+	return IntegrationConnectionResponse{ID: i.ID.Hex(), WorkspaceID: i.WorkspaceID.Hex(), Provider: i.Provider, Name: i.Name, Status: i.Status, Capabilities: append([]string(nil), i.Capabilities...), Permissions: append([]string(nil), i.Permissions...), CredentialConfigured: i.CredentialConfigured, LastCheckedAt: i.LastCheckedAt, RetryAfterSeconds: i.RetryAfterSeconds, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
+}
+
+type CreateIntegrationConnectionRequest struct {
+	Provider    string            `json:"provider"`
+	Name        string            `json:"name"`
+	Credentials map[string]string `json:"credentials,omitempty"`
+}
+type UpdateIntegrationConnectionRequest struct {
+	Name        *string           `json:"name,omitempty"`
+	Credentials map[string]string `json:"credentials,omitempty"`
+}
+type IntegrationConnectionListResponse struct {
+	Items []IntegrationConnectionResponse `json:"items"`
+}
