@@ -18,7 +18,7 @@ type AgentCostRequest struct {
 	Aggregate string    `bson:"aggregate,omitempty" json:"aggregate,omitempty"`
 }
 type AgentCostTask struct {
-	SlotKey        string             `bson:"_id" json:"-"`
+	SlotKey        string             `bson:"slot_key" json:"-"`
 	ID             primitive.ObjectID `bson:"task_id" json:"id"`
 	RegistrationID primitive.ObjectID `bson:"registration_id" json:"-"`
 	WorkspaceID    primitive.ObjectID `bson:"workspace_id" json:"workspaceId"`
@@ -31,6 +31,7 @@ type AgentCostTask struct {
 	State          string             `bson:"state" json:"-"`
 	Result         *AgentCostResult   `bson:"result,omitempty" json:"-"`
 	ResultHash     string             `bson:"result_hash,omitempty" json:"-"`
+	LeaseReleased  bool               `bson:"lease_released" json:"-"`
 }
 type AgentCostResult struct {
 	StatusCode int             `bson:"status_code" json:"statusCode"`

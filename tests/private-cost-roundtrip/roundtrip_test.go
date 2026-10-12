@@ -188,11 +188,23 @@ func TestRealAgentWorkerMongoMTLSPrivateOpenCostExistingAPIs(t *testing.T) {
 	raw, err := json.Marshal(result)
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "provider-secret")
+	// Installation discovery plus immediate current/prior refreshes exceed the
+	// eight-lease cap in total, while only unfinished work occupies capacity.
+	for refresh := 0; refresh < 3; refresh++ {
+		refreshed, err := delivery.Costs(ctx, reg.WorkspaceID, app, connectionID, services.OpenCostQuery{Start: end.Add(-time.Hour), End: end, IncludeSevenDay: true})
+		require.NoError(t, err, "immediate refresh %d failed despite an idle Agent", refresh)
+		require.Equal(t, 12.0, refreshed.Costs.Summary.TotalCost)
+		require.Len(t, refreshed.Components, 1)
+		require.Equal(t, nodeID, refreshed.Components[0].NodeID)
+	}
 	cursor, err := db.Collection("agent_cost_tasks").Find(ctx, bson.M{})
 	require.NoError(t, err)
 	var rows []models.AgentCostTask
 	require.NoError(t, cursor.All(ctx, &rows))
-	require.Len(t, rows, 6)
+	require.Len(t, rows, 18)
+	leases, err := db.Collection("agent_cost_slots").CountDocuments(ctx, bson.M{"expires_at": bson.M{"$gt": time.Now()}})
+	require.NoError(t, err)
+	require.Zero(t, leases, "finished requests retain in-flight capacity")
 	for _, row := range rows {
 		encoded := row.Result.Body
 		require.NotContains(t, string(encoded), "provider-secret")
@@ -216,13 +228,14 @@ func TestRealAgentWorkerMongoMTLSPrivateOpenCostExistingAPIs(t *testing.T) {
 	require.True(t, errors.Is(agent.CompleteCostTask(ctx, agentTask, unsafe), transport.ErrRequestRejected))
 	_, err = application.Query(ctx, primitive.NewObjectID(), connectionID, services.OpenCostQuery{Start: end.Add(-time.Hour), End: end})
 	require.Error(t, err)
-	require.NoError(t, registrationService.RevokeScopedContext(ctx, reg.WorkspaceID, reg.ID))
-	_, err = application.Detect(ctx, reg.WorkspaceID, connectionID)
-	require.ErrorIs(t, err, services.ErrOpenCostDisconnected)
 	workerCancel()
 	select {
 	case <-workerDone:
 	case <-time.After(time.Second):
 		t.Fatal("worker failed to cancel")
 	}
+	require.NoError(t, registrationService.RevokeScopedContext(ctx, reg.WorkspaceID, reg.ID))
+	_, err = application.Detect(ctx, reg.WorkspaceID, connectionID)
+	require.ErrorIs(t, err, services.ErrOpenCostDisconnected)
+	require.ErrorIs(t, agent.CompleteCostTask(ctx, agentTask, good), transport.ErrRevoked, "revoked session replayed a retained completed receipt")
 }

@@ -38,15 +38,22 @@ Both canonical `/v1/api` and compatibility `/api` Agent routes support POST
 certificate must match the current session/registration and `costs.read` grant.
 No inbound cluster access, apply/logs/exec or generic proxy is exposed.
 
-The `agent_cost_tasks` Mongo collection has eight reusable slots per
-registration, atomic claiming and session-bound completion. A task has an
+The `agent_cost_slots` Mongo collection has eight leases per registration.
+Independent `agent_cost_tasks` rows retain task/result receipts with atomic
+claiming and session-bound completion. A task has an
 absolute deadline of at most 12 seconds; execution uses a five-second HTTP
 timeout and four-MiB response cap. Claimed work is never reassigned; reconnect
 cannot execute expired jobs. Identical result retries succeed while the job is
 live, conflicting results return 409, and old/expired/foreign tasks are denied.
-Slots become reusable at deadline and TTL purges rows one minute later; slots
-are not freed on first completion to preserve deterministic retries. Saturation
-returns unavailable/backpressure. Revocation/narrowing is checked at poll,
+Completion persists the immutable result before releasing its exact task-ID
+lease, then durably confirms release before the result can be consumed. This
+frees capacity immediately; repeated refreshes do not compete with historical
+receipts. Identical live retries can repair interrupted cleanup, and an old
+receipt cannot release a replacement lease. Task receipts remain until deadline
+plus one minute under TTL; expired leases are reusable independently of cleanup.
+An ambiguous task publication retains its lease until deadline and fails closed.
+Saturation from unfinished work returns unavailable/backpressure.
+Revocation/narrowing is checked at poll,
 completion, and consumption. Read tasks generate payload-free attempted and
 succeeded/failed audit events. Mongo startup index creation fails closed.
 

@@ -214,7 +214,7 @@ func (s *AgentCostService) Request(ctx context.Context, req models.AgentCostRequ
 		if !current.ExpiresAt.After(s.now()) {
 			return nil, nil, ErrOpenCostDisconnected
 		}
-		if current.State != "complete" || current.Result == nil {
+		if current.State != "complete" || current.Result == nil || !current.LeaseReleased {
 			continue
 		}
 		live, err := s.registration(ctx, scope)

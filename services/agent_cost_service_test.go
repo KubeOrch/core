@@ -66,6 +66,7 @@ func (s *costTestStore) Complete(_ context.Context, t models.AgentCostTask, id p
 	current.State = "complete"
 	current.Result = &result
 	current.ResultHash = hash
+	current.LeaseReleased = true
 	s.items[t.ID] = current
 	return nil
 }
@@ -232,4 +233,46 @@ func TestAgentCostAllocationRejectsUnknownProviderDataAndForeignAttribution(t *t
 	labels["kubeorch.io/application-id"] = ""
 	body, _ = json.Marshal(envelope)
 	require.False(t, validAgentCostBody(task, body))
+}
+
+type interruptedCostCompletionStore struct {
+	*costTestStore
+	attempts int
+}
+
+func (s *interruptedCostCompletionStore) Complete(ctx context.Context, task models.AgentCostTask, session primitive.ObjectID, result models.AgentCostResult, hash string, now time.Time) error {
+	if err := s.costTestStore.Complete(ctx, task, session, result, hash, now); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.attempts++
+	current := s.items[task.ID]
+	current.LeaseReleased = s.attempts > 1
+	s.items[task.ID] = current
+	if !current.LeaseReleased {
+		return errors.New("slot cleanup unavailable")
+	}
+	return nil
+}
+func TestAgentCostResultConsumptionWaitsForDurableLeaseRelease(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		t.Run(map[bool]string{false: "failed-cleanup", true: "retry-repairs"}[retry], func(t *testing.T) {
+			s, _, reg, sess, credential := costServiceFixture(t)
+			s.tasks = &interruptedCostCompletionStore{costTestStore: s.tasks.(*costTestStore)}
+			ctx, cancel := context.WithTimeout(agentCostContext(t.Context(), reg.WorkspaceID, reg.EnvironmentID, reg.ID), 200*time.Millisecond)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { _, _, err := s.Request(ctx, models.AgentCostRequest{Operation: "installInfo"}); done <- err }()
+			task := waitCostTask(t, s, sess, credential)
+			result := models.AgentCostResult{StatusCode: 200, Body: json.RawMessage(`{"version":"1.120.0"}`)}
+			require.Error(t, s.Complete(t.Context(), sess.ID, reg.ID, task.ID, credential, result))
+			if retry {
+				require.NoError(t, s.Complete(t.Context(), sess.ID, reg.ID, task.ID, credential, result))
+				require.NoError(t, <-done)
+			} else {
+				require.ErrorIs(t, <-done, ErrOpenCostDisconnected)
+			}
+		})
+	}
 }
