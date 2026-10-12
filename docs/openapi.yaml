@@ -1845,6 +1845,66 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
+  /api/workspaces/{workspaceId}/integrations/{integrationId}/opencost:
+    get:
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [integrations:read]
+      operationId: detectOpenCostIntegration
+      summary: Verify OpenCost version and allocation capability
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: integrationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Verified provider metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenCostDiscoveryResponse" }
+        "400": { description: Invalid configuration }
+        "404": { description: Integration not found in workspace }
+        "502": { description: Provider authorization or capability failure }
+        "503": { description: Provider or credential store unavailable }
+  /api/workspaces/{workspaceId}/integrations/{integrationId}/costs:
+    get:
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [costs:read]
+      operationId: queryOpenCostObservedCosts
+      summary: Query bounded observed allocation cost and efficiency
+      description: Defaults to the last 24 hours. The window must be positive and at most seven days. sevenDay compares the same-length window seven days earlier. Workspace-wide queries are denied for environment-restricted tokens.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: integrationId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: start
+          in: query
+          schema: { type: string, format: date-time }
+        - name: end
+          in: query
+          schema: { type: string, format: date-time }
+        - name: sevenDay
+          in: query
+          schema: { type: boolean, default: true }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
+      responses:
+        "200":
+          description: Observed costs with exact source trace and explicit quality status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenCostCostResponse" }
+        "400": { description: Invalid cost window or provider configuration }
+        "403": { description: Missing scope or environment restriction }
+        "404": { description: Integration not found in workspace }
+        "502": { description: "Provider authorization, capability, or data failure" }
+        "503": { description: Provider or credential store unavailable }
 components:
   securitySchemes:
     apiTokenAuth:
@@ -1943,6 +2003,97 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    OpenCostDiscoveryResponse:
+      type: object
+      required: [provider, status, capabilities, retrievedAt]
+      properties:
+        provider: { type: string, enum: [opencost] }
+        status: { type: string, enum: [healthy, degraded, disconnected, unauthorized, unsupported] }
+        version: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        retrievedAt: { type: string, format: date-time }
+    CostDataStatus:
+      type: string
+      enum: [available, unavailable, stale, unauthorized, unmapped]
+    OpenCostQueryWindow:
+      type: object
+      required: [start, end]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+    OpenCostSource:
+      type: object
+      required: [provider, queryPath, queryWindow, retrievedAt, queryParameters, attributionDimensions]
+      properties:
+        provider: { type: string, enum: [opencost] }
+        version: { type: string }
+        queryPath: { type: string }
+        queryWindow: { $ref: "#/components/schemas/OpenCostQueryWindow" }
+        retrievedAt: { type: string, format: date-time }
+        queryParameters: { type: object, additionalProperties: { type: string } }
+        attributionDimensions: { type: array, items: { type: string, enum: [workspace, application, environment, component, release] } }
+    CostAttribution:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/CostDataStatus" }
+        workspaceId: { type: string }
+        application: { type: string }
+        environment: { type: string }
+        component: { type: string }
+        release: { type: string }
+        unmappedKeys: { type: array, items: { type: string } }
+    CostEfficiency:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/CostDataStatus" }
+        totalEfficiency: { type: number }
+        cpuEfficiency: { type: number }
+        ramEfficiency: { type: number }
+        requestCost: { type: number }
+        usageCost: { type: number }
+    CostAllocation:
+      type: object
+      required: [attribution, cost, currency, efficiency]
+      properties:
+        attribution: { $ref: "#/components/schemas/CostAttribution" }
+        cost: { type: number }
+        currency: { type: string }
+        efficiency: { $ref: "#/components/schemas/CostEfficiency" }
+    CostSummary:
+      type: object
+      required: [status, totalCost, currency, efficiency, allocationCount]
+      properties:
+        status: { $ref: "#/components/schemas/CostDataStatus" }
+        totalCost: { type: number }
+        currency: { type: string }
+        requestCost: { type: number }
+        usageCost: { type: number }
+        allocationCount: { type: integer, minimum: 0 }
+        efficiency: { $ref: "#/components/schemas/CostEfficiency" }
+    CostComparison:
+      type: object
+      required: [status, currency, currentWindow, previousWindow]
+      properties:
+        status: { $ref: "#/components/schemas/CostDataStatus" }
+        currentCost: { type: number }
+        previousCost: { type: number }
+        change: { type: number }
+        changePercent: { type: number, description: Omitted when previous cost is zero. }
+        currency: { type: string }
+        currentWindow: { $ref: "#/components/schemas/OpenCostQueryWindow" }
+        previousWindow: { $ref: "#/components/schemas/OpenCostQueryWindow" }
+    OpenCostCostResponse:
+      type: object
+      required: [status, currency, source, items, summary]
+      properties:
+        status: { $ref: "#/components/schemas/CostDataStatus" }
+        currency: { type: string }
+        source: { $ref: "#/components/schemas/OpenCostSource" }
+        items: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/CostAllocation" } }
+        summary: { $ref: "#/components/schemas/CostSummary" }
+        sevenDay: { $ref: "#/components/schemas/CostComparison" }
     IntegrationConnectionResponse:
       type: object
       required: [id, workspaceId, provider, name, status, credentialConfigured]
@@ -1982,7 +2133,7 @@ components:
           uniqueItems: true
           items:
             type: string
-            enum: [workspaces:read, workspaces:write, memberships:read, memberships:write, environments:read, environments:write, applications:read, applications:write, artifacts:read, artifacts:write, releases:read, releases:write, plans:read, plans:write, plans:approve, audit:read]
+            enum: [workspaces:read, workspaces:write, memberships:read, memberships:write, environments:read, environments:write, applications:read, applications:write, artifacts:read, artifacts:write, releases:read, releases:write, plans:read, plans:write, plans:approve, integrations:read, integrations:write, costs:read, agents:read, agents:write, audit:read]
         environmentIds:
           type: array
           maxItems: 100

@@ -54,7 +54,7 @@ func ValidAuditOutcome(outcome string) bool {
 func ValidAuditActorType(value string) bool { return value == "human" || value == "api-token" }
 func ValidAuditResourceType(value string) bool {
 	switch value {
-	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token":
+	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token", "integration", "agent_registration":
 		return true
 	}
 	return false

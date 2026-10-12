@@ -120,7 +120,7 @@ func (r MembershipRole) AllowsScope(scope string) bool {
 		return false
 	}
 	switch scope {
-	case "workspaces:read", "memberships:read", "environments:read", "applications:read", "artifacts:read", "releases:read", "plans:read", "integrations:read", "agents:read", "tokens:manage-self":
+	case "workspaces:read", "memberships:read", "environments:read", "applications:read", "artifacts:read", "releases:read", "plans:read", "integrations:read", "costs:read", "agents:read", "tokens:manage-self":
 		return true
 	case "workspaces:write", "memberships:write", "plans:approve", "audit:read":
 		return r.CanManageMembers()

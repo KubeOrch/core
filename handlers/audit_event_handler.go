@@ -133,7 +133,7 @@ func AuditedMutation(recorder services.AuditRecorder, action string, handler gin
 				event.TokenID, _ = primitive.ObjectIDFromHex(value)
 			}
 		}
-		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId"} {
+		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId"} {
 			if raw := c.Param(key); raw != "" {
 				event.ResourceID, _ = primitive.ObjectIDFromHex(raw)
 				break

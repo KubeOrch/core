@@ -2,7 +2,6 @@ package repositories
 
 import (
 	"context"
-	"errors"
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"sync"
@@ -19,15 +18,31 @@ func NewIntegrationConnectionMemoryStore() *IntegrationConnectionMemoryStore {
 func (s *IntegrationConnectionMemoryStore) Insert(_ context.Context, i models.IntegrationConnection) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, existing := range s.items {
+		if i.IdempotencyKey != "" && existing.WorkspaceID == i.WorkspaceID && existing.CreatedBy == i.CreatedBy && existing.IdempotencyKey == i.IdempotencyKey {
+			return models.ErrDuplicateIntegrationCreationKey
+		}
+	}
 	s.items[i.ID] = i
 	return nil
+}
+
+func (s *IntegrationConnectionMemoryStore) FindIdempotent(_ context.Context, workspaceID, actorID primitive.ObjectID, key string) (models.IntegrationConnection, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, item := range s.items {
+		if item.WorkspaceID == workspaceID && item.CreatedBy == actorID && item.IdempotencyKey == key {
+			return item, nil
+		}
+	}
+	return models.IntegrationConnection{}, models.ErrIntegrationNotFound
 }
 func (s *IntegrationConnectionMemoryStore) Find(_ context.Context, w, id primitive.ObjectID) (models.IntegrationConnection, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	i, ok := s.items[id]
 	if !ok || i.WorkspaceID != w {
-		return models.IntegrationConnection{}, errors.New("integration connection not found")
+		return models.IntegrationConnection{}, models.ErrIntegrationNotFound
 	}
 	return i, nil
 }
@@ -46,7 +61,7 @@ func (s *IntegrationConnectionMemoryStore) Update(_ context.Context, i models.In
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.items[i.ID]; !ok {
-		return errors.New("integration connection not found")
+		return models.ErrIntegrationNotFound
 	}
 	s.items[i.ID] = i
 	return nil

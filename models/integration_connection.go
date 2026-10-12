@@ -7,6 +7,7 @@ import (
 )
 
 var ErrIntegrationNotFound = errors.New("integration connection not found")
+var ErrDuplicateIntegrationCreationKey = errors.New("duplicate integration creation key")
 
 type IntegrationStatus string
 
