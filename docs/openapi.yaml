@@ -1793,6 +1793,48 @@ paths:
       responses:
         '200': {description: Renewed session}
         '401': {description: Session invalid or replayed}
+  /api/workspaces/{workspaceId}/integrations:
+    get:
+      operationId: listIntegrationConnections
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+      responses:
+        "200":
+          description: Integration connections
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationConnectionListResponse" }
+    post:
+      operationId: createIntegrationConnection
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateIntegrationConnectionRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
+  /api/workspaces/{workspaceId}/integrations/{integrationId}:
+    get:
+      operationId: getIntegrationConnection
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: integrationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Integration connection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
 components:
   securitySchemes:
     apiTokenAuth:
@@ -1890,7 +1932,29 @@ components:
         maxLength: 128
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
-  schemas:
+  schemas:`n    IntegrationConnectionResponse:
+      type: object
+      required: [id, workspaceId, provider, name, status, credentialConfigured]
+      properties:
+        id: { type: string }
+        workspaceId: { type: string }
+        provider: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [healthy, degraded, disconnected, unauthorized, unsupported] }
+        capabilities: { type: array, items: { type: string } }
+        permissions: { type: array, items: { type: string } }
+        credentialConfigured: { type: boolean }
+    IntegrationConnectionListResponse:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/IntegrationConnectionResponse" } }
+    CreateIntegrationConnectionRequest:
+      type: object
+      required: [provider, name]
+      properties:
+        provider: { type: string, maxLength: 80 }
+        name: { type: string, maxLength: 120 }
+        credentials: { type: object, additionalProperties: { type: string }, writeOnly: true }
     CreateAPITokenRequest:
       type: object
       additionalProperties: false

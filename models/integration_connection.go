@@ -32,6 +32,9 @@ type IntegrationConnection struct {
 	RetryAfterSeconds    int                `bson:"retry_after_seconds,omitempty" json:"retryAfterSeconds,omitempty"`
 	CreatedAt            time.Time          `bson:"created_at" json:"createdAt"`
 	UpdatedAt            time.Time          `bson:"updated_at" json:"updatedAt"`
+	CreatedBy            primitive.ObjectID `bson:"created_by" json:"-"`
+	IdempotencyKey       string             `bson:"idempotency_key,omitempty" json:"-"`
+	RequestHash          string             `bson:"request_hash,omitempty" json:"-"`
 }
 type IntegrationConnectionResponse struct {
 	ID                   string            `json:"id"`

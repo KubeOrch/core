@@ -354,6 +354,9 @@ func createIndexes() error {
 	if err != nil {
 		return fmt.Errorf("failed to create audit event indexes: %w", err)
 	}
+	if _, err = IntegrationConnectionColl.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "workspace_id", Value: 1}, {Key: "created_by", Value: 1}, {Key: "idempotency_key", Value: 1}}, Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.M{"idempotency_key": bson.M{"$exists": true}})}); err != nil {
+		return fmt.Errorf("failed to create integration indexes: %w", err)
+	}
 	logrus.Info("Database indexes created successfully")
 	return nil
 }
