@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/services"
@@ -9,16 +10,34 @@ import (
 	"strings"
 )
 
+// APITokenResourceResolver resolves a resource's environment within a workspace.
+// Implementations must query with workspaceID as part of every lookup and return
+// ok=false for missing, ambiguous, or unsupported attribution.
+type APITokenResourceResolver interface {
+	ResolveApplicationEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error)
+	ResolveArtifactEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error)
+	ResolveReleaseEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error)
+	ResolvePlanEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error)
+}
+
 // APITokenAuthorizationMiddleware is fail-closed: new routes require an explicit scope.
 // It runs after active membership resolution, before any handler or last-used write.
 func APITokenAuthorizationMiddleware(recorders ...services.AuditRecorder) gin.HandlerFunc {
+	return APITokenAuthorizationMiddlewareWithResolver(nil, recorders...)
+}
+
+func APITokenAuthorizationMiddlewareWithResolver(resolver APITokenResourceResolver, recorders ...services.AuditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		value, token := c.Get("apiTokenIdentity")
 		if !token {
 			c.Next()
 			return
 		}
-		identity := value.(models.APIToken)
+		identity, ok := value.(models.APIToken)
+		if !ok || identity.ID.IsZero() || identity.WorkspaceID.IsZero() {
+			api.AbortProblem(c, 401, "invalid_token", "Invalid token", "The bearer token is invalid or expired.")
+			return
+		}
 		a, ok := WorkspaceAuthorizationFromContext(c.Request.Context())
 		if !ok || a.WorkspaceID() != identity.WorkspaceID {
 			api.AbortProblem(c, 404, "resource_not_found", "Resource not found", "The requested resource was not found.")
@@ -43,18 +62,11 @@ func APITokenAuthorizationMiddleware(recorders ...services.AuditRecorder) gin.Ha
 			api.AbortProblem(c, 403, "insufficient_role", "Insufficient role", "The current workspace role does not permit this action.")
 			return
 		}
-		// An environment-restricted credential is allowed only where the route itself proves attribution.
-		// Workspace-wide lists and resources without a canonical environment route are denied.
+		// An environment-restricted credential is allowed only when the route proves
+		// attribution through a canonical environment or workspace-scoped resolver.
 		if len(identity.EnvironmentIDs) > 0 {
-			allowed = false
-			environment := c.Param("environmentId")
-			if strings.HasSuffix(c.FullPath(), "/environments/:environmentId") {
-				for _, id := range identity.EnvironmentIDs {
-					if id == environment {
-						allowed = true
-					}
-				}
-			}
+			environment, resolved := resolveTokenEnvironment(c, resolver)
+			allowed = resolved && tokenEnvironmentAllowed(identity, environment)
 			if !allowed {
 				api.AbortProblem(c, 403, "environment_restricted", "Environment restricted", "This operation is outside the token environment restriction.")
 				return
@@ -73,6 +85,83 @@ func APITokenAuthorizationMiddleware(recorders ...services.AuditRecorder) gin.Ha
 			}
 		}
 		c.Next()
+	}
+}
+
+func tokenEnvironmentAllowed(identity models.APIToken, environment primitive.ObjectID) bool {
+	for _, id := range identity.EnvironmentIDs {
+		if id == environment.Hex() {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveTokenEnvironment(c *gin.Context, resolver APITokenResourceResolver) (primitive.ObjectID, bool) {
+	workspace, ok := WorkspaceAuthorizationFromContext(c.Request.Context())
+	if !ok {
+		return primitive.NilObjectID, false
+	}
+	parse := func(name string) (primitive.ObjectID, bool) {
+		id, err := primitive.ObjectIDFromHex(c.Param(name))
+		return id, err == nil
+	}
+	ctx := c.Request.Context()
+	resolve := func(fn func() (primitive.ObjectID, bool, error)) (primitive.ObjectID, bool) {
+		id, ok, err := fn()
+		return id, ok && err == nil
+	}
+	switch c.FullPath() {
+	case "/v1/api/workspaces/:workspaceId/environments/:environmentId":
+		id, ok := parse("environmentId")
+		return id, ok
+	case "/v1/api/workspaces/:workspaceId/applications/:applicationId", "/v1/api/workspaces/:workspaceId/applications/:applicationId/releases":
+		if resolver == nil {
+			return primitive.NilObjectID, false
+		}
+		id, ok := parse("applicationId")
+		if !ok {
+			return primitive.NilObjectID, false
+		}
+		return resolve(func() (primitive.ObjectID, bool, error) {
+			return resolver.ResolveApplicationEnvironment(ctx, workspace.WorkspaceID(), id)
+		})
+	case "/v1/api/workspaces/:workspaceId/artifacts/:artifactId":
+		if resolver == nil {
+			return primitive.NilObjectID, false
+		}
+		id, ok := parse("artifactId")
+		if !ok {
+			return primitive.NilObjectID, false
+		}
+		return resolve(func() (primitive.ObjectID, bool, error) {
+			return resolver.ResolveArtifactEnvironment(ctx, workspace.WorkspaceID(), id)
+		})
+	case "/v1/api/workspaces/:workspaceId/applications/:applicationId/releases/:releaseId":
+		if resolver == nil {
+			return primitive.NilObjectID, false
+		}
+		aid, aok := parse("applicationId")
+		rid, rok := parse("releaseId")
+		if !aok || !rok {
+			return primitive.NilObjectID, false
+		}
+		return resolve(func() (primitive.ObjectID, bool, error) {
+			return resolver.ResolveReleaseEnvironment(ctx, workspace.WorkspaceID(), aid, rid)
+		})
+	case "/v1/api/workspaces/:workspaceId/plans/:planId", "/v1/api/workspaces/:workspaceId/plans/:planId/approval-requests", "/v1/api/workspaces/:workspaceId/plans/:planId/decisions":
+		if resolver == nil {
+			return primitive.NilObjectID, false
+		}
+		id, ok := parse("planId")
+		if !ok {
+			return primitive.NilObjectID, false
+		}
+		return resolve(func() (primitive.ObjectID, bool, error) {
+			return resolver.ResolvePlanEnvironment(ctx, workspace.WorkspaceID(), id)
+		})
+	default:
+		return primitive.NilObjectID, false
 	}
 }
 func APITokenRouteScope(path, method string) string {

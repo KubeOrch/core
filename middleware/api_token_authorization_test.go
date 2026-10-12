@@ -17,6 +17,21 @@ type tokenAuthenticatorStub struct {
 	used  int
 }
 
+type tokenResourceResolverStub struct{ environment primitive.ObjectID }
+
+func (s tokenResourceResolverStub) ResolveApplicationEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	return s.environment, true, nil
+}
+func (s tokenResourceResolverStub) ResolveArtifactEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	return primitive.NilObjectID, false, nil
+}
+func (s tokenResourceResolverStub) ResolveReleaseEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	return primitive.NilObjectID, false, nil
+}
+func (s tokenResourceResolverStub) ResolvePlanEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (primitive.ObjectID, bool, error) {
+	return primitive.NilObjectID, false, nil
+}
+
 func (s *tokenAuthenticatorStub) Authenticate(context.Context, string) (models.APIToken, error) {
 	return s.token, s.err
 }
@@ -112,4 +127,43 @@ func TestAPITokensCannotBootstrapAndInvalidNeverFallsBack(t *testing.T) {
 		}
 		require.Equal(t, expected, response.Code)
 	}
+}
+
+func TestAPITokenMalformedIdentityFailsClosed(t *testing.T) {
+	w, u := primitive.NewObjectID(), primitive.NewObjectID()
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set("apiTokenIdentity", "malformed"); c.Set("userID", u.Hex()); c.Next() })
+	resolver := stubMembershipResolver{find: func(_ context.Context, workspace, user primitive.ObjectID) (models.Membership, bool, error) {
+		return models.Membership{ID: primitive.NewObjectID(), WorkspaceID: workspace, UserID: user, Status: models.MembershipStatusActive, Role: models.MembershipRoleOwner}, true, nil
+	}}
+	group := router.Group("/v1/api/workspaces/:workspaceId")
+	group.Use(WorkspaceAuthorizationMiddleware(resolver), APITokenAuthorizationMiddleware())
+	group.GET("/applications", func(c *gin.Context) { c.Status(204) })
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest("GET", "/v1/api/workspaces/"+w.Hex()+"/applications", nil))
+	require.Equal(t, 401, response.Code)
+}
+
+func TestAPITokenEnvironmentRestrictionResolvesApplication(t *testing.T) {
+	w, u, env := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
+	identity := models.APIToken{ID: primitive.NewObjectID(), WorkspaceID: w, UserID: u, Scopes: []string{"applications:read"}, EnvironmentIDs: []string{env.Hex()}}
+	auth := &tokenAuthenticatorStub{token: identity}
+	membership := stubMembershipResolver{find: func(_ context.Context, workspace, user primitive.ObjectID) (models.Membership, bool, error) {
+		return models.Membership{ID: primitive.NewObjectID(), WorkspaceID: workspace, UserID: user, Status: models.MembershipStatusActive, Role: models.MembershipRoleOwner}, true, nil
+	}}
+	router := gin.New()
+	router.Use(BetaAuthMiddleware(auth))
+	group := router.Group("/v1/api/workspaces/:workspaceId")
+	group.Use(WorkspaceAuthorizationMiddleware(membership), APITokenAuthorizationMiddlewareWithResolver(tokenResourceResolverStub{environment: env}))
+	group.GET("/applications/:applicationId", func(c *gin.Context) { c.Status(204) })
+	request := httptest.NewRequest("GET", "/v1/api/workspaces/"+w.Hex()+"/applications/"+primitive.NewObjectID().Hex(), nil)
+	request.Header.Set("Authorization", "Bearer ko_fake")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.Equal(t, 204, response.Code)
+	identity.EnvironmentIDs = []string{primitive.NewObjectID().Hex()}
+	auth.token = identity
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.Equal(t, 403, response.Code)
 }
