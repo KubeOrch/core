@@ -23,12 +23,10 @@ func (h *APITokenHandler) Create(c *gin.Context) {
 	if !decodeRequest(c, &r) {
 		return
 	}
-	if !a.Role().CanManageMembers() {
-		for _, scope := range r.Scopes {
-			if scope == "workspaces:write" || scope == "memberships:write" || scope == "plans:approve" || scope == "audit:read" {
-				api.WriteProblem(c, 403, "insufficient_role", "Insufficient role", "Cannot grant a scope beyond your current workspace role.")
-				return
-			}
+	for _, scope := range r.Scopes {
+		if !a.Role().AllowsScope(scope) {
+			api.WriteProblem(c, 403, "insufficient_role", "Insufficient role", "Cannot grant a scope beyond your current workspace role.")
+			return
 		}
 	}
 	response, err := h.service.Create(c.Request.Context(), a.WorkspaceID(), a.UserID(), r)
@@ -66,7 +64,7 @@ func (h *APITokenHandler) Rotate(c *gin.Context) {
 		tokenProblem(c, repositories.ErrAPITokenNotFound)
 		return
 	}
-	response, err := h.service.Rotate(c.Request.Context(), a.WorkspaceID(), a.UserID(), id)
+	response, err := h.service.RotateForRole(c.Request.Context(), a.WorkspaceID(), a.UserID(), id, a.Role())
 	if err != nil {
 		tokenProblem(c, err)
 		return
