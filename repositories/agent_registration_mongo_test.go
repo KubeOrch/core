@@ -1,0 +1,97 @@
+package repositories_test
+
+import (
+	"context"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/KubeOrch/core/repositories"
+	"github.com/KubeOrch/core/services"
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+)
+
+// Opt-in integration coverage always uses its own uniquely named database.
+func TestAgentMongoDurabilityCASAndRevocation(t *testing.T) {
+	uri := os.Getenv("AGENT_TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("set AGENT_TEST_MONGO_URI for disposable Mongo integration coverage")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	defer client.Disconnect(context.Background())
+	require.NoError(t, client.Ping(ctx, nil))
+	db := client.Database("kubeorch_agent_test_" + primitive.NewObjectID().Hex())
+	defer db.Drop(context.Background())
+	repoA := repositories.NewAgentRegistrationRepositoryWithDatabase(db)
+	repoB := repositories.NewAgentRegistrationRepositoryWithDatabase(db)
+	svcA := services.NewAgentRegistrationService(repoA)
+	svcB := services.NewAgentRegistrationService(repoB)
+	r, secret, err := svcA.CreateContext(ctx, primitive.NewObjectID(), primitive.NewObjectID(), "default", "agent", []string{"observe"})
+	require.NoError(t, err)
+	stored, found, err := repoB.LookupRegistrationContext(ctx, r.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NotEqual(t, secret, stored.SecretHash)
+	session, credential, err := svcB.EnrollCredentialContext(ctx, r.ID, secret)
+	require.NoError(t, err)
+	_, _, err = svcA.EnrollCredentialContext(ctx, r.ID, secret)
+	require.Error(t, err, "enrollment replay accepted")
+	storedSession, found, err := repoA.LookupSessionContext(ctx, session.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NotEqual(t, credential, storedSession.CredentialHash)
+	require.Equal(t, r.EnvironmentID, storedSession.EnvironmentID)
+	require.Equal(t, r.Namespace, storedSession.Namespace)
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 24; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			svc := svcA
+			if i%2 == 0 {
+				svc = svcB
+			}
+			if _, err := svc.HeartbeatMTLSContext(ctx, session.ID, r.ID, credential, 1); err == nil {
+				wins.Add(1)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	require.Equal(t, int32(1), wins.Load(), "concurrent duplicate sequence accepted")
+	require.ErrorIs(t, svcA.RevokeScopedContext(ctx, primitive.NewObjectID(), r.ID), services.ErrAgentNotFound)
+	_, err = svcB.HeartbeatMTLSContext(ctx, session.ID, r.ID, credential, 2)
+	require.NoError(t, err)
+	require.NoError(t, svcA.RevokeScopedContext(ctx, r.WorkspaceID, r.ID))
+	_, err = svcB.HeartbeatMTLSContext(ctx, session.ID, r.ID, credential, 3)
+	require.ErrorIs(t, err, services.ErrAgentRevoked)
+	storedSession, found, err = repoB.LookupSessionContext(ctx, session.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NotNil(t, storedSession.RevokedAt)
+	_, advanced, err := repoB.AdvanceSessionContext(ctx, session.ID, 100, time.Now(), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.False(t, advanced, "revoked session revived")
+	var raw bson.M
+	require.NoError(t, db.Collection("agent_sessions").FindOne(ctx, bson.M{"_id": session.ID}).Decode(&raw))
+	require.NotContains(t, raw, "credential")
+
+	// Canceled writes must be observable to the caller and return no credential.
+	dead, cancelDead := context.WithCancel(context.Background())
+	cancelDead()
+	_, badSecret, err := svcA.CreateContext(dead, primitive.NewObjectID(), primitive.NilObjectID, "ns", "never-created", []string{"observe"})
+	require.ErrorIs(t, err, services.ErrAgentPersistence)
+	require.Empty(t, badSecret)
+}

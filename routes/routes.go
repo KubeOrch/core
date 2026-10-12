@@ -156,6 +156,7 @@ func SetupRouter() *gin.Engine {
 		auditHandler := handlers.NewAuditEventHandler(auditService)
 		agentService := services.NewAgentRegistrationService(repositories.NewAgentRegistrationRepository())
 		agentHandler := handlers.NewAgentRegistrationHandler(agentService)
+		agentHandler.Environments = environmentApplicationRepository
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
 		{
