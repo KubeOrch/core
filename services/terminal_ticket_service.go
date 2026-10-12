@@ -12,6 +12,8 @@ import (
 
 const TerminalTicketAudience = "terminal"
 
+const maxTerminalTickets = 10000
+
 var (
 	ErrTerminalTicketInvalid = errors.New("invalid terminal session ticket")
 	ErrTerminalTicketExpired = errors.New("terminal session ticket expired")
@@ -51,6 +53,19 @@ func (s *TerminalTicketService) Issue(userID, resourceID primitive.ObjectID, met
 	expires := now.Add(2 * time.Minute)
 	s.mu.Lock()
 	s.pruneLocked(now)
+	if len(s.items) >= maxTerminalTickets {
+		// Evict the oldest expiry first so issuance remains bounded under abuse.
+		var oldest [32]byte
+		var oldestExpiry time.Time
+		for key, item := range s.items {
+			if oldestExpiry.IsZero() || item.expiresAt.Before(oldestExpiry) {
+				oldest, oldestExpiry = key, item.expiresAt
+			}
+		}
+		if !oldestExpiry.IsZero() {
+			delete(s.items, oldest)
+		}
+	}
 	s.items[hash] = terminalTicket{userID: userID, resourceID: resourceID, audience: TerminalTicketAudience, method: method, expiresAt: expires}
 	s.mu.Unlock()
 	return base64.RawURLEncoding.EncodeToString(raw), expires, nil
