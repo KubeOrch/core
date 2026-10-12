@@ -1491,7 +1491,9 @@ paths:
       description: Returns an opaque ticket valid for two minutes. The ticket is bound to the authenticated user, resource, terminal audience, and exec method, and is consumed exactly once during WebSocket upgrade. JWTs in query parameters are rejected.
       operationId: createTerminalSessionTicket
       x-stability-level: beta
-      x-kubeorch-workspace-boundary: legacy-user
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-required-scopes: [resources:read]
+      x-kubeorch-idempotency: not-applicable
       security:
         - bearerAuth: []
       parameters:
