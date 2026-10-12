@@ -1362,12 +1362,177 @@ paths:
         "200":
           description: Dashboard stats
 
+  /api/workspaces/{workspaceId}/api-tokens:
+    get:
+      tags: [Workspaces]
+      summary: listAPITokens
+      description: Interactive sessions only. Members list their own tokens; owners and admins list all. Ordered by resource ID ascending.
+      operationId: listAPITokens
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [tokens:read]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/PageCursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Successful token operation
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenList"
+        "400":
+          $ref: "#/components/responses/APIError"
+        "401":
+          $ref: "#/components/responses/APIError"
+        "403":
+          $ref: "#/components/responses/APIError"
+        "404":
+          $ref: "#/components/responses/APIError"
+        "500":
+          $ref: "#/components/responses/APIError"
+    post:
+      tags: [Workspaces]
+      summary: createAPIToken
+      description: Interactive sessions only. Returns the secret once; no automatic retries. See docs/API_TOKENS.md for recovery after a lost response. Creation is owner-bound; rotation preserves scopes and expiry and invalidates the old secret immediately.
+      operationId: createAPIToken
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [tokens:write]
+      x-kubeorch-idempotency: not-applicable
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAPITokenRequest"
+      responses:
+        "201":
+          description: Successful token operation
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenSecret"
+        "400":
+          $ref: "#/components/responses/APIError"
+        "401":
+          $ref: "#/components/responses/APIError"
+        "403":
+          $ref: "#/components/responses/APIError"
+        "404":
+          $ref: "#/components/responses/APIError"
+        "500":
+          $ref: "#/components/responses/APIError"
+        "413":
+          $ref: "#/components/responses/APIError"
+  /api/workspaces/{workspaceId}/api-tokens/{tokenId}/rotate:
+    post:
+      tags: [Workspaces]
+      summary: rotateAPIToken
+      description: Interactive sessions only. Returns the secret once; no automatic retries. See docs/API_TOKENS.md for recovery after a lost response. Creation is owner-bound; rotation preserves scopes and expiry and invalidates the old secret immediately.
+      operationId: rotateAPIToken
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [tokens:write]
+      x-kubeorch-idempotency: not-applicable
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: tokenId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+      responses:
+        "200":
+          description: Successful token operation
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenSecret"
+        "400":
+          $ref: "#/components/responses/APIError"
+        "401":
+          $ref: "#/components/responses/APIError"
+        "403":
+          $ref: "#/components/responses/APIError"
+        "404":
+          $ref: "#/components/responses/APIError"
+        "500":
+          $ref: "#/components/responses/APIError"
+  /api/workspaces/{workspaceId}/api-tokens/{tokenId}/revoke:
+    post:
+      tags: [Workspaces]
+      summary: revokeAPIToken
+      description: Interactive sessions only. Members revoke their own tokens; owners and admins can revoke others. Repeated revocation succeeds.
+      operationId: revokeAPIToken
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [tokens:write]
+      x-kubeorch-idempotency: inherent
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: tokenId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+      responses:
+        "204":
+          description: Successful token operation
+        "400":
+          $ref: "#/components/responses/APIError"
+        "401":
+          $ref: "#/components/responses/APIError"
+        "403":
+          $ref: "#/components/responses/APIError"
+        "404":
+          $ref: "#/components/responses/APIError"
+        "500":
+          $ref: "#/components/responses/APIError"
 components:
   securitySchemes:
+    apiTokenAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque ko_ credential
+      description: Workspace-bound API token. Accepted only on explicitly allowlisted Beta workspace operations; active owner membership and matching operation scope are mandatory.
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      bearerFormat: JWT or opaque workspace API token
+      description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
     WorkflowId:
@@ -1454,6 +1619,91 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    CreateAPITokenRequest:
+      type: object
+      additionalProperties: false
+      required: [name, scopes, expiresAt]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        scopes:
+          type: array
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+          items:
+            type: string
+            enum: [workspaces:read, workspaces:write, memberships:read, memberships:write, environments:read, environments:write, applications:read, applications:write, artifacts:read, artifacts:write, releases:read, releases:write, plans:read, plans:write, plans:approve, audit:read]
+        environmentIds:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: Optional workspace environment restriction. Only direct environment GET/PATCH routes are supported; other operations fail closed.
+          items:
+            $ref: "#/components/schemas/ResourceId"
+        expiresAt:
+          allOf:
+            - $ref: "#/components/schemas/Timestamp"
+          description: Must be in the future and no more than 365 days away.
+    APIToken:
+      type: object
+      required: [id, workspaceId, userId, name, scopes, environmentIds, rotationCount, expiresAt, createdAt, updatedAt, lastUsedAt, revokedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/ResourceId"
+        workspaceId:
+          $ref: "#/components/schemas/ResourceId"
+        userId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        environmentIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResourceId"
+        rotationCount:
+          type: integer
+          minimum: 0
+        expiresAt:
+          $ref: "#/components/schemas/Timestamp"
+        createdAt:
+          $ref: "#/components/schemas/Timestamp"
+        updatedAt:
+          $ref: "#/components/schemas/Timestamp"
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+    APITokenSecret:
+      type: object
+      required: [token, secret]
+      properties:
+        token:
+          $ref: "#/components/schemas/APIToken"
+        secret:
+          type: string
+          writeOnly: false
+          description: Show-once credential. Never persisted or returned on list/get.
+    APITokenList:
+      type: object
+      required: [items, pageInfo]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIToken"
+        pageInfo:
+          $ref: "#/components/schemas/PageInfo"
     ResourceId:
       type: string
       minLength: 1
