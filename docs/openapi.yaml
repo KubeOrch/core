@@ -1731,8 +1731,10 @@ paths:
     post:
       tags: [Agents]
       operationId: createAgentRegistration
+      x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scope: agents:write
+      x-kubeorch-required-scopes: [agents:write]
+      x-kubeorch-idempotency: not-applicable
       summary: Create an outbound cluster-agent registration
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -1755,6 +1757,8 @@ paths:
     post:
       tags: [Agents]
       operationId: enrollAgentRegistration
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
       summary: Exchange a one-time enrollment secret for a session
       parameters:
         - in: path
@@ -1773,6 +1777,8 @@ paths:
     post:
       tags: [Agents]
       operationId: heartbeatAgentSession
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: none
       summary: Renew an agent session lease
       parameters:
         - in: path
