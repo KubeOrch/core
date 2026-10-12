@@ -37,5 +37,30 @@ func TestMembershipRolesAreClosedSet(t *testing.T) {
 	assert.True(t, MembershipRoleOwner.IsValid())
 	assert.True(t, MembershipRoleAdmin.IsValid())
 	assert.True(t, MembershipRoleMember.IsValid())
+	assert.True(t, MembershipRoleOperator.IsValid())
+	assert.True(t, MembershipRoleViewer.IsValid())
 	assert.False(t, MembershipRole("custom").IsValid())
+}
+
+func TestMembershipRoleOperationPolicy(t *testing.T) {
+	readScopes := []string{"workspaces:read", "memberships:read", "environments:read", "applications:read", "artifacts:read", "releases:read", "plans:read", "tokens:manage-self"}
+	operationalWrites := []string{"applications:write", "artifacts:write", "releases:write", "plans:write"}
+	adminScopes := []string{"workspaces:write", "memberships:write", "plans:approve", "audit:read"}
+	for _, role := range []MembershipRole{MembershipRoleOwner, MembershipRoleAdmin, MembershipRoleOperator, MembershipRoleViewer, MembershipRoleMember} {
+		for _, scope := range readScopes {
+			assert.True(t, role.AllowsScope(scope), "%s %s", role, scope)
+		}
+		for _, scope := range operationalWrites {
+			assert.Equal(t, role != MembershipRoleViewer, role.AllowsScope(scope), "%s %s", role, scope)
+		}
+		for _, scope := range adminScopes {
+			assert.Equal(t, role.CanManageMembers(), role.AllowsScope(scope), "%s %s", role, scope)
+		}
+		assert.Equal(t, role.CanManageMembers() || role == MembershipRoleMember, role.AllowsScope("environments:write"))
+		assert.False(t, role.AllowsScope("unknown:write"))
+		assert.False(t, role.AllowsScope("clusters:write"))
+	}
+	assert.False(t, MembershipRole("custom").AllowsScope("applications:read"))
+	assert.False(t, MembershipRoleViewer.CanManageMembers())
+	assert.False(t, MembershipRoleOperator.CanManageMembers())
 }

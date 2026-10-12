@@ -1,0 +1,69 @@
+package middleware
+
+import (
+	"net/http"
+
+	"github.com/KubeOrch/core/pkg/api"
+	"github.com/gin-gonic/gin"
+)
+
+// WorkspaceOperationScope binds the authorization policy to the matched route
+// template. Caller-controlled URLs, body fields, and query parameters cannot
+// select a policy. Every new scoped Beta operation must be registered here.
+func WorkspaceOperationScope(method, path string) (string, bool) {
+	key := method + " " + path
+	scope, ok := workspaceOperationScopes[key]
+	return scope, ok
+}
+
+var workspaceOperationScopes = map[string]string{
+	"GET /v1/api/workspaces/:workspaceId":                                                 "workspaces:read",
+	"PATCH /v1/api/workspaces/:workspaceId":                                               "workspaces:write",
+	"GET /v1/api/workspaces/:workspaceId/members":                                         "memberships:read",
+	"POST /v1/api/workspaces/:workspaceId/members":                                        "memberships:write",
+	"PATCH /v1/api/workspaces/:workspaceId/members/:memberId":                             "memberships:write",
+	"DELETE /v1/api/workspaces/:workspaceId/members/:memberId":                            "memberships:write",
+	"GET /v1/api/workspaces/:workspaceId/audit-events":                                    "audit:read",
+	"GET /v1/api/workspaces/:workspaceId/environments":                                    "environments:read",
+	"POST /v1/api/workspaces/:workspaceId/environments":                                   "environments:write",
+	"GET /v1/api/workspaces/:workspaceId/environments/:environmentId":                     "environments:read",
+	"PATCH /v1/api/workspaces/:workspaceId/environments/:environmentId":                   "environments:write",
+	"GET /v1/api/workspaces/:workspaceId/applications":                                    "applications:read",
+	"POST /v1/api/workspaces/:workspaceId/applications":                                   "applications:write",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId":                     "applications:read",
+	"PATCH /v1/api/workspaces/:workspaceId/applications/:applicationId":                   "applications:write",
+	"DELETE /v1/api/workspaces/:workspaceId/applications/:applicationId":                  "applications:write",
+	"GET /v1/api/workspaces/:workspaceId/artifacts":                                       "artifacts:read",
+	"POST /v1/api/workspaces/:workspaceId/artifacts":                                      "artifacts:write",
+	"GET /v1/api/workspaces/:workspaceId/artifacts/:artifactId":                           "artifacts:read",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/releases":            "releases:read",
+	"POST /v1/api/workspaces/:workspaceId/applications/:applicationId/releases":           "releases:write",
+	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/releases/:releaseId": "releases:read",
+	"GET /v1/api/workspaces/:workspaceId/plans":                                           "plans:read",
+	"POST /v1/api/workspaces/:workspaceId/plans":                                          "plans:write",
+	"GET /v1/api/workspaces/:workspaceId/plans/:planId":                                   "plans:read",
+	"POST /v1/api/workspaces/:workspaceId/plans/:planId/approval-requests":                "plans:write",
+	"POST /v1/api/workspaces/:workspaceId/plans/:planId/decisions":                        "plans:approve",
+	"GET /v1/api/workspaces/:workspaceId/api-tokens":                                      "tokens:manage-self",
+	"POST /v1/api/workspaces/:workspaceId/api-tokens":                                     "tokens:manage-self",
+	"POST /v1/api/workspaces/:workspaceId/api-tokens/:tokenId/rotate":                     "tokens:manage-self",
+	"POST /v1/api/workspaces/:workspaceId/api-tokens/:tokenId/revoke":                     "tokens:manage-self",
+}
+
+// WorkspaceRoleMiddleware must run after canonical membership lookup and before
+// token last-used writes, authentication audit, and mutation audit wrappers.
+func WorkspaceRoleMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		auth, ok := WorkspaceAuthorizationFromContext(c.Request.Context())
+		if !ok {
+			api.AbortProblem(c, http.StatusNotFound, "resource_not_found", "Resource not found", "The requested resource was not found.")
+			return
+		}
+		scope, known := WorkspaceOperationScope(c.Request.Method, c.FullPath())
+		if !known || !auth.Role().AllowsScope(scope) {
+			api.AbortProblem(c, http.StatusForbidden, "permission_denied", "Permission denied", "The current workspace role does not permit this operation.")
+			return
+		}
+		c.Next()
+	}
+}

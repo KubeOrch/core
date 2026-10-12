@@ -39,11 +39,7 @@ func APITokenAuthorizationMiddleware(recorders ...services.AuditRecorder) gin.Ha
 			api.AbortProblem(c, 403, "insufficient_scope", "Insufficient scope", "The API token lacks the required scope.")
 			return
 		}
-		if strings.HasSuffix(scope, ":write") && (strings.HasPrefix(scope, "workspaces:") || strings.HasPrefix(scope, "memberships:")) && !a.Role().CanManageMembers() {
-			api.AbortProblem(c, 403, "insufficient_role", "Insufficient role", "The current workspace role does not permit this action.")
-			return
-		}
-		if (scope == "plans:approve" || scope == "audit:read") && !a.Role().CanManageMembers() {
+		if !a.Role().AllowsScope(scope) {
 			api.AbortProblem(c, 403, "insufficient_role", "Insufficient role", "The current workspace role does not permit this action.")
 			return
 		}

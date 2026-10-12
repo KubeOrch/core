@@ -19,9 +19,7 @@ least one owner therefore does not depend on replica-set transactions.
 
 ## Base Roles
 
-- `owner` can update workspace metadata and manage every base role.
-- `admin` can update metadata and manage `admin` and `member` memberships.
-- `member` can read workspace metadata and the active membership list.
+See [WORKSPACE_ROLES.md](WORKSPACE_ROLES.md) for the full scoped-Beta role matrix. `owner`, `admin`, `operator`, `viewer`, and legacy `member` are accepted membership roles. Member remains a deprecated compatibility role and preserves its existing Beta permissions.
 
 Only owners can grant, demote, or remove an owner. An operation that would
 remove or demote the final owner returns `last_owner_required`.

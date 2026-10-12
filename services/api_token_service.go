@@ -160,6 +160,14 @@ func (s *APITokenService) List(ctx context.Context, w, u primitive.ObjectID, rol
 	return response, nil
 }
 func (s *APITokenService) Rotate(ctx context.Context, w, u, id primitive.ObjectID) (models.APITokenSecretResponse, error) {
+	return s.rotate(ctx, w, u, id, models.MembershipRoleOwner)
+}
+
+// RotateForRole rechecks every stored scope against the caller's current role so demotions cannot rotate an over-privileged credential.
+func (s *APITokenService) RotateForRole(ctx context.Context, w, u, id primitive.ObjectID, role models.MembershipRole) (models.APITokenSecretResponse, error) {
+	return s.rotate(ctx, w, u, id, role)
+}
+func (s *APITokenService) rotate(ctx context.Context, w, u, id primitive.ObjectID, role models.MembershipRole) (models.APITokenSecretResponse, error) {
 	t, err := s.store.Find(ctx, w, id)
 	if err != nil {
 		return models.APITokenSecretResponse{}, err
@@ -170,6 +178,11 @@ func (s *APITokenService) Rotate(ctx context.Context, w, u, id primitive.ObjectI
 	now := s.now()
 	if t.RevokedAt != nil || !t.ExpiresAt.After(now) {
 		return models.APITokenSecretResponse{}, repositories.ErrAPITokenNotFound
+	}
+	for _, scope := range t.Scopes {
+		if !role.AllowsScope(scope) {
+			return models.APITokenSecretResponse{}, ErrAPITokenForbidden
+		}
 	}
 	secret, err := tokenSecret()
 	if err != nil {
