@@ -1,0 +1,91 @@
+package services_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/repositories"
+	"github.com/KubeOrch/core/services"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+)
+
+func TestLiveResourceGrantRemovalEmptyAndWideningWithoutSessionExpansion(t *testing.T) {
+	ctx := context.Background()
+	store := services.NewMemoryAgentStore()
+	agents := services.NewAgentRegistrationService(store)
+	pods := models.AgentResource{Version: "v1", Resource: "pods"}
+	svcs := models.AgentResource{Version: "v1", Resource: "services"}
+	maps := models.AgentResource{Version: "v1", Resource: "configmaps"}
+	originalBound := []models.AgentResource{pods, svcs}
+	r, secret, err := agents.CreateScopedContext(ctx, primitive.NewObjectID(), primitive.NewObjectID(), "observed", "agent", []string{"observe"}, originalBound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, bearer, err := agents.EnrollCredentialContext(ctx, r.ID, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observations := services.NewAgentObservationService(store, repositories.NewMemoryAgentObservationStore())
+	batch := func(resource string, sequence uint64) models.AgentObservationBatch {
+		return models.AgentObservationBatch{WorkspaceID: r.WorkspaceID.Hex(), EnvironmentID: r.EnvironmentID.Hex(), Capability: "observe", Sequence: sequence, Events: []models.AgentObservationEvent{{Type: "ADDED", Object: models.AgentObservedObject{Namespace: r.Namespace, GroupVersion: "v1", Resource: resource, Name: "fixture"}}}}
+	}
+	if _, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("pods", 1)); err != nil {
+		t.Fatal(err)
+	}
+	registration, _ := store.GetRegistration(r.ID)
+	registration.Resources = []models.AgentResource{svcs}
+	if err = store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("pods", 2)); !errors.Is(err, services.ErrObservationScope) {
+		t.Fatalf("removed type accepted by existing session: %v", err)
+	}
+	response, err := agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 1)
+	if err != nil || !reflect.DeepEqual(response.Resources, []models.AgentResource{svcs}) {
+		t.Fatalf("heartbeat did not narrow: %#v %v", response.Resources, err)
+	}
+	registration.Resources = []models.AgentResource{svcs, maps}
+	store.PutRegistration(registration)
+	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 2)
+	if err != nil || !reflect.DeepEqual(response.Resources, []models.AgentResource{svcs}) {
+		t.Fatalf("registration widening expanded session: %#v %v", response.Resources, err)
+	}
+	if _, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("configmaps", 2)); !errors.Is(err, services.ErrObservationScope) {
+		t.Fatalf("new type exceeded enrollment upper bound: %v", err)
+	}
+	if _, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("services", 2)); err != nil {
+		t.Fatalf("retained type denied: %v", err)
+	}
+	registration.Resources = []models.AgentResource{}
+	store.PutRegistration(registration)
+	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 3)
+	if err != nil || response.Resources == nil || len(response.Resources) != 0 {
+		t.Fatalf("empty registration not deny-all: %#v %v", response.Resources, err)
+	}
+	encoded, _ := json.Marshal(response)
+	if !strings.Contains(string(encoded), `"resources":[]`) {
+		t.Fatal("heartbeat empty resources encoded as legacy null")
+	}
+	if _, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("services", 3)); !errors.Is(err, services.ErrObservationScope) {
+		t.Fatalf("explicit empty grant allowed resource: %v", err)
+	}
+	persisted, _ := store.GetSession(session.ID)
+	if !reflect.DeepEqual(persisted.Resources, originalBound) {
+		t.Fatal("original enrollment upper bound was mutated")
+	}
+	// Nil is the legacy registration fallback, still bounded by the original session.
+	registration.Resources = nil
+	store.PutRegistration(registration)
+	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 4)
+	if err != nil || !reflect.DeepEqual(response.Resources, originalBound) {
+		t.Fatalf("legacy fallback lost original bound: %#v %v", response.Resources, err)
+	}
+	if _, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("configmaps", 3)); !errors.Is(err, services.ErrObservationScope) {
+		t.Fatalf("legacy fallback expanded session: %v", err)
+	}
+}

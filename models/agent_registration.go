@@ -21,7 +21,7 @@ type AgentRegistration struct {
 	Name                string                  `bson:"name" json:"name"`
 	Status              AgentRegistrationStatus `bson:"status" json:"status"`
 	Capabilities        []string                `bson:"capabilities" json:"capabilities"`
-	Resources           []AgentResource         `bson:"resources,omitempty" json:"resources,omitempty"`
+	Resources           []AgentResource         `bson:"resources" json:"resources"`
 	CurrentSessionID    primitive.ObjectID      `bson:"current_session_id,omitempty" json:"-"`
 	SecretHash          string                  `bson:"secret_hash" json:"-"`
 	EnrollmentExpiresAt time.Time               `bson:"enrollment_expires_at" json:"-"`

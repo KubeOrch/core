@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
 	"github.com/stretchr/testify/require"
@@ -118,4 +119,63 @@ func TestAgentMongoDurabilityCASAndRevocation(t *testing.T) {
 	_, badSecret, err := svcA.CreateContext(dead, primitive.NewObjectID(), primitive.NilObjectID, "ns", "never-created", []string{"observe"})
 	require.ErrorIs(t, err, services.ErrAgentPersistence)
 	require.Empty(t, badSecret)
+}
+
+func TestMongoLiveResourceNarrowingAndExplicitEmptyGrant(t *testing.T) {
+	uri := os.Getenv("AGENT_TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("set AGENT_TEST_MONGO_URI for disposable Mongo integration coverage")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	defer client.Disconnect(context.Background())
+	db := client.Database("kubeorch_agent_grants_" + primitive.NewObjectID().Hex())
+	defer db.Drop(context.Background())
+	repo := repositories.NewAgentRegistrationRepositoryWithDatabase(db)
+	agents := services.NewAgentRegistrationService(repo)
+	pods := models.AgentResource{Version: "v1", Resource: "pods"}
+	svcs := models.AgentResource{Version: "v1", Resource: "services"}
+	maps := models.AgentResource{Version: "v1", Resource: "configmaps"}
+	original := []models.AgentResource{pods, svcs}
+	r, secret, err := agents.CreateScopedContext(ctx, primitive.NewObjectID(), primitive.NewObjectID(), "observed", "agent", []string{"observe"}, original)
+	require.NoError(t, err)
+	session, bearer, err := agents.EnrollCredentialContext(ctx, r.ID, secret)
+	require.NoError(t, err)
+	observations := services.NewAgentObservationService(repo, repositories.NewAgentObservationRepository(db))
+	batch := func(resource string) models.AgentObservationBatch {
+		return models.AgentObservationBatch{WorkspaceID: r.WorkspaceID.Hex(), EnvironmentID: r.EnvironmentID.Hex(), Capability: "observe", Sequence: 2, Events: []models.AgentObservationEvent{{Type: "ADDED", Object: models.AgentObservedObject{Namespace: r.Namespace, GroupVersion: "v1", Resource: resource, Name: "fixture"}}}}
+	}
+	_, err = db.Collection("agent_registrations").UpdateOne(ctx, bson.M{"_id": r.ID}, bson.M{"$set": bson.M{"resources": []models.AgentResource{svcs}}})
+	require.NoError(t, err)
+	_, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("pods"))
+	require.ErrorIs(t, err, services.ErrObservationScope)
+	heartbeat, err := agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 1)
+	require.NoError(t, err)
+	require.Equal(t, []models.AgentResource{svcs}, heartbeat.Resources)
+	_, err = db.Collection("agent_registrations").UpdateOne(ctx, bson.M{"_id": r.ID}, bson.M{"$set": bson.M{"resources": bson.A{}}})
+	require.NoError(t, err)
+	empty, found, err := repo.LookupRegistrationContext(ctx, r.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NotNil(t, empty.Resources)
+	require.Empty(t, empty.Resources)
+	heartbeat, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 2)
+	require.NoError(t, err)
+	require.NotNil(t, heartbeat.Resources)
+	require.Empty(t, heartbeat.Resources)
+	_, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("services"))
+	require.ErrorIs(t, err, services.ErrObservationScope)
+	_, err = db.Collection("agent_registrations").UpdateOne(ctx, bson.M{"_id": r.ID}, bson.M{"$set": bson.M{"resources": []models.AgentResource{pods, svcs, maps}}})
+	require.NoError(t, err)
+	heartbeat, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 3)
+	require.NoError(t, err)
+	require.Equal(t, original, heartbeat.Resources)
+	_, err = observations.IngestMTLS(ctx, session.ID, r.ID, bearer, batch("configmaps"))
+	require.ErrorIs(t, err, services.ErrObservationScope)
+	persisted, found, err := repo.LookupSessionContext(ctx, session.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, original, persisted.Resources)
 }

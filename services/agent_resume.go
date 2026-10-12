@@ -37,7 +37,7 @@ func (s *AgentRegistrationService) sessionForRegistration(r models.AgentRegistra
 	if resources == nil {
 		resources = models.Stage1AgentResources()
 	}
-	return models.AgentSession{ID: primitive.NewObjectID(), RegistrationID: r.ID, WorkspaceID: r.WorkspaceID, EnvironmentID: r.EnvironmentID, Namespace: r.Namespace, Capabilities: append([]string(nil), r.Capabilities...), Resources: append([]models.AgentResource(nil), resources...), CredentialHash: hashAgentSecret(credential), ExpiresAt: now.Add(s.sessionTTL), LastHeartbeat: now}
+	return models.AgentSession{ID: primitive.NewObjectID(), RegistrationID: r.ID, WorkspaceID: r.WorkspaceID, EnvironmentID: r.EnvironmentID, Namespace: r.Namespace, Capabilities: append([]string(nil), r.Capabilities...), Resources: append([]models.AgentResource{}, resources...), CredentialHash: hashAgentSecret(credential), ExpiresAt: now.Add(s.sessionTTL), LastHeartbeat: now}
 }
 
 // ResumeInfoContext must only be called after a verified certificate binds the

@@ -156,5 +156,6 @@ func (s *AgentRegistrationService) AuthorizeSessionContext(ctx context.Context, 
 	if r.Status != models.AgentActive || !sess.ExpiresAt.After(s.now()) {
 		return sess, r, ErrAgentExpired
 	}
+	sess.Resources = effectiveAgentResources(sess.Resources, r.Resources)
 	return sess, r, nil
 }

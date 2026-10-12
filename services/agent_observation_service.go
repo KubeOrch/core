@@ -95,12 +95,13 @@ func (s *AgentObservationService) ingestAuthorized(ctx context.Context, session 
 		return models.AgentObservedState{}, ErrObservationInvalid
 	}
 	now := s.now().UTC()
+	effectiveResources := effectiveAgentResources(session.Resources, registration.Resources)
 	events := make([]models.AgentObservationEvent, len(batch.Events))
 	for i, event := range batch.Events {
 		if event.Type != "ADDED" && event.Type != "MODIFIED" && event.Type != "DELETED" {
 			return models.AgentObservedState{}, ErrObservationInvalid
 		}
-		if event.Object.Namespace != registration.Namespace || !observationResourceAllowed(event.Object.GroupVersion, event.Object.Resource) || !sessionObservationResourceAllowed(session.Resources, event.Object.GroupVersion, event.Object.Resource) {
+		if event.Object.Namespace != registration.Namespace || !observationResourceAllowed(event.Object.GroupVersion, event.Object.Resource) || !sessionObservationResourceAllowed(effectiveResources, event.Object.GroupVersion, event.Object.Resource) {
 			return models.AgentObservedState{}, ErrObservationScope
 		}
 		if event.Object.Name == "" || len(event.Object.Name) > 253 || strings.ContainsAny(event.Object.Name, " /\\\n\r") || len(event.Object.UID) > 128 || len(event.Object.ResourceVersion) > 128 {

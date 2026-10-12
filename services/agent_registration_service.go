@@ -263,6 +263,7 @@ func (s *AgentRegistrationService) HeartbeatContext(ctx context.Context, id prim
 	if !ok {
 		return models.AgentSession{}, ErrAgentReplay
 	}
+	updated.Resources = effectiveAgentResources(updated.Resources, r.Resources)
 	return updated, nil
 }
 func (s *AgentRegistrationService) HeartbeatAuthenticated(id primitive.ObjectID, credential string, seq uint64) (models.AgentSession, error) {
