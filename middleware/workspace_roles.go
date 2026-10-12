@@ -27,6 +27,8 @@ var workspaceOperationScopes = map[string]string{
 	"GET /v1/api/workspaces/:workspaceId/integrations":                                    "integrations:read",
 	"GET /v1/api/workspaces/:workspaceId/integrations/:integrationId":                     "integrations:read",
 	"POST /v1/api/workspaces/:workspaceId/integrations":                                   "integrations:write",
+	"POST /v1/api/workspaces/:workspaceId/agent-registrations":                            "agents:write",
+	"POST /v1/api/workspaces/:workspaceId/agent-registrations/:registrationId/revoke":     "agents:write",
 	"GET /v1/api/workspaces/:workspaceId/environments":                                    "environments:read",
 	"POST /v1/api/workspaces/:workspaceId/environments":                                   "environments:write",
 	"GET /v1/api/workspaces/:workspaceId/environments/:environmentId":                     "environments:read",
