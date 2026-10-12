@@ -50,6 +50,80 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/audit-events:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [Workspaces]
+      summary: Query append-only workspace audit events
+      description: Active workspace owner/admin only. Newest first by createdAt and ID. Cursor binds workspace and filters. Retained indefinitely by default; no public mutation API. See docs/AUDIT_EVENTS.md for coverage and audit persistence failure semantics.
+      operationId: listAuditEvents
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [audit:read]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - $ref: "#/components/parameters/PageSize"
+        - name: action
+          in: query
+          schema:
+            type: string
+            enum: [workspace.created, workspace.updated, membership.created, membership.updated, membership.removed, environment.created, environment.updated, application.created, application.updated, application.archived, artifact.created, release.created, plan.created, approval.requested, approval.decided, api_token.created, api_token.rotated, api_token.revoked, api_token.authenticated]
+        - name: outcome
+          in: query
+          schema:
+            type: string
+            enum: [attempted, succeeded, failed]
+        - name: actorType
+          in: query
+          schema:
+            type: string
+            enum: [human, api-token]
+        - name: resourceType
+          in: query
+          schema:
+            type: string
+            enum: [workspace, membership, environment, application, artifact, release, plan, approval, api_token]
+        - name: actorId
+          in: query
+          schema:
+            type: string
+        - name: resourceId
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Workspace audit event history
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventList"
+        "400":
+          $ref: "#/components/responses/APIError"
+        "401":
+          $ref: "#/components/responses/APIError"
+        "403":
+          $ref: "#/components/responses/APIError"
+        "404":
+          $ref: "#/components/responses/APIError"
+        "503":
+          $ref: "#/components/responses/APIError"
   /api/auth/register:
     post:
       tags: [Auth]
@@ -191,6 +265,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateWorkspaceRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Workspace created, or the original creation response replayed
           headers:
@@ -255,6 +335,12 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateWorkspaceRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "200":
           description: Updated workspace
           headers:
@@ -324,6 +410,12 @@ paths:
             schema:
               $ref: "#/components/schemas/AddMembershipRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "200":
           description: Existing membership returned for an idempotent replay
           content:
@@ -371,6 +463,12 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateMembershipRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "200":
           description: Membership updated
           content:
@@ -401,6 +499,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "204":
           description: Membership removed
         "401":
@@ -464,6 +568,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateEnvironmentRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Environment created, or the original creation response replayed
           headers:
@@ -531,6 +641,12 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateEnvironmentRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "200":
           description: Environment updated
           headers:
@@ -616,6 +732,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateApplicationRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Draft application created, or the original creation response replayed
           headers:
@@ -684,6 +806,12 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateApplicationRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "200":
           description: Application updated
           headers:
@@ -713,6 +841,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "200":
           description: Archived application
           headers:
@@ -779,6 +913,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateArtifactRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Artifact registered, or an existing identical artifact replayed
           headers:
@@ -882,6 +1022,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateReleaseRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Release created, or the original creation response replayed
           headers:
@@ -985,6 +1131,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreatePlanRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Proposed Plan created, or the original creation response replayed
           headers:
@@ -1059,6 +1211,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreatePlanApprovalRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Approval requested, or the original transition response replayed
           headers:
@@ -1105,6 +1263,12 @@ paths:
             schema:
               $ref: "#/components/schemas/CreatePlanDecisionRequest"
       responses:
+        "503":
+          description: Audit persistence unavailable. If completion persistence failed the action may already have committed; reconcile current state before retrying.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/APIError"
         "201":
           description: Terminal decision recorded, or the original decision response replayed
           headers:
@@ -1702,6 +1866,46 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/APIToken"
+        pageInfo:
+          $ref: "#/components/schemas/PageInfo"
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, actorId, actorType, resourceType, operationId, requestId, action, outcome, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/ResourceId"
+        workspaceId:
+          $ref: "#/components/schemas/ResourceId"
+        actorId:
+          $ref: "#/components/schemas/ResourceId"
+        tokenId:
+          $ref: "#/components/schemas/ResourceId"
+        operationId:
+          $ref: "#/components/schemas/ResourceId"
+        resourceId:
+          $ref: "#/components/schemas/ResourceId"
+        actorType:
+          type: string
+        resourceType:
+          type: string
+        action:
+          type: string
+        outcome:
+          type: string
+        createdAt:
+          $ref: "#/components/schemas/Timestamp"
+        requestId:
+          type: string
+          format: uuid
+    AuditEventList:
+      type: object
+      required: [items, pageInfo]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
         pageInfo:
           $ref: "#/components/schemas/PageInfo"
     ResourceId:

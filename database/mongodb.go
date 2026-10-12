@@ -35,6 +35,7 @@ var (
 	ArtifactColl            *mongo.Collection
 	ReleaseColl             *mongo.Collection
 	PlanColl                *mongo.Collection
+	AuditEventColl          *mongo.Collection
 )
 
 func Connect() error {
@@ -90,6 +91,7 @@ func Connect() error {
 	ArtifactColl = Database.Collection("artifacts")
 	ReleaseColl = Database.Collection("releases")
 	PlanColl = Database.Collection("plans")
+	AuditEventColl = Database.Collection("audit_events")
 
 	logrus.Info("MongoDB connection established")
 
@@ -343,6 +345,13 @@ func createIndexes() error {
 		return fmt.Errorf("failed to create plan indexes: %v", err)
 	}
 
+	_, err = AuditEventColl.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "workspace_id", Value: 1}, {Key: "created_at", Value: -1}, {Key: "_id", Value: -1}}},
+		{Keys: bson.D{{Key: "workspace_id", Value: 1}, {Key: "action", Value: 1}, {Key: "created_at", Value: -1}, {Key: "_id", Value: -1}}},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create audit event indexes: %w", err)
+	}
 	logrus.Info("Database indexes created successfully")
 	return nil
 }
