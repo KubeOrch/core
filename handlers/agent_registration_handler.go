@@ -8,6 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"io"
 	"net/http"
+	"strings"
 )
 
 type AgentRegistrationHandler struct {
@@ -67,12 +68,12 @@ func (h *AgentRegistrationHandler) Enroll(c *gin.Context) {
 		writeAgentProblem(c, 404, "not_found", "Not found")
 		return
 	}
-	s, err := h.Service.Enroll(id, req.Secret)
+	s, credential, err := h.Service.EnrollCredential(id, req.Secret)
 	if err != nil {
 		writeAgentProblem(c, 401, "enrollment_failed", "Enrollment failed")
 		return
 	}
-	c.JSON(200, gin.H{"session": s})
+	c.JSON(200, gin.H{"session": s, "credential": credential})
 }
 
 type heartbeatRequest struct {
@@ -90,7 +91,9 @@ func (h *AgentRegistrationHandler) Heartbeat(c *gin.Context) {
 		writeAgentProblem(c, 404, "not_found", "Not found")
 		return
 	}
-	s, err := h.Service.Heartbeat(id, req.Sequence)
+	auth := strings.TrimSpace(c.GetHeader("Authorization"))
+	credential := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	s, err := h.Service.HeartbeatAuthenticated(id, credential, req.Sequence)
 	if err != nil {
 		writeAgentProblem(c, 401, "session_invalid", "Session invalid")
 		return
