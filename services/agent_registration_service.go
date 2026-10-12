@@ -126,7 +126,7 @@ func (s *AgentRegistrationService) CreateContext(ctx context.Context, workspace,
 	if workspace == primitive.NilObjectID || len(caps) == 0 || len(namespace) > 253 || strings.ContainsAny(namespace, " /\\") {
 		return models.AgentRegistration{}, "", ErrAgentCapability
 	}
-	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true}
+	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true, models.AgentCostCapability: true}
 	for _, cap := range caps {
 		if !allowedCaps[cap] {
 			return models.AgentRegistration{}, "", ErrAgentCapability

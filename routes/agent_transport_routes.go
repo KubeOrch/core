@@ -10,7 +10,7 @@ import (
 // NewAgentMTLSRouter exposes only enrollment, heartbeat and read-only
 // observation ingestion. Each handler requires verified TLS certificate
 // identity even if this router is accidentally mounted on an HTTP listener.
-func NewAgentMTLSRouter(registrations *services.AgentRegistrationService, observations *services.AgentObservationService) *gin.Engine {
+func NewAgentMTLSRouter(registrations *services.AgentRegistrationService, observations *services.AgentObservationService, costs ...*services.AgentCostService) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	h := handlers.NewAgentRegistrationHandler(registrations)
@@ -20,6 +20,11 @@ func NewAgentMTLSRouter(registrations *services.AgentRegistrationService, observ
 		group.POST("/agent-registrations/:registrationId/enroll", h.Enroll)
 		group.POST("/agent-sessions/:sessionId/heartbeat", h.Heartbeat)
 		RegisterAgentObservationRoutes(group, observations, agenttransport.RegistrationIdentity)
+		if len(costs) > 0 && costs[0] != nil {
+			costHandler := handlers.NewAgentCostHandler(costs[0])
+			group.POST("/agent-sessions/:sessionId/cost-tasks/poll", costHandler.Poll)
+			group.POST("/agent-sessions/:sessionId/cost-tasks/:taskId/result", costHandler.Complete)
+		}
 	}
 	return router
 }

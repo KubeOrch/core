@@ -145,12 +145,13 @@ type integrationReplay struct {
 	response models.IntegrationConnectionResponse
 }
 type IntegrationConnectionService struct {
-	store    IntegrationConnectionStore
-	cipher   CredentialCipher
-	adapters map[string]IntegrationAdapter
-	now      func() time.Time
-	replayMu sync.Mutex
-	replay   map[string]integrationReplay
+	store      IntegrationConnectionStore
+	cipher     CredentialCipher
+	adapters   map[string]IntegrationAdapter
+	now        func() time.Time
+	replayMu   sync.Mutex
+	replay     map[string]integrationReplay
+	agentCosts *AgentCostService
 }
 
 func NewIntegrationConnectionService(store IntegrationConnectionStore, cipher CredentialCipher, adapters ...IntegrationAdapter) *IntegrationConnectionService {
@@ -159,6 +160,11 @@ func NewIntegrationConnectionService(store IntegrationConnectionStore, cipher Cr
 		m[a.Provider()] = a
 	}
 	return &IntegrationConnectionService{store: store, cipher: cipher, adapters: m, now: func() time.Time { return time.Now().UTC() }, replay: map[string]integrationReplay{}}
+}
+
+func (s *IntegrationConnectionService) WithAgentCosts(a *AgentCostService) *IntegrationConnectionService {
+	s.agentCosts = a
+	return s
 }
 func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor primitive.ObjectID, key string, r models.CreateIntegrationConnectionRequest) (models.IntegrationConnectionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -194,6 +200,28 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 	if r.Provider == "" || len(r.Provider) > 80 || r.Name == "" || len(r.Name) > 120 {
 		return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
 	}
+	transport := r.Transport
+	if transport == "" {
+		transport = "direct"
+	}
+	registration, environment := primitive.NilObjectID, primitive.NilObjectID
+	var err error
+	if transport == "agent" {
+		registration, err = primitive.ObjectIDFromHex(r.AgentRegistrationID)
+		if err != nil {
+			return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
+		}
+		environment, err = primitive.ObjectIDFromHex(r.EnvironmentID)
+		if err != nil || r.Provider != OpenCostProvider || s.agentCosts == nil {
+			return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
+		}
+		if err = s.agentCosts.ValidateConnection(ctx, w, environment, registration, r.Credentials); err != nil {
+			return models.IntegrationConnectionResponse{}, err
+		}
+		ctx = agentCostContext(ctx, w, environment, registration)
+	} else if transport != "direct" || r.AgentRegistrationID != "" || r.EnvironmentID != "" {
+		return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
+	}
 	enc, err := s.cipher.Encrypt(r.Credentials)
 	if err != nil {
 		return models.IntegrationConnectionResponse{}, err
@@ -220,7 +248,7 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 			retryAfterSeconds = 3600
 		}
 	}
-	item := models.IntegrationConnection{ID: primitive.NewObjectID(), WorkspaceID: w, CreatedBy: actor, IdempotencyKey: key, RequestHash: hash, Provider: r.Provider, Name: r.Name, Status: status, Capabilities: caps, Permissions: perms, EncryptedCredentials: enc, CredentialConfigured: len(r.Credentials) > 0, LastCheckedAt: lastCheckedAt, RetryAfterSeconds: retryAfterSeconds, CreatedAt: now, UpdatedAt: now}
+	item := models.IntegrationConnection{ID: primitive.NewObjectID(), WorkspaceID: w, CreatedBy: actor, IdempotencyKey: key, RequestHash: hash, Provider: r.Provider, Name: r.Name, Transport: transport, AgentRegistrationID: registration, EnvironmentID: environment, Status: status, Capabilities: caps, Permissions: perms, EncryptedCredentials: enc, CredentialConfigured: len(r.Credentials) > 0, LastCheckedAt: lastCheckedAt, RetryAfterSeconds: retryAfterSeconds, CreatedAt: now, UpdatedAt: now}
 	if err := s.store.Insert(ctx, item); err != nil {
 		if errors.Is(err, models.ErrDuplicateIntegrationCreationKey) {
 			if persisted, ok := s.store.(IntegrationReplayStore); ok {

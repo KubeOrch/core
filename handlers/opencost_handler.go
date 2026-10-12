@@ -108,7 +108,7 @@ func writeOpenCostError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrOpenCostInvalidWindow):
 		api.WriteProblem(c, http.StatusBadRequest, "invalid_cost_window", "Invalid cost query window", "Use RFC3339 bounds spanning at most seven days, and a limit from 1 to 1000.")
 	case errors.Is(err, services.ErrOpenCostInvalidConfig):
-		api.WriteProblem(c, http.StatusBadRequest, "invalid_opencost_config", "Invalid OpenCost configuration", "An allowed HTTPS endpoint and an explicit currency are required.")
+		api.WriteProblem(c, http.StatusBadRequest, "invalid_opencost_config", "Invalid OpenCost configuration", "Use an allowed HTTPS endpoint or a workspace/environment-scoped Agent integration, with an explicit currency.")
 	case errors.Is(err, services.ErrOpenCostUnauthorized):
 		api.WriteProblem(c, http.StatusBadGateway, "opencost_unauthorized", "OpenCost authorization failed", "The provider rejected the integration credential.")
 	case errors.Is(err, services.ErrOpenCostUnsupported):

@@ -37,6 +37,9 @@ func (s *AuditEventService) Record(ctx context.Context, event models.AuditEvent)
 	if !event.TokenID.IsZero() {
 		event.ActorType = "api-token"
 	}
+	if event.Action == "agent_cost.requested" {
+		event.ActorType = "agent"
+	}
 	event.ResourceType = strings.SplitN(event.Action, ".", 2)[0]
 	if event.ResourceType == "approval" {
 		event.ResourceType = "plan"

@@ -63,6 +63,13 @@ func main() {
 	if err := database.Connect(); err != nil {
 		logrus.Fatalf("Failed to connect to MongoDB: %v", err)
 	}
+	costTasks := repositories.NewAgentCostTaskRepository(database.Database)
+	indexCtx, indexCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := costTasks.EnsureIndexes(indexCtx); err != nil {
+		indexCancel()
+		logrus.Fatalf("Failed to create agent cost indexes: %v", err)
+	}
+	indexCancel()
 
 	// Create resource indexes after database connection
 	resourceRepo := repositories.NewResourceRepository()
@@ -124,7 +131,7 @@ func main() {
 			logrus.Fatalf("Invalid agent TLS configuration: %v", err)
 		}
 		agentStore := repositories.NewAgentRegistrationRepository()
-		agentRouter := routes.NewAgentMTLSRouter(services.NewAgentRegistrationService(agentStore), services.NewAgentObservationService(agentStore, repositories.NewAgentObservationRepository(database.Database)))
+		agentRouter := routes.NewAgentMTLSRouter(services.NewAgentRegistrationService(agentStore), services.NewAgentObservationService(agentStore, repositories.NewAgentObservationRepository(database.Database)), services.NewAgentCostService(agentStore, costTasks))
 		agentSrv = &http.Server{Addr: addr, Handler: agentRouter, TLSConfig: tlsConf, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 		go func() {
 			if err := agentSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
