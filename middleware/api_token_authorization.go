@@ -177,7 +177,8 @@ func APITokenRouteScope(path, method string) string {
 		"GET /artifacts": "artifacts:read", "POST /artifacts": "artifacts:write", "GET /artifacts/:artifactId": "artifacts:read",
 		"GET /applications/:applicationId/releases": "releases:read", "POST /applications/:applicationId/releases": "releases:write", "GET /applications/:applicationId/releases/:releaseId": "releases:read",
 		"GET /plans": "plans:read", "POST /plans": "plans:write", "GET /plans/:planId": "plans:read", "POST /plans/:planId/approval-requests": "plans:write", "POST /plans/:planId/decisions": "plans:approve",
-		"GET /audit-events": "audit:read",
+		"GET /audit-events":         "audit:read",
+		"POST /agent-registrations": "agents:write", "POST /agent-registrations/:registrationId/revoke": "agents:write",
 	}
 	return scopes[method+" "+suffix]
 }

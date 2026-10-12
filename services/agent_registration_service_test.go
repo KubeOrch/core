@@ -45,6 +45,17 @@ func TestAgentExpiry(t *testing.T) {
 	require.ErrorIs(t, err, ErrAgentExpired)
 }
 
+func TestEnrollmentSecretIsSingleUse(t *testing.T) {
+	store := NewMemoryAgentStore()
+	s := NewAgentRegistrationService(store)
+	r, secret, err := s.Create(primitive.NewObjectID(), primitive.NilObjectID, "", "agent", []string{"observe"})
+	require.NoError(t, err)
+	_, err = s.Enroll(r.ID, secret)
+	require.NoError(t, err)
+	_, err = s.Enroll(r.ID, secret)
+	require.ErrorIs(t, err, ErrAgentNotFound)
+}
+
 func TestAgentEnrollmentRejectsWrongSecret(t *testing.T) {
 	store := NewMemoryAgentStore()
 	s := NewAgentRegistrationService(store)

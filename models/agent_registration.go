@@ -14,17 +14,18 @@ const (
 )
 
 type AgentRegistration struct {
-	ID            primitive.ObjectID      `bson:"_id" json:"id"`
-	WorkspaceID   primitive.ObjectID      `bson:"workspace_id" json:"workspaceId"`
-	EnvironmentID primitive.ObjectID      `bson:"environment_id,omitempty" json:"environmentId,omitempty"`
-	Namespace     string                  `bson:"namespace,omitempty" json:"namespace,omitempty"`
-	Name          string                  `bson:"name" json:"name"`
-	Status        AgentRegistrationStatus `bson:"status" json:"status"`
-	Capabilities  []string                `bson:"capabilities" json:"capabilities"`
-	SecretHash    string                  `bson:"secret_hash" json:"-"`
-	CreatedAt     time.Time               `bson:"created_at" json:"createdAt"`
-	UpdatedAt     time.Time               `bson:"updated_at" json:"updatedAt"`
-	RevokedAt     *time.Time              `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
+	ID                  primitive.ObjectID      `bson:"_id" json:"id"`
+	WorkspaceID         primitive.ObjectID      `bson:"workspace_id" json:"workspaceId"`
+	EnvironmentID       primitive.ObjectID      `bson:"environment_id,omitempty" json:"environmentId,omitempty"`
+	Namespace           string                  `bson:"namespace,omitempty" json:"namespace,omitempty"`
+	Name                string                  `bson:"name" json:"name"`
+	Status              AgentRegistrationStatus `bson:"status" json:"status"`
+	Capabilities        []string                `bson:"capabilities" json:"capabilities"`
+	SecretHash          string                  `bson:"secret_hash" json:"-"`
+	EnrollmentExpiresAt time.Time               `bson:"enrollment_expires_at" json:"-"`
+	CreatedAt           time.Time               `bson:"created_at" json:"createdAt"`
+	UpdatedAt           time.Time               `bson:"updated_at" json:"updatedAt"`
+	RevokedAt           *time.Time              `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
 }
 
 type AgentSession struct {
@@ -36,6 +37,7 @@ type AgentSession struct {
 	LastHeartbeat  time.Time          `bson:"last_heartbeat" json:"lastHeartbeat"`
 	RevokedAt      *time.Time         `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
 	LastSequence   uint64             `bson:"last_sequence" json:"-"`
+	CredentialHash string             `bson:"credential_hash" json:"-"`
 }
 
 type AgentCommandEnvelope struct {
