@@ -108,7 +108,7 @@ func SetupRouter() *gin.Engine {
 			workspaces.GET("", workspaceHandler.List)
 
 			workspaceScoped := workspaces.Group("/:workspaceId")
-			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository))
+			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware())
 			{
 				workspaceScoped.GET("", workspaceHandler.Get)
 				workspaceScoped.GET("/audit-events", auditHandler.List)

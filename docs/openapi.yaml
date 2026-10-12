@@ -25,7 +25,7 @@ tags:
   - name: Auth
     description: Authentication and authorization
   - name: Workspaces
-    description: Workspace tenancy and base membership management
+    description: Workspace tenancy and base membership management; roles are owner/admin/operator/viewer plus deprecated member. See docs/WORKSPACE_ROLES.md.
   - name: Environments
     description: Workspace-scoped deployment environment identities
   - name: Applications
@@ -1691,7 +1691,7 @@ components:
 
     MembershipRole:
       type: string
-      enum: [owner, admin, member]
+      enum: [owner, admin, operator, viewer, member]
       description: Fixed base role. Custom roles are not part of the Beta workspace contract.
 
     Workspace:

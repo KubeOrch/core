@@ -481,3 +481,39 @@ func TestMapRepositoryErrorPreservesUnexpectedErrors(t *testing.T) {
 	want := errors.New("database unavailable")
 	assert.ErrorIs(t, mapRepositoryError(want), want)
 }
+func TestOperatorViewerMembershipGrantsAndOwnerInvariants(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryWorkspaceStore()
+	owner, admin, operator, viewer := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
+	s := newTestWorkspaceService(store, owner, admin, operator, viewer)
+	created, _, err := s.CreateWorkspace(ctx, owner, models.CreateWorkspaceRequest{Name: "Roles"}, "create-roles")
+	require.NoError(t, err)
+	workspace, _ := primitive.ObjectIDFromHex(created.ID)
+	_, _, err = s.AddMembership(ctx, owner, workspace, admin, models.MembershipRoleAdmin)
+	require.NoError(t, err)
+	op, _, err := s.AddMembership(ctx, admin, workspace, operator, models.MembershipRoleOperator)
+	require.NoError(t, err)
+	require.Equal(t, models.MembershipRoleOperator, op.Role)
+	view, _, err := s.AddMembership(ctx, admin, workspace, viewer, models.MembershipRoleViewer)
+	require.NoError(t, err)
+	opID, _ := primitive.ObjectIDFromHex(op.ID)
+	viewID, _ := primitive.ObjectIDFromHex(view.ID)
+	for _, actor := range []primitive.ObjectID{operator, viewer} {
+		_, _, err = s.AddMembership(ctx, actor, workspace, primitive.NewObjectID(), models.MembershipRoleViewer)
+		require.ErrorIs(t, err, ErrWorkspaceForbidden)
+		_, err = s.UpdateMembership(ctx, actor, workspace, opID, models.MembershipRoleAdmin)
+		require.ErrorIs(t, err, ErrWorkspaceForbidden)
+		require.ErrorIs(t, s.RemoveMembership(ctx, actor, workspace, viewID), ErrWorkspaceForbidden)
+	}
+	updated, err := s.UpdateMembership(ctx, admin, workspace, opID, models.MembershipRoleViewer)
+	require.NoError(t, err)
+	require.Equal(t, models.MembershipRoleViewer, updated.Role)
+	ownerMembership := store.workspaces[workspace].Memberships[0]
+	for _, newRole := range []models.MembershipRole{models.MembershipRoleOperator, models.MembershipRoleViewer} {
+		_, err = s.UpdateMembership(ctx, owner, workspace, ownerMembership.ID, newRole)
+		require.ErrorIs(t, err, ErrLastWorkspaceOwner)
+		_, err = s.UpdateMembership(ctx, admin, workspace, ownerMembership.ID, newRole)
+		require.ErrorIs(t, err, ErrWorkspaceForbidden)
+	}
+	require.Equal(t, 1, store.workspaces[workspace].OwnerCount)
+}
