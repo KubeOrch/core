@@ -27,6 +27,11 @@ type AgentStore interface {
 	PutSession(models.AgentSession)
 	GetSession(primitive.ObjectID) (models.AgentSession, bool)
 	UpdateSession(models.AgentSession)
+	ConsumeEnrollment(primitive.ObjectID, string, time.Time) (models.AgentRegistration, bool)
+	AuthenticateSession(primitive.ObjectID, string) (models.AgentSession, bool)
+}
+type agentRevoker interface {
+	RevokeRegistration(primitive.ObjectID, time.Time) bool
 }
 type MemoryAgentStore struct {
 	mu            sync.RWMutex
@@ -60,6 +65,47 @@ func (s *MemoryAgentStore) GetSession(id primitive.ObjectID) (models.AgentSessio
 	return v, ok
 }
 func (s *MemoryAgentStore) UpdateSession(v models.AgentSession) { s.PutSession(v) }
+func (s *MemoryAgentStore) ConsumeEnrollment(id primitive.ObjectID, hash string, now time.Time) (models.AgentRegistration, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.registrations[id]
+	if !ok || r.Status != models.AgentPending || !r.EnrollmentExpiresAt.After(now) || !secureSecretEqual(r.SecretHash, hash) {
+		return models.AgentRegistration{}, false
+	}
+	r.SecretHash = ""
+	r.Status = models.AgentActive
+	r.UpdatedAt = now
+	s.registrations[id] = r
+	return r, true
+}
+func (s *MemoryAgentStore) AuthenticateSession(id primitive.ObjectID, credential string) (models.AgentSession, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.sessions[id]
+	if !ok || !secureSecretEqual(v.CredentialHash, credential) {
+		return models.AgentSession{}, false
+	}
+	return v, true
+}
+func (s *MemoryAgentStore) RevokeRegistration(id primitive.ObjectID, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.registrations[id]
+	if !ok || r.Status == models.AgentRevoked {
+		return false
+	}
+	r.Status = models.AgentRevoked
+	r.RevokedAt = &now
+	r.UpdatedAt = now
+	s.registrations[id] = r
+	for sid, v := range s.sessions {
+		if v.RegistrationID == id {
+			v.RevokedAt = &now
+			s.sessions[sid] = v
+		}
+	}
+	return true
+}
 
 type AgentRegistrationService struct {
 	store      AgentStore
@@ -71,8 +117,14 @@ func NewAgentRegistrationService(store AgentStore) *AgentRegistrationService {
 	return &AgentRegistrationService{store: store, now: time.Now, sessionTTL: 5 * time.Minute}
 }
 func (s *AgentRegistrationService) Create(workspace, environment primitive.ObjectID, namespace, name string, caps []string) (models.AgentRegistration, string, error) {
-	if len(caps) == 0 {
+	if workspace == primitive.NilObjectID || len(caps) == 0 || len(namespace) > 253 || strings.ContainsAny(namespace, " /\\") {
 		return models.AgentRegistration{}, "", ErrAgentCapability
+	}
+	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true}
+	for _, cap := range caps {
+		if !allowedCaps[cap] {
+			return models.AgentRegistration{}, "", ErrAgentCapability
+		}
 	}
 	secretBytes := make([]byte, 32)
 	if _, e := rand.Read(secretBytes); e != nil {
@@ -80,28 +132,31 @@ func (s *AgentRegistrationService) Create(workspace, environment primitive.Objec
 	}
 	secret := hex.EncodeToString(secretBytes)
 	now := s.now()
-	r := models.AgentRegistration{ID: primitive.NewObjectID(), WorkspaceID: workspace, EnvironmentID: environment, Namespace: namespace, Name: name, Status: models.AgentPending, Capabilities: append([]string(nil), caps...), SecretHash: hashAgentSecret(secret), CreatedAt: now, UpdatedAt: now}
+	r := models.AgentRegistration{ID: primitive.NewObjectID(), WorkspaceID: workspace, EnvironmentID: environment, Namespace: namespace, Name: name, Status: models.AgentPending, Capabilities: append([]string(nil), caps...), SecretHash: hashAgentSecret(secret), EnrollmentExpiresAt: now.Add(15 * time.Minute), CreatedAt: now, UpdatedAt: now}
 	s.store.PutRegistration(r)
 	return r, secret, nil
 }
 func (s *AgentRegistrationService) Enroll(id primitive.ObjectID, secret string) (models.AgentSession, error) {
-	r, ok := s.store.GetRegistration(id)
-	if !ok {
-		return models.AgentSession{}, ErrAgentNotFound
-	}
-	if r.Status == models.AgentRevoked {
-		return models.AgentSession{}, ErrAgentRevoked
-	}
-	if !secureSecretEqual(r.SecretHash, secret) {
-		return models.AgentSession{}, ErrAgentNotFound
-	}
+	sess, _, err := s.enroll(id, secret)
+	return sess, err
+}
+func (s *AgentRegistrationService) enroll(id primitive.ObjectID, secret string) (models.AgentSession, string, error) {
 	now := s.now()
-	session := models.AgentSession{ID: primitive.NewObjectID(), RegistrationID: id, WorkspaceID: r.WorkspaceID, Capabilities: append([]string(nil), r.Capabilities...), ExpiresAt: now.Add(s.sessionTTL), LastHeartbeat: now}
+	r, ok := s.store.ConsumeEnrollment(id, secret, now)
+	if !ok {
+		return models.AgentSession{}, "", ErrAgentNotFound
+	}
+	credentialBytes := make([]byte, 32)
+	if _, err := rand.Read(credentialBytes); err != nil {
+		return models.AgentSession{}, "", err
+	}
+	credential := hex.EncodeToString(credentialBytes)
+	session := models.AgentSession{ID: primitive.NewObjectID(), RegistrationID: id, WorkspaceID: r.WorkspaceID, Capabilities: append([]string(nil), r.Capabilities...), CredentialHash: hashAgentSecret(credential), ExpiresAt: now.Add(s.sessionTTL), LastHeartbeat: now}
 	s.store.PutSession(session)
-	r.Status = models.AgentActive
-	r.UpdatedAt = now
-	s.store.PutRegistration(r)
-	return session, nil
+	return session, credential, nil
+}
+func (s *AgentRegistrationService) EnrollCredential(id primitive.ObjectID, secret string) (models.AgentSession, string, error) {
+	return s.enroll(id, secret)
 }
 func (s *AgentRegistrationService) Heartbeat(id primitive.ObjectID, seq uint64) (models.AgentSession, error) {
 	sess, ok := s.store.GetSession(id)
@@ -128,7 +183,19 @@ func (s *AgentRegistrationService) Heartbeat(id primitive.ObjectID, seq uint64) 
 	s.store.UpdateSession(sess)
 	return sess, nil
 }
+func (s *AgentRegistrationService) HeartbeatAuthenticated(id primitive.ObjectID, credential string, seq uint64) (models.AgentSession, error) {
+	if _, ok := s.store.AuthenticateSession(id, credential); !ok {
+		return models.AgentSession{}, ErrAgentNotFound
+	}
+	return s.Heartbeat(id, seq)
+}
 func (s *AgentRegistrationService) Revoke(id primitive.ObjectID) error {
+	if revoker, ok := s.store.(agentRevoker); ok {
+		if !revoker.RevokeRegistration(id, s.now()) {
+			return ErrAgentNotFound
+		}
+		return nil
+	}
 	r, ok := s.store.GetRegistration(id)
 	if !ok {
 		return ErrAgentNotFound
@@ -181,6 +248,7 @@ func hashAgentSecret(secret string) string {
 	h := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(h[:])
 }
+func HashAgentSecret(secret string) string { return hashAgentSecret(secret) }
 func secureSecretEqual(hash, secret string) bool {
 	return subtle.ConstantTimeCompare([]byte(hashAgentSecret(secret)), []byte(hash)) == 1
 }

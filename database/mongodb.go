@@ -37,6 +37,8 @@ var (
 	PlanColl                  *mongo.Collection
 	AuditEventColl            *mongo.Collection
 	IntegrationConnectionColl *mongo.Collection
+	AgentRegistrationColl     *mongo.Collection
+	AgentSessionColl          *mongo.Collection
 )
 
 func Connect() error {
@@ -94,6 +96,8 @@ func Connect() error {
 	PlanColl = Database.Collection("plans")
 	AuditEventColl = Database.Collection("audit_events")
 	IntegrationConnectionColl = Database.Collection("integration_connections")
+	AgentRegistrationColl = Database.Collection("agent_registrations")
+	AgentSessionColl = Database.Collection("agent_sessions")
 
 	logrus.Info("MongoDB connection established")
 

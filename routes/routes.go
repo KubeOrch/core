@@ -152,6 +152,8 @@ func SetupRouter() *gin.Engine {
 		planApprovalHandler := handlers.NewPlanApprovalHandler(planApprovalService)
 		auditService := services.NewAuditEventService(repositories.NewAuditEventRepository())
 		auditHandler := handlers.NewAuditEventHandler(auditService)
+		agentService := services.NewAgentRegistrationService(repositories.NewAgentRegistrationRepository())
+		agentHandler := handlers.NewAgentRegistrationHandler(agentService)
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
 		{
@@ -161,6 +163,8 @@ func SetupRouter() *gin.Engine {
 			workspaceScoped := workspaces.Group("/:workspaceId")
 			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
+				workspaceScoped.POST("/agent-registrations", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.created", agentHandler.Create))
+				workspaceScoped.POST("/agent-registrations/:registrationId/revoke", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.revoked", agentHandler.Revoke))
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.GET("/integrations", integrationHandler.List)
 				workspaceScoped.GET("/integrations/:integrationId", integrationHandler.Get)
@@ -197,6 +201,9 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.POST("/plans/:planId/decisions", handlers.AuditedMutation(auditService, "approval.decided", planApprovalHandler.DecidePlan))
 			}
 		}
+		// Agent session transport authenticates with the one-time-exchanged bearer credential.
+		v1.POST("/api/agent-registrations/:registrationId/enroll", agentHandler.Enroll)
+		v1.POST("/api/agent-sessions/:sessionId/heartbeat", agentHandler.Heartbeat)
 
 		// Dashboard routes
 		protected.GET("/dashboard/recent-workflows", handlers.RecentWorkflowsHandler)
