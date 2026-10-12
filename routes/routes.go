@@ -154,7 +154,11 @@ func SetupRouter() *gin.Engine {
 		environmentApplicationRepository := repositories.NewEnvironmentApplicationRepository()
 		environmentApplicationService := services.NewEnvironmentApplicationService(environmentApplicationRepository)
 		environmentApplicationHandler := handlers.NewEnvironmentApplicationHandler(environmentApplicationService)
-		applicationDeliveryHandler := handlers.NewApplicationDeliveryHandler(services.NewApplicationDeliveryService(environmentApplicationRepository, template.NewEngine("templates"), openCostService))
+		templatesDirectory := viper.GetString("TEMPLATES_DIR")
+		if templatesDirectory == "" {
+			templatesDirectory = "templates"
+		}
+		applicationDeliveryHandler := handlers.NewApplicationDeliveryHandler(services.NewApplicationDeliveryService(environmentApplicationRepository, template.NewEngine(templatesDirectory), openCostService))
 		artifactReleaseRepository := repositories.NewArtifactReleaseRepository()
 		artifactReleaseService := services.NewArtifactReleaseService(artifactReleaseRepository)
 		artifactReleaseHandler := handlers.NewArtifactReleaseHandler(artifactReleaseService)

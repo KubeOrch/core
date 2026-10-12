@@ -27,6 +27,7 @@ func NewApplicationDeliveryHandler(application ApplicationDelivery) *Application
 	return &ApplicationDeliveryHandler{application: application, now: func() time.Time { return time.Now().UTC() }}
 }
 func (h *ApplicationDeliveryHandler) Manifests(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	authorization, id, ok := domainResourceAuthorization(c, "applicationId")
 	if !ok {
 		return
@@ -43,6 +44,7 @@ func (h *ApplicationDeliveryHandler) Manifests(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 func (h *ApplicationDeliveryHandler) Costs(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	authorization, id, ok := domainResourceAuthorization(c, "applicationId")
 	if !ok {
 		return

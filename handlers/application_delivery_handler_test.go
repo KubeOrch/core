@@ -103,6 +103,7 @@ func TestApplicationDeliveryRoutesAuthorizeRestrictedViewerTokenAndAudit(t *test
 					router.ServeHTTP(response, req)
 					require.Equal(t, test.status, response.Code, response.Body.String())
 					if test.status == 200 {
+						assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 						assert.Equal(t, 1, stub.calls)
 						assert.Equal(t, 1, token.used)
 						require.Len(t, audit.events, 1)
@@ -135,11 +136,13 @@ func TestApplicationCostsRejectUserScopeSpoofAndUnboundedQueries(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer ko_test")
 		router.ServeHTTP(response, req)
 		assert.Equal(t, 400, response.Code, response.Body.String())
+		assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	}
 	response := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, strings.TrimSuffix(base, "costs")+"manifests?workspaceId=spoofed", nil)
 	req.Header.Set("Authorization", "Bearer ko_test")
 	router.ServeHTTP(response, req)
 	assert.Equal(t, 400, response.Code)
+	assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	assert.Zero(t, stub.calls)
 }

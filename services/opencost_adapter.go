@@ -971,6 +971,10 @@ func (s *OpenCostCostService) Query(ctx context.Context, workspaceID, integratio
 	}
 	query.WorkspaceID = workspaceID.Hex()
 	if connection.Transport == "agent" {
+		if connection.EnvironmentID.IsZero() || connection.AgentRegistrationID.IsZero() || (query.EnvironmentID != "" && query.EnvironmentID != connection.EnvironmentID.Hex()) {
+			return models.OpenCostCostResponse{}, ErrOpenCostInvalidConfig
+		}
+		query.EnvironmentID = connection.EnvironmentID.Hex()
 		ctx = agentCostContext(ctx, workspaceID, connection.EnvironmentID, connection.AgentRegistrationID)
 	}
 	return s.adapter.Query(ctx, credentials, query)

@@ -46,6 +46,9 @@ WORKDIR /app
 # Copy binary from builder
 COPY --from=builder /app/kubeorch-core .
 
+# Managed application export and the template registry need these runtime assets.
+COPY --from=builder /app/templates ./templates
+
 # Configuration is provided via environment variables or a mounted config.yaml.
 # See config.yaml.example for all available options.
 

@@ -24,6 +24,8 @@ import (
 	"github.com/KubeOrch/agent/internal/costs"
 	"github.com/KubeOrch/agent/internal/transport"
 	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/pkg/managedmanifest"
+	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/routes"
 	"github.com/KubeOrch/core/services"
@@ -68,6 +70,26 @@ func certificates(t *testing.T, id primitive.ObjectID) (*x509.CertPool, tls.Cert
 	}
 	return pool, issue(2, false), issue(3, true)
 }
+
+type applicationFixture struct {
+	application models.Application
+	environment models.Environment
+}
+
+func (s applicationFixture) GetApplication(_ context.Context, w, a primitive.ObjectID) (*models.Application, error) {
+	if s.application.WorkspaceID != w || s.application.ID != a {
+		return nil, services.ErrApplicationNotFound
+	}
+	return &s.application, nil
+}
+
+func (s applicationFixture) GetEnvironment(_ context.Context, w, e primitive.ObjectID) (*models.Environment, error) {
+	if s.environment.WorkspaceID != w || s.environment.ID != e {
+		return nil, services.ErrEnvironmentNotFound
+	}
+	return &s.environment, nil
+}
+
 func TestRealAgentWorkerMongoMTLSPrivateOpenCostExistingAPIs(t *testing.T) {
 	uri := os.Getenv("AGENT_TEST_MONGO_URI")
 	if uri == "" {
@@ -98,6 +120,8 @@ func TestRealAgentWorkerMongoMTLSPrivateOpenCostExistingAPIs(t *testing.T) {
 	require.NoError(t, agent.Enroll(ctx))
 	require.NoError(t, agent.Heartbeat(ctx))
 	app := primitive.NewObjectID()
+	const nodeID = "api/component"
+	componentLabel := managedmanifest.ComponentLabel(nodeID)
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "opencost.monitoring.svc:9003", r.Host)
 		if r.URL.Path == "/installInfo" {
@@ -107,7 +131,7 @@ func TestRealAgentWorkerMongoMTLSPrivateOpenCostExistingAPIs(t *testing.T) {
 		require.Equal(t, "/allocation/compute", r.URL.Path)
 		require.Equal(t, `namespace:"team-a"`, r.URL.Query().Get("filter"))
 		allocation := func(ns, workspace, env, application string, cost float64) any {
-			return map[string]any{"properties": map[string]any{"namespace": ns, "labels": map[string]string{"kubeorch_io_workspace_id": workspace, "kubeorch_io_environment_id": env, "kubeorch_io_application_id": application, "credential": "provider-secret"}}, "totalCost": cost, "cpuCost": 2, "cpuCoreRequestAverage": 2, "cpuCoreUsageAverage": 1}
+			return map[string]any{"properties": map[string]any{"namespace": ns, "labels": map[string]string{"kubeorch_io_workspace_id": workspace, "kubeorch_io_environment_id": env, "kubeorch_io_application_id": application, "kubeorch_io_component": componentLabel, "credential": "provider-secret"}}, "totalCost": cost, "cpuCost": 2, "cpuCoreRequestAverage": 2, "cpuCoreUsageAverage": 1}
 		}
 		conflicting := allocation("team-a", reg.WorkspaceID.Hex(), reg.EnvironmentID.Hex(), app.Hex(), 666).(map[string]any)
 		conflicting["properties"].(map[string]any)["labels"].(map[string]string)["kubeorch.io/workspace-id"] = primitive.NewObjectID().Hex()
@@ -135,8 +159,27 @@ func TestRealAgentWorkerMongoMTLSPrivateOpenCostExistingAPIs(t *testing.T) {
 	require.NoError(t, err)
 	application := services.NewOpenCostCostService(connections, cipher, adapter)
 	end := time.Now().UTC().Truncate(time.Second)
-	result, err := application.Query(ctx, reg.WorkspaceID, connectionID, services.OpenCostQuery{Start: end.Add(-time.Hour), End: end, IncludeSevenDay: true})
+	_, err = application.Query(ctx, reg.WorkspaceID, connectionID, services.OpenCostQuery{Start: end.Add(-time.Hour), End: end, EnvironmentID: primitive.NewObjectID().Hex()})
+	require.ErrorIs(t, err, services.ErrOpenCostInvalidConfig)
+	fixture := applicationFixture{
+		application: models.Application{ID: app, WorkspaceID: reg.WorkspaceID, EnvironmentID: reg.EnvironmentID, DesiredState: map[string]any{"nodes": []any{
+			map[string]any{"id": nodeID, "type": "deployment", "data": map[string]any{"templateValues": map[string]any{"Name": "api", "Namespace": reg.Namespace, "Image": "nginx:stable", "Port": 8080}}},
+		}}},
+		environment: models.Environment{ID: reg.EnvironmentID, WorkspaceID: reg.WorkspaceID},
+	}
+	delivery := services.NewApplicationDeliveryService(fixture, template.NewEngine("../../templates"), application)
+	manifests, err := delivery.Manifests(ctx, reg.WorkspaceID, app)
 	require.NoError(t, err)
+	require.Equal(t, componentLabel, manifests.Components[0].ComponentLabel)
+	labels := manifests.Manifests[0]["spec"].(map[string]any)["template"].(map[string]any)["metadata"].(map[string]any)["labels"].(map[string]any)
+	require.Equal(t, componentLabel, labels["kubeorch.io/component"])
+	applicationResult, err := delivery.Costs(ctx, reg.WorkspaceID, app, connectionID, services.OpenCostQuery{Start: end.Add(-time.Hour), End: end, IncludeSevenDay: true})
+	require.NoError(t, err)
+	require.Len(t, applicationResult.Components, 1)
+	require.Equal(t, nodeID, applicationResult.Components[0].NodeID)
+	require.NotNil(t, applicationResult.Components[0].Cost)
+	require.Equal(t, 12.0, *applicationResult.Components[0].Cost)
+	result := applicationResult.Costs
 	require.Equal(t, models.CostAvailable, result.Status)
 	require.Equal(t, 12.0, result.Summary.TotalCost)
 	require.Len(t, result.Items, 1)
