@@ -2278,8 +2278,11 @@ components:
         - type: object
           required: [status]
           properties:
-            status: { $ref: "#/components/schemas/CostDataStatus" }
+            status: { $ref: "#/components/schemas/ApplicationComponentCostStatus" }
             cost: { type: number, description: Omitted when no observed amount is available; zero is an observed amount. }
+    ApplicationComponentCostStatus:
+      type: string
+      enum: [available, unavailable, stale, unauthorized, unmapped, unknown]
     ApplicationCostResponse:
       type: object
       required: [workspaceId, applicationId, environmentId, integrationId, costs, components, unmappedComponentCount]
@@ -2302,7 +2305,7 @@ components:
         retrievedAt: { type: string, format: date-time }
     CostDataStatus:
       type: string
-      enum: [available, unavailable, stale, unauthorized, unmapped, unknown]
+      enum: [available, unavailable, stale, unauthorized, unmapped]
     OpenCostQueryWindow:
       type: object
       required: [start, end]
