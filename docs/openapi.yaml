@@ -1760,6 +1760,7 @@ paths:
       x-stability-level: beta
       x-kubeorch-workspace-boundary: none
       summary: Exchange a one-time enrollment secret for a session
+      description: Requires TLS terminated in Core with a verified client certificate carrying exactly one spiffe://kubeorch/agent/{registrationId} URI. Forwarded certificate headers are ignored. The dedicated AGENT_TLS_ADDR listener serves this path without the /v1 prefix. Production CA issuance is deployment-specific.
       parameters:
         - in: path
           name: registrationId
@@ -1780,6 +1781,7 @@ paths:
       x-stability-level: beta
       x-kubeorch-workspace-boundary: none
       summary: Renew an agent session lease
+      description: Requires a verified mTLS client certificate bound to the session registration identity and an Authorization Bearer session credential. Revoked, expired, or replayed sessions are rejected. The dedicated AGENT_TLS_ADDR listener serves this path without the /v1 prefix.
       parameters:
         - in: path
           name: sessionId

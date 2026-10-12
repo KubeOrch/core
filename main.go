@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/KubeOrch/core/database"
+	"github.com/KubeOrch/core/handlers"
+	"github.com/KubeOrch/core/pkg/agenttransport"
 	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/routes"
@@ -113,6 +115,27 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 
+	// The optional agent listener terminates mTLS in Core. It exposes only
+	// enrollment and heartbeat routes and never trusts forwarded TLS headers.
+	var agentSrv *http.Server
+	if addr := os.Getenv("AGENT_TLS_ADDR"); addr != "" {
+		tlsConf, err := agenttransport.ServerTLSConfig(os.Getenv("AGENT_TLS_CERT_FILE"), os.Getenv("AGENT_TLS_KEY_FILE"), os.Getenv("AGENT_TLS_CLIENT_CA_FILE"))
+		if err != nil {
+			logrus.Fatalf("Invalid agent TLS configuration: %v", err)
+		}
+		agentRouter := gin.New()
+		agentRouter.Use(gin.Recovery())
+		agentHandler := handlers.NewAgentRegistrationHandler(services.NewAgentRegistrationService(repositories.NewAgentRegistrationRepository()))
+		agentRouter.POST("/api/agent-registrations/:registrationId/enroll", agentHandler.Enroll)
+		agentRouter.POST("/api/agent-sessions/:sessionId/heartbeat", agentHandler.Heartbeat)
+		agentSrv = &http.Server{Addr: addr, Handler: agentRouter, TLSConfig: tlsConf, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+		go func() {
+			if err := agentSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				logrus.Fatalf("Agent TLS listener failed: %v", err)
+			}
+		}()
+	}
+
 	// Start server in a goroutine
 	go func() {
 		logrus.Infof("Starting KubeOrch server on port %s in %s mode...", port, ginMode)
@@ -159,6 +182,11 @@ func main() {
 	// Gracefully shutdown the server with a timeout of 10 seconds
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logrus.Error("Server forced to shutdown:", err)
+	}
+	if agentSrv != nil {
+		if err := agentSrv.Shutdown(shutdownCtx); err != nil {
+			logrus.Error("Agent TLS server forced to shutdown:", err)
+		}
 	}
 
 	// Close database connection

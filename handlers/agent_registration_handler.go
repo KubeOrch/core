@@ -1,8 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"github.com/KubeOrch/core/middleware"
+	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/pkg/agenttransport"
+	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -12,7 +17,12 @@ import (
 )
 
 type AgentRegistrationHandler struct {
-	Service *services.AgentRegistrationService
+	Service      *services.AgentRegistrationService
+	Environments AgentEnvironmentResolver
+}
+
+type AgentEnvironmentResolver interface {
+	GetEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (*models.Environment, error)
 }
 
 func NewAgentRegistrationHandler(s *services.AgentRegistrationService) *AgentRegistrationHandler {
@@ -27,6 +37,7 @@ type agentCreateRequest struct {
 }
 
 func (h *AgentRegistrationHandler) Create(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var req agentCreateRequest
 	if err := decodeAgent(c, &req); err != nil {
 		writeAgentProblem(c, 400, "invalid_request", "Invalid request")
@@ -37,6 +48,19 @@ func (h *AgentRegistrationHandler) Create(c *gin.Context) {
 		writeAgentProblem(c, 404, "not_found", "Not found")
 		return
 	}
+	a, ok := middleware.WorkspaceAuthorizationFromContext(c.Request.Context())
+	if !ok {
+		writeAgentProblem(c, 401, "authentication_required", "Authentication required")
+		return
+	}
+	if a.WorkspaceID() != w {
+		writeAgentProblem(c, 404, "not_found", "Not found")
+		return
+	}
+	if !a.Role().CanManageMembers() {
+		writeAgentProblem(c, 403, "forbidden", "Owner or admin role required")
+		return
+	}
 	env := primitive.NilObjectID
 	if req.EnvironmentID != "" {
 		env, err = primitive.ObjectIDFromHex(req.EnvironmentID)
@@ -44,9 +68,22 @@ func (h *AgentRegistrationHandler) Create(c *gin.Context) {
 			writeAgentProblem(c, 400, "invalid_environment", "Invalid environment")
 			return
 		}
+		if h.Environments == nil {
+			writeAgentProblem(c, 500, "internal_error", "Environment lookup unavailable")
+			return
+		}
+		resolved, err := h.Environments.GetEnvironment(c.Request.Context(), w, env)
+		if err != nil || resolved == nil || resolved.WorkspaceID != w || resolved.ID != env {
+			writeAgentProblem(c, 404, "not_found", "Environment not found")
+			return
+		}
 	}
-	r, secret, err := h.Service.Create(w, env, req.Namespace, req.Name, req.Capabilities)
+	r, secret, err := h.Service.CreateContext(c.Request.Context(), w, env, req.Namespace, req.Name, req.Capabilities)
 	if err != nil {
+		if errors.Is(err, services.ErrAgentPersistence) {
+			writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
+			return
+		}
 		writeAgentProblem(c, 400, "invalid_capabilities", "At least one capability is required")
 		return
 	}
@@ -58,6 +95,12 @@ type agentEnrollRequest struct {
 }
 
 func (h *AgentRegistrationHandler) Enroll(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	identity, err := agenttransport.RegistrationIdentity(c.Request)
+	if err != nil {
+		writeAgentProblem(c, 401, "client_certificate_required", "Verified agent certificate required")
+		return
+	}
 	var req agentEnrollRequest
 	if err := decodeAgent(c, &req); err != nil {
 		writeAgentProblem(c, 400, "invalid_request", "Invalid request")
@@ -68,8 +111,16 @@ func (h *AgentRegistrationHandler) Enroll(c *gin.Context) {
 		writeAgentProblem(c, 404, "not_found", "Not found")
 		return
 	}
-	s, credential, err := h.Service.EnrollCredential(id, req.Secret)
+	if id != identity {
+		writeAgentProblem(c, 401, "client_certificate_identity_mismatch", "Agent certificate identity mismatch")
+		return
+	}
+	s, credential, err := h.Service.EnrollCredentialContext(c.Request.Context(), id, req.Secret)
 	if err != nil {
+		if errors.Is(err, services.ErrAgentPersistence) {
+			writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
+			return
+		}
 		writeAgentProblem(c, 401, "enrollment_failed", "Enrollment failed")
 		return
 	}
@@ -81,6 +132,11 @@ type heartbeatRequest struct {
 }
 
 func (h *AgentRegistrationHandler) Heartbeat(c *gin.Context) {
+	identity, err := agenttransport.RegistrationIdentity(c.Request)
+	if err != nil {
+		writeAgentProblem(c, 401, "client_certificate_required", "Verified agent certificate required")
+		return
+	}
 	var req heartbeatRequest
 	if err := decodeAgent(c, &req); err != nil {
 		writeAgentProblem(c, 400, "invalid_request", "Invalid request")
@@ -92,17 +148,53 @@ func (h *AgentRegistrationHandler) Heartbeat(c *gin.Context) {
 		return
 	}
 	auth := strings.TrimSpace(c.GetHeader("Authorization"))
+	if !strings.HasPrefix(auth, "Bearer ") || len(strings.Fields(auth)) != 2 {
+		writeAgentProblem(c, 401, "session_invalid", "Session invalid")
+		return
+	}
 	credential := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-	s, err := h.Service.HeartbeatAuthenticated(id, credential, req.Sequence)
+	s, err := h.Service.HeartbeatMTLSContext(c.Request.Context(), id, identity, credential, req.Sequence)
 	if err != nil {
+		if errors.Is(err, services.ErrAgentPersistence) {
+			writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
+			return
+		}
 		writeAgentProblem(c, 401, "session_invalid", "Session invalid")
 		return
 	}
 	c.JSON(200, gin.H{"session": s})
 }
 func (h *AgentRegistrationHandler) Revoke(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	w, err := primitive.ObjectIDFromHex(c.Param("workspaceId"))
+	if err != nil {
+		writeAgentProblem(c, 404, "not_found", "Not found")
+		return
+	}
+	a, ok := middleware.WorkspaceAuthorizationFromContext(c.Request.Context())
+	if !ok {
+		writeAgentProblem(c, 401, "authentication_required", "Authentication required")
+		return
+	}
+	if a.WorkspaceID() != w {
+		writeAgentProblem(c, 404, "not_found", "Not found")
+		return
+	}
+	if !a.Role().CanManageMembers() {
+		writeAgentProblem(c, 403, "forbidden", "Owner or admin role required")
+		return
+	}
 	id, err := primitive.ObjectIDFromHex(c.Param("registrationId"))
-	if err != nil || h.Service.Revoke(id) != nil {
+	if err != nil {
+		writeAgentProblem(c, 404, "not_found", "Not found")
+		return
+	}
+	err = h.Service.RevokeScopedContext(c.Request.Context(), w, id)
+	if errors.Is(err, services.ErrAgentPersistence) {
+		writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
+		return
+	}
+	if err != nil {
 		writeAgentProblem(c, 404, "not_found", "Not found")
 		return
 	}
@@ -121,8 +213,8 @@ func decodeAgent(c *gin.Context, v any) error {
 	return nil
 }
 func writeAgentProblem(c *gin.Context, code int, typ, title string) {
-	c.AbortWithStatusJSON(code, gin.H{"type": typ, "title": title, "status": code})
+	api.AbortProblem(c, code, typ, title, title)
 }
 
 // indirection keeps strict decoder construction easy to test without exposing encoding details.
-var jsonNewDecoder = func(r io.Reader) *json.Decoder { return json.NewDecoder(r) }
+var jsonNewDecoder = func(r io.Reader) *json.Decoder { d := json.NewDecoder(r); d.DisallowUnknownFields(); return d }
