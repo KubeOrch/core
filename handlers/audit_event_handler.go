@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/KubeOrch/core/middleware"
@@ -166,7 +167,10 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 		}
 		if event.Outcome == "succeeded" {
 			var response struct {
-				ID    string `json:"id"`
+				ID      string `json:"id"`
+				Channel struct {
+					ID string `json:"id"`
+				} `json:"channel"`
 				Token struct {
 					ID string `json:"id"`
 				} `json:"token"`
@@ -174,6 +178,9 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 			if json.Unmarshal(buffered.body.Bytes(), &response) == nil {
 				if response.ID == "" {
 					response.ID = response.Token.ID
+				}
+				if response.ID == "" && strings.HasPrefix(action, "notification_channel.") {
+					response.ID = response.Channel.ID
 				}
 				if id, err := primitive.ObjectIDFromHex(response.ID); err == nil {
 					event.ResourceID = id
