@@ -30,6 +30,12 @@ func TestRegistryBearerAuthenticationRequiresSuccessfulTokenAndRetry(t *testing.
 			{name: "token forbidden", tokenBody: `{}`, tokenStatus: 403, retryStatus: 200, calls: 2, wantError: true},
 			{name: "empty token", tokenBody: `{"token":""}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
 			{name: "conflicting fields", tokenBody: `{"token":"first","access_token":"second"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
+			{name: "duplicate token", tokenBody: `{"token":"first","token":"second"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
+			{name: "case variant token", tokenBody: `{"token":"first","Token":"second"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
+			{name: "null known token", tokenBody: `{"token":null,"access_token":"opaque-valid-token"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
+			{name: "empty known token with alias", tokenBody: `{"token":"","access_token":"opaque-valid-token"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
+			{name: "invalid bearer alphabet", tokenBody: `{"token":"unsafe,quoted:token"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
+			{name: "misplaced padding", tokenBody: `{"token":"opaque=token"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
 			{name: "invalid JSON", tokenBody: `not-json-private-provider-response`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
 			{name: "trailing JSON", tokenBody: `{"token":"opaque-valid-token"}{}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
 			{name: "newline token", tokenBody: `{"token":"unsafe\r\nvalue"}`, tokenStatus: 200, retryStatus: 200, calls: 2, wantError: true},
@@ -179,4 +185,14 @@ func TestRegistryBearerCancellationDoesNotExposeTransportDetails(t *testing.T) {
 	err := newTestRegistryService(client).testGHCRConnection(ctx, &models.Registry{Credentials: models.RegistryCredentials{Username: "fixture", Password: "fixture-secret"}})
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotContains(t, err.Error(), "fixture-secret")
+}
+
+func TestRegistryBearerChallengeUsesHTTPQuotedPairs(t *testing.T) {
+	parameters, err := parseRegistryBearerChallenge(`Bearer realm="https:\/\/ghcr.io\/token",service="ghcr.io",scope="repository:fixture/image:pull,push"`)
+	require.NoError(t, err)
+	require.Equal(t, "https://ghcr.io/token", parameters["realm"])
+	require.Equal(t, "repository:fixture/image:pull,push", parameters["scope"])
+	parameters, err = parseRegistryBearerChallenge(`Bearer realm="https:\x2f\x2fghcr.io/token",service="ghcr.io"`)
+	require.NoError(t, err)
+	require.NotEqual(t, "https://ghcr.io/token", parameters["realm"], "HTTP quoted-pair does not decode Go hexadecimal escapes")
 }
