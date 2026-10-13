@@ -297,7 +297,7 @@ func (s *NotificationChannelService) deliver(ctx context.Context, scope Notifica
 	// migration. Its 30-second lease outlives the hard 10-second HTTP deadline.
 	token := uuid.NewString()
 	digest := sha256.Sum256([]byte(receipt))
-	claimUntil := time.Now().UTC().Truncate(time.Millisecond).Add(30 * time.Second)
+	claimUntil := time.Now().Add(30 * time.Second)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ch, err := s.store.Claim(ctx, scope, id, revision, token, hex.EncodeToString(digest[:]), claimUntil)

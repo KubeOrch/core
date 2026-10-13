@@ -73,7 +73,9 @@ All servers use one Mongo channel record. Delivery atomically validates owner,
 unassigned/workspace ownership, enabled state, encrypted-only config and revision,
 then consumes a revision/replay receipt and a random delivery claim. Rotation,
 revocation and migration reject active claims. A 30-second claim exceeds the hard
-10-second request deadline; a canceled/stalled worker cannot start a new request
+10-second request deadline. Claim issuance and expiry use Mongo's server clock,
+so Core instance clock skew cannot prematurely reclaim a live send. A
+canceled/stalled worker cannot start a new request
 after that deadline. A crash leaves a claim until expiry. The latest 128 receipts
 are retained; older requests remain fenced by their already-consumed revisions.
 Release updates match the random claim token so an old worker cannot clear a new

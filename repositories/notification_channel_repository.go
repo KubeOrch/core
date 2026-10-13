@@ -71,7 +71,7 @@ func (r *NotificationChannelRepository) Swap(ctx context.Context, scope models.N
 	filter := notificationChannelFilter(scope)
 	filter["_id"] = ch.ID
 	filter["revision"] = channelRevisionFilter(revision)
-	filter["$or"] = bson.A{bson.M{"delivery_until": bson.M{"$lte": time.Now().UTC()}}, bson.M{"delivery_until": bson.M{"$exists": false}}}
+	filter["$expr"] = notificationClaimExpired()
 	// Field updates preserve delivery receipts; no replacement can discard a
 	// concurrently consumed delivery key. Every successful mutation bumps revision.
 	set := bson.M{"workspace_id": ch.WorkspaceID, "name": ch.Name, "type": ch.Type, "encrypted_config": ch.EncryptedConfig, "create_receipt": ch.CreateReceipt, "enabled": ch.Enabled, "revision": ch.Revision, "updated_at": ch.UpdatedAt}
@@ -95,15 +95,26 @@ func (r *NotificationChannelRepository) Claim(ctx context.Context, scope models.
 	filter["encrypted_config"] = bson.M{"$type": "string", "$ne": ""}
 	filter["config"] = bson.M{"$exists": false}
 	filter["delivery_receipts"] = bson.M{"$ne": receipt}
-	filter["$or"] = bson.A{bson.M{"delivery_until": bson.M{"$lte": time.Now().UTC()}}, bson.M{"delivery_until": bson.M{"$exists": false}}}
+	filter["$expr"] = notificationClaimExpired()
 	// Each attempt consumes a revision even on provider failure. Old requests can
 	// never be replayed after bounded receipt history is compacted.
 	var ch models.NotificationChannel
-	err := r.coll.FindOneAndUpdate(ctx, filter, bson.M{"$set": bson.M{"delivery_token": token, "delivery_until": until}, "$inc": bson.M{"revision": 1}, "$push": bson.M{"delivery_receipts": bson.M{"$each": bson.A{receipt}, "$slice": -128}}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&ch)
+	// One Mongo server clock owns both issue and expiry. Core instance clock
+	// skew cannot cause another instance to reclaim a still-live send.
+	update := bson.A{bson.M{"$set": bson.M{
+		"delivery_token":    token,
+		"delivery_until":    bson.M{"$dateAdd": bson.M{"startDate": "$$NOW", "unit": "second", "amount": 30}},
+		"revision":          bson.M{"$add": bson.A{bson.M{"$ifNull": bson.A{"$revision", int64(0)}}, int64(1)}},
+		"delivery_receipts": bson.M{"$slice": bson.A{bson.M{"$concatArrays": bson.A{bson.M{"$ifNull": bson.A{"$delivery_receipts", bson.A{}}}, bson.A{receipt}}}, int64(-128)}},
+	}}}
+	err := r.coll.FindOneAndUpdate(ctx, filter, update, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&ch)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		err = models.ErrNotificationChannelConflict
 	}
 	return ch, err
+}
+func notificationClaimExpired() bson.M {
+	return bson.M{"$lte": bson.A{bson.M{"$ifNull": bson.A{"$delivery_until", time.Unix(0, 0)}}, "$$NOW"}}
 }
 func (r *NotificationChannelRepository) Release(ctx context.Context, id primitive.ObjectID, token string) error {
 	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "delivery_token": token}, bson.M{"$unset": bson.M{"delivery_token": "", "delivery_until": ""}})
