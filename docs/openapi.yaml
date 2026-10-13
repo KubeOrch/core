@@ -246,7 +246,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [workspace.created, workspace.updated, membership.created, membership.updated, membership.removed, environment.created, environment.updated, application.created, application.updated, application.archived, artifact.created, release.created, plan.created, approval.requested, approval.decided, api_token.created, api_token.rotated, api_token.revoked, api_token.authenticated]
+            enum: [workspace.created, workspace.updated, membership.created, membership.updated, membership.access_scope_updated, membership.removed, environment.created, environment.updated, application.created, application.updated, application.archived, artifact.created, release.created, plan.created, approval.requested, approval.decided, api_token.created, api_token.rotated, api_token.revoked, api_token.authenticated]
         - name: outcome
           in: query
           schema:
