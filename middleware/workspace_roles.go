@@ -17,6 +17,14 @@ func WorkspaceOperationScope(method, path string) (string, bool) {
 }
 
 var workspaceOperationScopes = map[string]string{
+	"GET /v1/api/workspaces/:workspaceId/registries":                                "registries:manage",
+	"POST /v1/api/workspaces/:workspaceId/registries":                               "registries:manage",
+	"GET /v1/api/workspaces/:workspaceId/registries/legacy":                         "registries:manage",
+	"POST /v1/api/workspaces/:workspaceId/registries/migrate":                       "registries:manage",
+	"GET /v1/api/workspaces/:workspaceId/registries/:id":                            "registries:manage",
+	"PUT /v1/api/workspaces/:workspaceId/registries/:id":                            "registries:manage",
+	"DELETE /v1/api/workspaces/:workspaceId/registries/:id":                         "registries:manage",
+	"POST /v1/api/workspaces/:workspaceId/registries/:id/test":                      "registries:manage",
 	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/context":       "context:read",
 	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/explain":       "insights:read",
 	"GET /v1/api/workspaces/:workspaceId/applications/:applicationId/diagnose":      "insights:read",

@@ -35,10 +35,12 @@ func (r *RegistryRepository) initializeIndexes() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Create unique index on name
+	// Remove the historical global-name constraint; separate owners/workspaces
+	// must be able to choose the same display name.
+	_, _ = r.collection.Indexes().DropOne(ctx, "unique_name")
 	indexModel := mongo.IndexModel{
-		Keys:    bson.M{"name": 1},
-		Options: options.Index().SetUnique(true).SetName("unique_name"),
+		Keys:    bson.D{{Key: "workspace_id", Value: 1}, {Key: "created_by", Value: 1}, {Key: "name", Value: 1}},
+		Options: options.Index().SetName("registry_owner_name"),
 	}
 
 	_, err := r.collection.Indexes().CreateOne(ctx, indexModel)
@@ -59,6 +61,10 @@ func (r *RegistryRepository) initializeIndexes() {
 }
 
 func (r *RegistryRepository) Create(ctx context.Context, registry *models.Registry) error {
+	owner, ok := models.LegacyRegistryOwner(ctx)
+	if !ok || registry.CreatedBy != owner {
+		return models.ErrRegistryNotFound
+	}
 	// Ensure encryption is properly configured before storing sensitive credentials
 	if !encryption.IsConfigured() {
 		return fmt.Errorf("encryption key not configured - cannot store registry credentials securely")
@@ -92,7 +98,11 @@ func (r *RegistryRepository) Create(ctx context.Context, registry *models.Regist
 
 func (r *RegistryRepository) GetByID(ctx context.Context, id primitive.ObjectID) (*models.Registry, error) {
 	var registry models.Registry
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&registry)
+	filter, err := legacyRegistryFilter(ctx, bson.M{"_id": id})
+	if err != nil {
+		return nil, err
+	}
+	err = r.collection.FindOne(ctx, filter).Decode(&registry)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, fmt.Errorf("registry not found")
@@ -112,7 +122,11 @@ func (r *RegistryRepository) GetByID(ctx context.Context, id primitive.ObjectID)
 
 func (r *RegistryRepository) GetByName(ctx context.Context, name string) (*models.Registry, error) {
 	var registry models.Registry
-	err := r.collection.FindOne(ctx, bson.M{"name": name}).Decode(&registry)
+	filter, err := legacyRegistryFilter(ctx, bson.M{"name": name})
+	if err != nil {
+		return nil, err
+	}
+	err = r.collection.FindOne(ctx, filter).Decode(&registry)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, fmt.Errorf("registry not found")
@@ -131,7 +145,11 @@ func (r *RegistryRepository) GetByName(ctx context.Context, name string) (*model
 }
 
 func (r *RegistryRepository) GetByType(ctx context.Context, registryType models.RegistryType) ([]*models.Registry, error) {
-	cursor, err := r.collection.Find(ctx, bson.M{"registry_type": registryType},
+	filter, err := legacyRegistryFilter(ctx, bson.M{"registry_type": registryType})
+	if err != nil {
+		return nil, err
+	}
+	cursor, err := r.collection.Find(ctx, filter,
 		options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to find registries by type: %w", err)
@@ -162,7 +180,11 @@ func (r *RegistryRepository) GetDefaultByType(ctx context.Context, registryType 
 		"is_default":    true,
 	}
 
-	err := r.collection.FindOne(ctx, filter).Decode(&registry)
+	filter, err := legacyRegistryFilter(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	err = r.collection.FindOne(ctx, filter).Decode(&registry)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, nil // No default found is not an error
@@ -181,7 +203,11 @@ func (r *RegistryRepository) GetDefaultByType(ctx context.Context, registryType 
 }
 
 func (r *RegistryRepository) List(ctx context.Context) ([]*models.Registry, error) {
-	cursor, err := r.collection.Find(ctx, bson.M{},
+	filter, err := legacyRegistryFilter(ctx, bson.M{})
+	if err != nil {
+		return nil, err
+	}
+	cursor, err := r.collection.Find(ctx, filter,
 		options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list registries: %w", err)
@@ -206,6 +232,12 @@ func (r *RegistryRepository) List(ctx context.Context) ([]*models.Registry, erro
 }
 
 func (r *RegistryRepository) Update(ctx context.Context, id primitive.ObjectID, update bson.M) error {
+	filter, err := legacyRegistryFilter(ctx, bson.M{"_id": id})
+	if err != nil {
+		return err
+	}
+	// Old mutators must never downgrade identity-bound ciphertext.
+	filter["encrypted_config"] = bson.M{"$exists": false}
 	update["updated_at"] = time.Now()
 
 	// Check if credentials are being updated
@@ -221,7 +253,7 @@ func (r *RegistryRepository) Update(ctx context.Context, id primitive.ObjectID, 
 
 	result, err := r.collection.UpdateOne(
 		ctx,
-		bson.M{"_id": id},
+		filter,
 		bson.M{"$set": update},
 	)
 
@@ -244,10 +276,17 @@ func (r *RegistryRepository) UpdateStatus(ctx context.Context, id primitive.Obje
 }
 
 func (r *RegistryRepository) SetDefault(ctx context.Context, id primitive.ObjectID, registryType models.RegistryType) error {
+	filter, err := legacyRegistryFilter(ctx, bson.M{"registry_type": registryType})
+	if err != nil {
+		return err
+	}
+	if _, err = r.GetByID(ctx, id); err != nil {
+		return err
+	}
 	// Unset all defaults for this registry type
-	_, err := r.collection.UpdateMany(
+	_, err = r.collection.UpdateMany(
 		ctx,
-		bson.M{"registry_type": registryType},
+		filter,
 		bson.M{"$set": bson.M{"is_default": false}},
 	)
 	if err != nil {
@@ -255,9 +294,10 @@ func (r *RegistryRepository) SetDefault(ctx context.Context, id primitive.Object
 	}
 
 	// Set the new default
+	filter["_id"] = id
 	_, err = r.collection.UpdateOne(
 		ctx,
-		bson.M{"_id": id},
+		filter,
 		bson.M{"$set": bson.M{"is_default": true, "updated_at": time.Now()}},
 	)
 	if err != nil {
@@ -268,7 +308,12 @@ func (r *RegistryRepository) SetDefault(ctx context.Context, id primitive.Object
 }
 
 func (r *RegistryRepository) Delete(ctx context.Context, id primitive.ObjectID) error {
-	result, err := r.collection.DeleteOne(ctx, bson.M{"_id": id})
+	filter, err := legacyRegistryFilter(ctx, bson.M{"_id": id})
+	if err != nil {
+		return err
+	}
+	filter["encrypted_config"] = bson.M{"$exists": false}
+	result, err := r.collection.DeleteOne(ctx, filter)
 	if err != nil {
 		return fmt.Errorf("failed to delete registry: %w", err)
 	}
@@ -420,4 +465,16 @@ func (r *RegistryRepository) decryptCredentials(creds *models.RegistryCredential
 	}
 
 	return decrypted, nil
+}
+
+func legacyRegistryFilter(ctx context.Context, filter bson.M) (bson.M, error) {
+	owner, ok := models.LegacyRegistryOwner(ctx)
+	if !ok {
+		return nil, models.ErrRegistryNotFound
+	}
+	filter["created_by"] = owner
+	filter["workspace_id"] = bson.M{"$in": bson.A{nil, primitive.NilObjectID}}
+	filter["revoked_at"] = nil
+	filter["encrypted_config"] = bson.M{"$exists": false}
+	return filter, nil
 }

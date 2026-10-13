@@ -73,7 +73,7 @@ func (s *RegistryService) CreateRegistry(ctx context.Context, registry *models.R
 
 	// Test connection asynchronously
 	go func() {
-		testCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		testCtx, cancel := context.WithTimeout(models.WithLegacyRegistryOwner(context.Background(), registry.CreatedBy), 10*time.Second)
 		defer cancel()
 
 		if err := s.testConnection(testCtx, registry); err != nil {

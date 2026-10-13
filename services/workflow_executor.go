@@ -57,6 +57,7 @@ func toSlice(v interface{}) []interface{} {
 
 // ExecuteWorkflow executes a workflow with optional runtime data (e.g., secret values)
 func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primitive.ObjectID, userID primitive.ObjectID, runtimeData map[string]interface{}) (*models.WorkflowRun, error) {
+	ctx = models.WithLegacyRegistryOwner(ctx, userID)
 	if err := config.RequireCommunityExecution(); err != nil {
 		return nil, err
 	}

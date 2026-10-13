@@ -1,312 +1,291 @@
 package handlers
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/KubeOrch/core/middleware"
 	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
-	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 type RegistryHandler struct {
-	service *services.RegistryService
-	logger  *logrus.Logger
+	Service *services.WorkspaceRegistryService
 }
 
 func NewRegistryHandler() *RegistryHandler {
-	return &RegistryHandler{
-		service: services.GetRegistryService(),
-		logger:  logrus.New(),
+	return &RegistryHandler{Service: services.GetWorkspaceRegistryService()}
+}
+func registryProblem(c *gin.Context, status int, code, message string) {
+	if c.Param("workspaceId") != "" {
+		api.WriteProblem(c, status, code, message, "")
+	} else {
+		c.JSON(status, gin.H{"error": message})
 	}
 }
-
-// Request/Response types
-
-type CreateRegistryRequest struct {
-	Name         string                     `json:"name" binding:"required"`
-	RegistryType models.RegistryType        `json:"registryType" binding:"required"`
-	RegistryURL  string                     `json:"registryUrl,omitempty"`
-	Credentials  models.RegistryCredentials `json:"credentials" binding:"required"`
-}
-
-type UpdateRegistryRequest struct {
-	Name        string                      `json:"name,omitempty"`
-	RegistryURL string                      `json:"registryUrl,omitempty"`
-	Credentials *models.RegistryCredentials `json:"credentials,omitempty"`
-}
-
-type RegistryResponse struct {
-	ID           string                `json:"id"`
-	Name         string                `json:"name"`
-	RegistryType models.RegistryType   `json:"registryType"`
-	RegistryURL  string                `json:"registryUrl"`
-	PreviewURL   string                `json:"previewUrl,omitempty"`
-	Status       models.RegistryStatus `json:"status"`
-	IsDefault    bool                  `json:"isDefault"`
-	LastCheck    string                `json:"lastCheck,omitempty"`
-	CreatedAt    string                `json:"createdAt"`
-	UpdatedAt    string                `json:"updatedAt"`
-}
-
-func registryToResponse(r *models.Registry) RegistryResponse {
-	// Populate the preview URL before converting
-	r.PopulatePreviewURL()
-
-	resp := RegistryResponse{
-		ID:           r.ID.Hex(),
-		Name:         r.Name,
-		RegistryType: r.RegistryType,
-		RegistryURL:  r.RegistryURL,
-		PreviewURL:   r.PreviewURL,
-		Status:       r.Status,
-		IsDefault:    r.IsDefault,
-		CreatedAt:    r.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt:    r.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+func registryError(c *gin.Context, err error) {
+	status, message := 500, "Registry operation failed"
+	switch {
+	case errors.Is(err, models.ErrRegistryNotFound):
+		status, message = 404, "Registry not found"
+	case errors.Is(err, models.ErrRegistryConflict):
+		status, message = 409, "Registry changed, is in use, or test already attempted; refresh before retrying"
+	case errors.Is(err, services.ErrRegistryInvalid):
+		status, message = 400, "Invalid registry configuration or origin not approved; supported providers are Docker Hub, GHCR, and custom Basic authentication"
+	case errors.Is(err, services.ErrRegistryActor):
+		status, message = 403, "Current unrestricted workspace owner or admin required"
+	case errors.Is(err, services.ErrRegistryLegacy):
+		status, message = 409, "Replace legacy registry credentials before use"
+	case errors.Is(err, services.ErrRegistryEncryption):
+		status, message = 503, "Registry encryption unavailable"
+	case errors.Is(err, services.ErrRegistryAuthentication):
+		status, message = 502, "Registry authentication failed"
 	}
-	if !r.LastCheck.IsZero() {
-		resp.LastCheck = r.LastCheck.Format("2006-01-02T15:04:05Z07:00")
-	}
-	return resp
+	registryProblem(c, status, "registry_operation_failed", message)
 }
-
-// Handlers
-
-// CreateRegistry creates a new registry credential (admin only)
-func (h *RegistryHandler) CreateRegistry(c *gin.Context) {
-	var req CreateRegistryRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.logger.WithError(err).Error("Invalid request body")
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
-		return
-	}
-
-	userID, err := middleware.GetUserID(c)
+func (h *RegistryHandler) scope(c *gin.Context) (models.RegistryScope, bool) {
+	c.Header("Cache-Control", "no-store")
+	user, err := middleware.GetUserID(c)
+	scope := models.RegistryScope{UserID: user}
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
-		return
+		registryProblem(c, 401, "authentication_required", "Authentication required")
+		return scope, false
 	}
-
-	registry := &models.Registry{
-		Name:         req.Name,
-		RegistryType: req.RegistryType,
-		RegistryURL:  req.RegistryURL,
-		Credentials:  req.Credentials,
-		CreatedBy:    userID,
+	if c.Param("workspaceId") != "" {
+		auth, ok := middleware.WorkspaceAuthorizationFromContext(c.Request.Context())
+		if !ok {
+			registryProblem(c, 404, "registry_not_found", "Registry not found")
+			return scope, false
+		}
+		if !auth.Role().CanManageMembers() || auth.Restricted() {
+			registryProblem(c, 403, "permission_denied", "Current unrestricted workspace owner or admin required")
+			return scope, false
+		}
+		if _, token := c.Get("apiTokenIdentity"); token {
+			registryProblem(c, 403, "session_required", "Interactive session required")
+			return scope, false
+		}
+		scope.WorkspaceID = auth.WorkspaceID()
 	}
-
-	ctx := c.Request.Context()
-	if err := h.service.CreateRegistry(ctx, registry); err != nil {
-		h.logger.WithError(err).Error("Failed to create registry")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{
-		"message":  "Registry created successfully",
-		"registry": registryToResponse(registry),
-	})
+	return scope, true
 }
-
-// ListRegistries returns all registries (all authenticated users)
-func (h *RegistryHandler) ListRegistries(c *gin.Context) {
-	ctx := c.Request.Context()
-	registries, err := h.service.ListRegistries(ctx)
+func registryRequest(c *gin.Context, out any) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(out) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		registryProblem(c, 400, "invalid_registry_request", "Invalid registry request")
+		return false
+	}
+	return true
+}
+func registryID(c *gin.Context) (primitive.ObjectID, bool) {
+	id, err := primitive.ObjectIDFromHex(c.Param("id"))
+	if err != nil || id.IsZero() {
+		registryProblem(c, 400, "invalid_registry_id", "Invalid registry ID")
+		return id, false
+	}
+	return id, true
+}
+func registryRevision(c *gin.Context) (int64, bool) {
+	raw := c.GetHeader("If-Match")
+	revision, err := strconv.ParseInt(strings.Trim(raw, "\""), 10, 64)
+	if err != nil || revision < 0 {
+		registryProblem(c, 428, "registry_revision_required", "Current registry revision required in If-Match")
+		return 0, false
+	}
+	return revision, true
+}
+func (h *RegistryHandler) ListRegistries(c *gin.Context)   { h.list(c, false) }
+func (h *RegistryHandler) LegacyRegistries(c *gin.Context) { h.list(c, true) }
+func (h *RegistryHandler) list(c *gin.Context, legacy bool) {
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	if legacy {
+		scope.WorkspaceID = primitive.NilObjectID
+	}
+	rows, err := h.Service.List(c.Request.Context(), scope)
 	if err != nil {
-		h.logger.WithError(err).Error("Failed to list registries")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		registryError(c, err)
 		return
 	}
-
-	response := make([]RegistryResponse, 0, len(registries))
-	for _, r := range registries {
-		response = append(response, registryToResponse(r))
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"registries": response,
-	})
+	c.JSON(200, gin.H{"registries": rows})
 }
-
-// GetRegistry returns a registry by ID (all authenticated users)
 func (h *RegistryHandler) GetRegistry(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := primitive.ObjectIDFromHex(idStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid registry ID"})
+	scope, ok := h.scope(c)
+	if !ok {
 		return
 	}
-
-	ctx := c.Request.Context()
-	registry, err := h.service.GetRegistry(ctx, id)
-	if err != nil {
-		h.logger.WithError(err).Error("Failed to get registry")
-		c.JSON(http.StatusNotFound, gin.H{"error": "Registry not found"})
+	id, ok := registryID(c)
+	if !ok {
 		return
 	}
-
-	c.JSON(http.StatusOK, registryToResponse(registry))
+	row, err := h.Service.Get(c.Request.Context(), scope, id)
+	if err != nil {
+		registryError(c, err)
+		return
+	}
+	c.JSON(200, row)
 }
-
-// UpdateRegistry updates a registry (admin only)
+func (h *RegistryHandler) CreateRegistry(c *gin.Context) {
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	var req services.WorkspaceRegistryRequest
+	if !registryRequest(c, &req) {
+		return
+	}
+	row, err := h.Service.Create(c.Request.Context(), scope, c.GetHeader("Idempotency-Key"), req)
+	if err != nil {
+		registryError(c, err)
+		return
+	}
+	if row.CreateReplayed {
+		c.Header("Idempotency-Replayed", "true")
+	}
+	c.JSON(201, gin.H{"registry": row})
+}
 func (h *RegistryHandler) UpdateRegistry(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := primitive.ObjectIDFromHex(idStr)
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	id, ok := registryID(c)
+	if !ok {
+		return
+	}
+	revision, ok := registryRevision(c)
+	if !ok {
+		return
+	}
+	var req services.WorkspaceRegistryRequest
+	if !registryRequest(c, &req) {
+		return
+	}
+	row, err := h.Service.Update(c.Request.Context(), scope, id, revision, req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid registry ID"})
+		registryError(c, err)
 		return
 	}
-
-	var req UpdateRegistryRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.logger.WithError(err).Error("Invalid request body")
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-
-	ctx := c.Request.Context()
-
-	// Check registry exists first
-	if _, err := h.service.GetRegistry(ctx, id); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Registry not found"})
-		return
-	}
-
-	// Build updates map
-	updates := make(map[string]interface{})
-	if req.Name != "" {
-		updates["name"] = req.Name
-	}
-	if req.RegistryURL != "" {
-		updates["registry_url"] = req.RegistryURL
-	}
-	if req.Credentials != nil {
-		updates["credentials"] = *req.Credentials
-	}
-
-	if len(updates) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "No updates provided"})
-		return
-	}
-
-	if err := h.service.UpdateRegistry(ctx, id, updates); err != nil {
-		h.logger.WithError(err).Error("Failed to update registry")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Fetch updated registry
-	registry, err := h.service.GetRegistry(ctx, id)
-	if err != nil {
-		h.logger.WithError(err).Error("Failed to fetch updated registry")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve updated registry"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message":  "Registry updated successfully",
-		"registry": registryToResponse(registry),
-	})
+	c.JSON(200, gin.H{"registry": row})
 }
-
-// DeleteRegistry deletes a registry (admin only)
 func (h *RegistryHandler) DeleteRegistry(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := primitive.ObjectIDFromHex(idStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid registry ID"})
+	scope, ok := h.scope(c)
+	if !ok {
 		return
 	}
-
-	ctx := c.Request.Context()
-	if err := h.service.DeleteRegistry(ctx, id); err != nil {
-		h.logger.WithError(err).Error("Failed to delete registry")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	id, ok := registryID(c)
+	if !ok {
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Registry deleted successfully",
-	})
+	revision, ok := registryRevision(c)
+	if !ok {
+		return
+	}
+	if err := h.Service.Revoke(c.Request.Context(), scope, id, revision); err != nil {
+		registryError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"message": "Registry revoked"})
 }
-
-// TestConnection tests the connection to a registry (admin only)
 func (h *RegistryHandler) TestConnection(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := primitive.ObjectIDFromHex(idStr)
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	id, ok := registryID(c)
+	if !ok {
+		return
+	}
+	revision, ok := registryRevision(c)
+	if !ok {
+		return
+	}
+	if err := h.Service.Test(c.Request.Context(), scope, id, revision, c.GetHeader("Idempotency-Key")); err != nil {
+		registryError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"status": "connected", "message": "Credentials accepted; refresh registry revision"})
+}
+func (h *RegistryHandler) MigrateRegistry(c *gin.Context) {
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	revision, ok := registryRevision(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+		services.WorkspaceRegistryRequest
+	}
+	if !registryRequest(c, &req) {
+		return
+	}
+	id, err := primitive.ObjectIDFromHex(req.ID)
+	if err != nil || id.IsZero() {
+		registryProblem(c, 400, "invalid_registry_id", "Invalid registry ID")
+		return
+	}
+	row, err := h.Service.Migrate(c.Request.Context(), scope, id, revision, req.WorkspaceRegistryRequest)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid registry ID"})
+		registryError(c, err)
 		return
 	}
-
-	ctx := c.Request.Context()
-	if err := h.service.TestRegistryConnection(ctx, id); err != nil {
-		h.logger.WithError(err).Error("Registry connection test failed")
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"error":  err.Error(),
-			"status": "failed",
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Connection test successful",
-		"status":  "connected",
-	})
+	c.JSON(200, gin.H{"registry": row})
 }
 
-// SetDefault sets a registry as the default for its type (admin only)
+// Legacy implicit defaults cannot authorize a workspace build. Ownership is
+// checked before explaining that callers must select a stored reference.
 func (h *RegistryHandler) SetDefault(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := primitive.ObjectIDFromHex(idStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid registry ID"})
+	scope, ok := h.scope(c)
+	if !ok {
 		return
 	}
-
-	ctx := c.Request.Context()
-	if err := h.service.SetDefaultRegistry(ctx, id); err != nil {
-		h.logger.WithError(err).Error("Failed to set default registry")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	id, ok := registryID(c)
+	if !ok {
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Registry set as default successfully",
-	})
+	if _, err := h.Service.Get(c.Request.Context(), scope, id); err != nil {
+		registryError(c, err)
+		return
+	}
+	registryProblem(c, 409, "explicit_registry_reference_required", "Builds require an explicit workspace registry reference; implicit defaults are unavailable")
 }
-
-// GetRegistryForImage finds the appropriate registry for a given image (all authenticated users)
 func (h *RegistryHandler) GetRegistryForImage(c *gin.Context) {
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
 	image := c.Query("image")
-	if image == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Image parameter is required"})
+	if image == "" || len(image) > 1024 || strings.ContainsAny(image, "\r\n") {
+		registryProblem(c, 400, "invalid_image", "Image reference required")
 		return
 	}
-
-	ctx := c.Request.Context()
-	registry, err := h.service.GetRegistryForImage(ctx, image)
+	rows, err := h.Service.List(c.Request.Context(), scope)
 	if err != nil {
-		h.logger.WithError(err).Error("Failed to find registry for image")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		registryError(c, err)
 		return
 	}
-
-	if registry == nil {
-		// Detect the registry type even if no credentials are configured
-		registryType := models.DetectRegistryType(image)
-		c.JSON(http.StatusOK, gin.H{
-			"found":        false,
-			"registryType": registryType,
-			"message":      "No registry credentials configured for this image type",
-		})
-		return
+	kind := models.DetectRegistryType(image)
+	// Only the caller's unassigned metadata is searched. It never returns a
+	// credential or implicitly assigns a workspace-owned registry to an image.
+	for _, row := range rows {
+		if row.RegistryType == kind && !row.RequiresCredentialReplacement && kind != models.RegistryTypeCustom {
+			c.JSON(200, gin.H{"found": true, "registry": row})
+			return
+		}
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"found":    true,
-		"registry": registryToResponse(registry),
-	})
+	c.JSON(200, gin.H{"found": false, "registryType": kind})
 }

@@ -44,6 +44,8 @@ func ValidAuditAction(action string) bool {
 	switch action {
 	case "application.context_read", "application.explained", "application.diagnosed":
 		return true
+	case "registry.created", "registry.updated", "registry.revoked", "registry.tested", "registry.migrated":
+		return true
 	case "notification_channel.created", "notification_channel.updated", "notification_channel.revoked", "notification_channel.tested", "notification_channel.migrated":
 		return true
 	case "workflow.created", "workflow.updated", "workflow.saved", "workflow.deleted", "workflow.cloned", "workflow.status_updated", "workflow.migrated", "workflow.version_created", "workflow.version_updated", "workflow.version_restored":
@@ -62,6 +64,8 @@ func ValidAuditActorType(value string) bool {
 }
 func ValidAuditResourceType(value string) bool {
 	switch value {
+	case "registry":
+		return true
 	case "notification_channel":
 		return true
 	case "workflow":
