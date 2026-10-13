@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -229,11 +228,17 @@ func parseRegistryBearerChallenge(header string) (map[string]string, error) {
 			if end >= len(rest) {
 				return invalid()
 			}
-			var err error
-			value, err = strconv.Unquote(rest[:end+1])
-			if err != nil {
-				return invalid()
+			var decoded strings.Builder
+			for index := 1; index < end; index++ {
+				if rest[index] == '\\' {
+					index++
+				}
+				if index >= end {
+					return invalid()
+				}
+				decoded.WriteByte(rest[index])
 			}
+			value = decoded.String()
 			rest = strings.TrimSpace(rest[end+1:])
 		} else {
 			end := strings.IndexByte(rest, ',')
