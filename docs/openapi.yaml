@@ -466,6 +466,9 @@ paths:
                 required: [deploymentMode, unavailableLegacySurfaces]
                 properties:
                   deploymentMode: { type: string, enum: [community, hosted] }
+                  workspaceBuildsAvailable:
+                    type: boolean
+                    description: Explicitly configured Community build driver with installed binaries and successful startup daemon/index preflight. Hosted or unavailable drivers return false. Capability reads do not spawn child processes.
                   unavailableLegacySurfaces:
                     type: array
                     items: { type: string }

@@ -72,6 +72,7 @@ func (r workspaceResourceScopeResolver) GetApplication(ctx context.Context, w, i
 }
 
 func SetupRouter() *gin.Engine {
+	workspaceBuildsAvailable := false
 	mode, err := config.GetDeploymentMode()
 	if err != nil {
 		// Invalid mode must never accidentally construct a Community router.
@@ -133,7 +134,7 @@ func SetupRouter() *gin.Engine {
 		protected := v1.Group("/api")
 		protected.Use(middleware.AuthMiddleware())
 		{
-			protected.GET("/runtime-capabilities", middleware.RuntimeCapabilitiesHandler(mode))
+			protected.GET("/runtime-capabilities", middleware.RuntimeCapabilitiesHandler(mode, func() bool { return workspaceBuildsAvailable }))
 			protected.GET("/profile", handlers.GetProfileHandler)
 			protected.PUT("/profile", handlers.UpdateProfileHandler)
 			protected.PUT("/profile/password", handlers.ChangePasswordHandler)
@@ -201,6 +202,7 @@ func SetupRouter() *gin.Engine {
 		if viper.GetBool("BUILD_ENABLED") && config.RequireCommunityExecution() == nil {
 			setup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			buildService.Enabled = buildDriver.DriverAvailable(setup) && buildJobs.EnsureIndexes(setup) == nil
+			workspaceBuildsAvailable = buildService.Enabled
 			cancel()
 			buildService.StartWorker()
 		}

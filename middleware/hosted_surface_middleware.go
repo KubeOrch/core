@@ -37,15 +37,22 @@ func HostedSurfaceMiddleware(mode config.DeploymentMode) gin.HandlerFunc {
 	}
 }
 
-func RuntimeCapabilitiesHandler(mode config.DeploymentMode) gin.HandlerFunc {
+func RuntimeCapabilitiesHandler(mode config.DeploymentMode, buildAvailability ...func() bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var unavailable []string
+		buildsAvailable := mode == config.DeploymentCommunity && config.CommunityBuildDriverConfigured()
+		if len(buildAvailability) > 0 {
+			buildsAvailable = buildsAvailable && buildAvailability[0] != nil && buildAvailability[0]()
+		}
 		if mode == config.DeploymentHosted {
 			unavailable = append([]string{}, legacyHostedSurfaceFamilies[:]...)
 		} else {
 			unavailable = []string{}
+			if !buildsAvailable {
+				unavailable = append(unavailable, "builds")
+			}
 		}
 		c.Header("Cache-Control", "no-store")
-		c.JSON(http.StatusOK, gin.H{"deploymentMode": mode, "unavailableLegacySurfaces": unavailable})
+		c.JSON(http.StatusOK, gin.H{"deploymentMode": mode, "unavailableLegacySurfaces": unavailable, "workspaceBuildsAvailable": buildsAvailable})
 	}
 }

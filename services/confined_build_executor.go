@@ -89,11 +89,7 @@ func NewConfinedBuildExecutor() *ConfinedBuildExecutor {
 // The stock Core image deliberately has no Docker socket/CLI. Execution must
 // be explicitly enabled on a Community host with an operator-provided driver.
 func (e *ConfinedBuildExecutor) DriverAvailable(ctx context.Context) bool {
-	if viper.GetString("BUILD_SOURCE_ALLOWED_ORIGINS") == "" {
-		return false
-	}
-	host := viper.GetString("BUILD_DOCKER_HOST")
-	if host != "" && !strings.HasPrefix(host, "unix://") && !strings.HasPrefix(host, "npipe://") {
+	if !config.BuildDriverPrerequisites() {
 		return false
 	}
 	home, err := os.MkdirTemp("", "kubeorch-driver-")
@@ -101,7 +97,7 @@ func (e *ConfinedBuildExecutor) DriverAvailable(ctx context.Context) bool {
 		return false
 	}
 	defer os.RemoveAll(home)
-	return runBuildCommand(ctx, e.GitBinary, []string{"--version"}, buildGitEnv(home), home, nil) == nil && runBuildCommand(ctx, e.DockerBinary, []string{"version", "--format={{.Server.Version}}"}, buildDockerEnv(home, home), home, nil) == nil
+	return runBuildCommand(ctx, e.GitBinary, []string{"--version"}, buildGitEnv(home), home, nil) == nil && runBuildCommand(ctx, e.DockerBinary, []string{"version", "--format={{.Server.Version}}"}, buildDockerEnv(home, home), home, nil) == nil && runBuildCommand(ctx, e.DockerBinary, []string{"buildx", "version"}, buildDockerEnv(home, home), home, nil) == nil
 }
 
 // Retain only trusted operating-system executable lookup state. User Git/Docker

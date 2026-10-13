@@ -27,6 +27,13 @@ container does not contain a Docker CLI/buildx driver or a mounted Docker socket
 its source build capability remains unavailable. Native driver runtime evidence
 does not establish production-container driver support.
 
+`GET /api/runtime-capabilities` always reports `workspaceBuildsAvailable` and
+includes `builds` among unavailable surfaces when the Community driver is
+disabled, binaries/configuration are absent, or startup daemon/buildx/index
+preflight failed. Reads check cheap local configuration and the captured startup
+result, without running Docker commands. This keeps source forms closed on stock
+Core installations and distinguishes Community setup from hosted restrictions.
+
 The approved origin is an operator trust boundary: Git certificate validation
 remains enabled, optional CA files are trusted operator input, HTTPS redirects
 are disabled, and URL userinfo/query/fragment/encoded paths are rejected. Explicit
