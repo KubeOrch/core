@@ -8,6 +8,10 @@ GIN_MODE: debug
 INVITE_CODE: "your-invite-code-here"
 JWT_SECRET: "your-jwt-secret-here"
 LOG_LEVEL: info
+# community preserves direct cluster/build/terminal behavior. hosted closes all
+# legacy infrastructure routes until tenant/execution boundaries are supported.
+# Environment override: KUBEORCH_DEPLOYMENT_MODE=hosted. Restart to change mode.
+DEPLOYMENT_MODE: community
 MONGO_URI: "mongodb://username:password@localhost:27017/kubeorch?directConnection=true&authSource=admin"
 PORT: 3000
 REGENERATE_INVITE_AFTER_SIGNUP: true

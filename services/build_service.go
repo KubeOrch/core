@@ -14,20 +14,21 @@ import (
 
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
+	"github.com/KubeOrch/core/utils/config"
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // BuildService handles container image building
 type BuildService struct {
-	repo             *repositories.BuildRepository
-	registryRepo     *repositories.RegistryRepository
-	gitService       *GitService
-	nixpacksService  *NixpacksService
-	broadcaster      *SSEBroadcaster
-	logger           *logrus.Entry
-	activeBuilds     map[primitive.ObjectID]context.CancelFunc
-	activeBuildsMu   sync.RWMutex
+	repo            *repositories.BuildRepository
+	registryRepo    *repositories.RegistryRepository
+	gitService      *GitService
+	nixpacksService *NixpacksService
+	broadcaster     *SSEBroadcaster
+	logger          *logrus.Entry
+	activeBuilds    map[primitive.ObjectID]context.CancelFunc
+	activeBuildsMu  sync.RWMutex
 }
 
 var (
@@ -58,6 +59,9 @@ func GetBuildStreamKey(buildID primitive.ObjectID) string {
 
 // StartBuild initiates a new build job
 func (s *BuildService) StartBuild(ctx context.Context, req models.StartBuildRequest, userID primitive.ObjectID) (*models.Build, error) {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return nil, err
+	}
 	// Parse registry ID
 	registryID, err := primitive.ObjectIDFromHex(req.RegistryID)
 	if err != nil {
@@ -99,10 +103,10 @@ func (s *BuildService) StartBuild(ctx context.Context, req models.StartBuildRequ
 	}
 
 	s.logger.WithFields(logrus.Fields{
-		"build_id":  build.ID.Hex(),
-		"repo_url":  req.RepoURL,
-		"image":     fmt.Sprintf("%s:%s", req.ImageName, req.ImageTag),
-		"registry":  registry.Name,
+		"build_id": build.ID.Hex(),
+		"repo_url": req.RepoURL,
+		"image":    fmt.Sprintf("%s:%s", req.ImageName, req.ImageTag),
+		"registry": registry.Name,
 	}).Info("Starting build")
 
 	// Execute build in background
@@ -113,6 +117,9 @@ func (s *BuildService) StartBuild(ctx context.Context, req models.StartBuildRequ
 
 // ExecuteBuild runs the full build pipeline
 func (s *BuildService) ExecuteBuild(buildID primitive.ObjectID) {
+	if config.RequireCommunityExecution() != nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 

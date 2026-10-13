@@ -59,9 +59,15 @@ func (r apiTokenResourceResolver) ResolvePlanEnvironment(ctx context.Context, w,
 var _ middleware.APITokenResourceResolver = apiTokenResourceResolver{}
 
 func SetupRouter() *gin.Engine {
+	mode, err := config.GetDeploymentMode()
+	if err != nil {
+		// Invalid mode must never accidentally construct a Community router.
+		panic(err)
+	}
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestIDMiddleware())
+	r.Use(middleware.HostedSurfaceMiddleware(mode))
 
 	origins := parseAllowedOrigins(viper.GetString("CORS_ALLOWED_ORIGINS"))
 	r.Use(cors.New(cors.Config{
@@ -114,6 +120,7 @@ func SetupRouter() *gin.Engine {
 		protected := v1.Group("/api")
 		protected.Use(middleware.AuthMiddleware())
 		{
+			protected.GET("/runtime-capabilities", middleware.RuntimeCapabilitiesHandler(mode))
 			protected.GET("/profile", handlers.GetProfileHandler)
 			protected.PUT("/profile", handlers.UpdateProfileHandler)
 			protected.PUT("/profile/password", handlers.ChangePasswordHandler)
