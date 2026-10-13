@@ -115,7 +115,14 @@ func (r *WorkspaceBuildRepository) Finish(ctx context.Context, id primitive.Obje
 		filter["status"] = "publishing"
 		filter["cancel_requested"] = false
 	}
-	result, err := r.Collection.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"status": status, "active": false, "failure_code": code, "publication": pub, "updated_at": time.Now().UTC()}, "$unset": bson.M{"lease_token": "", "lease_until": ""}, "$inc": bson.M{"revision": 1}, "$push": bson.M{"events": models.WorkspaceBuildEvent{Stage: status, Code: code, At: time.Now().UTC()}}})
+	set := bson.M{"status": status, "active": false, "publication": pub, "updated_at": time.Now().UTC()}
+	unset := bson.M{"lease_token": "", "lease_until": ""}
+	if status == "completed" {
+		unset["failure_code"] = ""
+	} else {
+		set["failure_code"] = code
+	}
+	result, err := r.Collection.UpdateOne(ctx, filter, bson.M{"$set": set, "$unset": unset, "$inc": bson.M{"revision": 1}, "$push": bson.M{"events": models.WorkspaceBuildEvent{Stage: status, Code: code, At: time.Now().UTC()}}})
 	if err == nil && result.MatchedCount != 1 {
 		return ErrBuildConflict
 	}
