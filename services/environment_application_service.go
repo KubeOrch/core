@@ -19,12 +19,13 @@ import (
 )
 
 var (
-	ErrEnvironmentNotFound       = errors.New("environment not found")
-	ErrApplicationNotFound       = errors.New("application not found")
-	ErrEnvironmentNameConflict   = errors.New("environment name already exists")
-	ErrDomainIdempotencyConflict = errors.New("idempotency key reused with different input")
-	ErrInvalidEnvironmentData    = errors.New("invalid environment data")
-	ErrInvalidApplicationData    = errors.New("invalid application data")
+	ErrEnvironmentNotFound        = errors.New("environment not found")
+	ErrApplicationNotFound        = errors.New("application not found")
+	ErrEnvironmentNameConflict    = errors.New("environment name already exists")
+	ErrDomainIdempotencyConflict  = errors.New("idempotency key reused with different input")
+	ErrInvalidEnvironmentData     = errors.New("invalid environment data")
+	ErrInvalidApplicationData     = errors.New("invalid application data")
+	ErrApplicationPublicationBusy = errors.New("application is publishing a build result; retry after it finishes")
 )
 
 type EnvironmentApplicationStore interface {
@@ -526,6 +527,8 @@ func applicationResponse(application models.Application) (models.ApplicationResp
 
 func mapDomainRepositoryError(err error) error {
 	switch {
+	case errors.Is(err, repositories.ErrBuildPublicationConflict):
+		return ErrApplicationPublicationBusy
 	case err == nil:
 		return nil
 	case errors.Is(err, repositories.ErrEnvironmentNotFound):

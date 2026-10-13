@@ -241,6 +241,13 @@ func (r *EnvironmentApplicationRepository) UpdateApplication(
 		options.FindOneAndUpdate().SetReturnDocument(options.After),
 	).Decode(&application)
 	if errors.Is(err, mongo.ErrNoDocuments) {
+		busy, checkErr := applicationBuildPublicationBusy(ctx, r.applications, workspaceID, applicationID)
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		if busy {
+			return nil, ErrBuildPublicationConflict
+		}
 		return nil, ErrApplicationNotFound
 	}
 	return &application, err
@@ -266,6 +273,13 @@ func (r *EnvironmentApplicationRepository) ArchiveApplication(
 	}
 	if !errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, err
+	}
+	busy, checkErr := applicationBuildPublicationBusy(ctx, r.applications, workspaceID, applicationID)
+	if checkErr != nil {
+		return nil, checkErr
+	}
+	if busy {
+		return nil, ErrBuildPublicationConflict
 	}
 	return r.GetApplication(ctx, workspaceID, applicationID)
 }

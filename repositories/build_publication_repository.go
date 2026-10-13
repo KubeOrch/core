@@ -49,6 +49,11 @@ func normalizeBuildBSON(value any) any {
 	}
 }
 
+func applicationBuildPublicationBusy(ctx context.Context, coll *mongo.Collection, workspace, application primitive.ObjectID) (bool, error) {
+	count, err := coll.CountDocuments(ctx, bson.M{"_id": application, "workspace_id": workspace, "$expr": bson.M{"$gt": bson.A{bson.M{"$ifNull": bson.A{"$build_publication.expires_at", time.Unix(0, 0)}}, "$$NOW"}}}, options.Count().SetLimit(1))
+	return count > 0, err
+}
+
 func publicationLeaseAvailable(field string) bson.M {
 	return bson.M{"$expr": bson.M{"$lte": bson.A{bson.M{"$ifNull": bson.A{"$" + field + ".expires_at", time.Unix(0, 0)}}, "$$NOW"}}}
 }

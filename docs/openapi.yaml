@@ -5053,7 +5053,7 @@ components:
           required: [sourceReference]
         - properties:
             source:
-              enum: [manual]
+              enum: [manual, managed-build]
       properties:
         applicationRevision:
           type: string

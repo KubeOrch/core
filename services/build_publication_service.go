@@ -51,9 +51,8 @@ func stableBuildPublicationID(build primitive.ObjectID, kind string) primitive.O
 }
 
 func publicationHash(p models.BuildPublication) (string, error) {
-	// These fields have json:"-" because they must never be public. BSON provides
-	// a complete typed input hash without exposing executor data to HTTP.
-	// Explicitly hash a positional tuple to keep compatibility independent of tags.
+	// These fields have json:"-" because they must never be public. Explicitly
+	// hash a positional tuple to keep compatibility independent of those tags.
 	encoded, err := json.Marshal([]any{p.BuildID.Hex(), p.WorkspaceID.Hex(), p.ApplicationID.Hex(), p.EnvironmentID.Hex(), p.ComponentID, p.ApplicationRevision, p.RegistryID.Hex(), p.RegistryRevision, p.SourceURL, p.SourceRef, p.SourceCommit, p.ContextPath, p.DockerfilePath, p.ImageRepository, p.ImageDigest, p.InitiatedByUserID.Hex()})
 	if err != nil {
 		return "", err

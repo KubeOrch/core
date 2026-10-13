@@ -281,6 +281,8 @@ func (h *EnvironmentApplicationHandler) writeError(c *gin.Context, err error) {
 
 func writeDomainError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, services.ErrApplicationPublicationBusy):
+		api.WriteProblem(c, http.StatusConflict, "application_publication_busy", "Application publication in progress", services.ErrApplicationPublicationBusy.Error())
 	case errors.Is(err, services.ErrInvalidEnvironmentData), errors.Is(err, services.ErrInvalidApplicationData):
 		detail := invalidDomainDetail(err)
 		api.WriteProblem(c, http.StatusBadRequest, "invalid_request", "Invalid request", detail)
