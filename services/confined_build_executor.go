@@ -562,11 +562,11 @@ func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.Workspace
 		return "", "", errConfinedBuild
 	}
 	if runBuildCommand(work, e.DockerBinary, []string{"push", "--", image}, buildDockerEnv(home, pushConfig), root, nil) != nil {
-		return "", "", errConfinedBuild
+		return "", "", fmt.Errorf("%w: registry_push", errConfinedBuild)
 	}
 	digest, err := e.VerifyManifest(work, cred, j.ImageRepository, tag)
 	if err != nil || !buildDigest.MatchString(digest) {
-		return "", "", errConfinedBuild
+		return "", "", fmt.Errorf("%w: registry_verify", errConfinedBuild)
 	}
 	return origin.Host + "/" + j.ImageRepository + "@" + digest, digest, nil
 }

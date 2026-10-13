@@ -13,6 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -240,7 +241,12 @@ func buildActionRevision(c *gin.Context) (int64, bool) {
 			return 0, false
 		}
 	}
-	raw := strings.Trim(c.GetHeader("If-Match"), "\"")
+	header := c.GetHeader("If-Match")
+	if len(c.Request.Header.Values("If-Match")) != 1 || !regexp.MustCompile(`^(?:[1-9][0-9]*|"[1-9][0-9]*")$`).MatchString(header) {
+		api.WriteProblem(c, 428, "build_revision_required", "Build revision required", "Provide one current build revision in If-Match.")
+		return 0, false
+	}
+	raw := strings.Trim(header, "\"")
 	revision, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || revision < 1 {
 		api.WriteProblem(c, 428, "build_revision_required", "Build revision required", "Provide the current build revision in If-Match.")

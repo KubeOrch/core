@@ -133,6 +133,9 @@ func (r *WorkspaceBuildRepository) Cancel(ctx context.Context, w, a, id primitiv
 // Expiry never re-executes a build: an interrupted push can have an unknown
 // external outcome. Only a durably recorded digest permits publication retry.
 func (r *WorkspaceBuildRepository) RecoverExpired(ctx context.Context) error {
-	_, err := r.Collection.UpdateMany(ctx, bson.M{"status": bson.M{"$in": []string{"running", "publishing"}}, "$expr": bson.M{"$lte": bson.A{"$lease_until", "$$NOW"}}}, bson.M{"$set": bson.M{"status": "failed", "active": false, "failure_code": "worker_lease_expired", "updated_at": time.Now().UTC()}, "$unset": bson.M{"lease_token": "", "lease_until": ""}, "$inc": bson.M{"revision": 1}})
+	_, err := r.Collection.UpdateMany(ctx, bson.M{"status": bson.M{"$in": []string{"running", "publishing"}}, "$expr": bson.M{"$lte": bson.A{"$lease_until", "$$NOW"}}}, mongo.Pipeline{
+		{{Key: "$set", Value: bson.M{"status": bson.M{"$cond": bson.A{"$cancel_requested", "cancelled", "failed"}}, "active": false, "failure_code": bson.M{"$cond": bson.A{"$cancel_requested", "cancelled", "worker_lease_expired"}}, "updated_at": "$$NOW", "revision": bson.M{"$add": bson.A{"$revision", 1}}}}},
+		{{Key: "$unset", Value: bson.A{"lease_token", "lease_until"}}},
+	})
 	return err
 }

@@ -21,6 +21,7 @@ func TestLiveConfinedBuildExecutorClonesBuildsPushesAndReadsRegistryDigest(t *te
 	if fixture == "" {
 		t.Skip("set BUILD_LIVE_FIXTURE_DIR to disposable controlled Git/registry fixtures")
 	}
+	t.Setenv("REGISTRY_ALLOWED_ORIGINS", "http://localhost:31250")
 	sourceBytes, err := os.ReadFile(filepath.Join(fixture, "source.json"))
 	require.NoError(t, err)
 	var source struct {
