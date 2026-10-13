@@ -962,6 +962,9 @@ func (s *OpenCostCostService) Query(ctx context.Context, workspaceID, integratio
 	if connection.Provider != OpenCostProvider {
 		return models.OpenCostCostResponse{}, ErrOpenCostUnsupported
 	}
+	if connection.RevokedAt != nil {
+		return models.OpenCostCostResponse{}, ErrIntegrationRevoked
+	}
 	if s.decryptor == nil || connection.EncryptedCredentials == "" {
 		return models.OpenCostCostResponse{}, ErrOpenCostCredentialStore
 	}
@@ -975,9 +978,13 @@ func (s *OpenCostCostService) Query(ctx context.Context, workspaceID, integratio
 			return models.OpenCostCostResponse{}, ErrOpenCostInvalidConfig
 		}
 		query.EnvironmentID = connection.EnvironmentID.Hex()
-		ctx = agentCostContext(ctx, workspaceID, connection.EnvironmentID, connection.AgentRegistrationID)
+		ctx = agentCostConnectionContext(ctx, connection)
 	}
-	return s.adapter.Query(ctx, credentials, query)
+	result, err := s.adapter.Query(ctx, credentials, query)
+	if liveErr := s.validateLive(ctx, connection); liveErr != nil {
+		return models.OpenCostCostResponse{}, liveErr
+	}
+	return result, err
 }
 
 func (s *OpenCostCostService) Detect(ctx context.Context, workspaceID, integrationID primitive.ObjectID) (models.OpenCostDiscoveryResponse, error) {
@@ -988,6 +995,9 @@ func (s *OpenCostCostService) Detect(ctx context.Context, workspaceID, integrati
 	if connection.Provider != OpenCostProvider {
 		return models.OpenCostDiscoveryResponse{}, ErrOpenCostUnsupported
 	}
+	if connection.RevokedAt != nil {
+		return models.OpenCostDiscoveryResponse{}, ErrIntegrationRevoked
+	}
 	if s.decryptor == nil || connection.EncryptedCredentials == "" {
 		return models.OpenCostDiscoveryResponse{}, ErrOpenCostCredentialStore
 	}
@@ -996,11 +1006,28 @@ func (s *OpenCostCostService) Detect(ctx context.Context, workspaceID, integrati
 		return models.OpenCostDiscoveryResponse{}, ErrOpenCostCredentialStore
 	}
 	if connection.Transport == "agent" {
-		ctx = agentCostContext(ctx, workspaceID, connection.EnvironmentID, connection.AgentRegistrationID)
+		ctx = agentCostConnectionContext(ctx, connection)
 	}
 	discovery, err := s.adapter.Detect(ctx, credentials)
+	if liveErr := s.validateLive(ctx, connection); liveErr != nil {
+		return models.OpenCostDiscoveryResponse{}, liveErr
+	}
 	if err != nil {
 		return models.OpenCostDiscoveryResponse{}, err
 	}
 	return models.OpenCostDiscoveryResponse{Provider: OpenCostProvider, Status: discovery.Status, Version: discovery.Version, Capabilities: discovery.Capabilities, RetrievedAt: s.adapter.now().UTC()}, nil
+}
+
+func (s *OpenCostCostService) validateLive(ctx context.Context, prior models.IntegrationConnection) error {
+	live, err := s.connections.Find(ctx, prior.WorkspaceID, prior.ID)
+	if err != nil {
+		return err
+	}
+	if live.RevokedAt != nil {
+		return ErrIntegrationRevoked
+	}
+	if live.Revision != prior.Revision || live.EncryptedCredentials != prior.EncryptedCredentials {
+		return ErrIntegrationConflict
+	}
+	return nil
 }

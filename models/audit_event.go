@@ -42,7 +42,7 @@ type AuditEventListResponse struct {
 
 func ValidAuditAction(action string) bool {
 	switch action {
-	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated", "integration.created", "agent_registration.created", "agent_registration.revoked", "agent_cost.requested":
+	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated", "integration.created", "integration.updated", "integration.tested", "integration.revoked", "agent_registration.created", "agent_registration.revoked", "agent_cost.requested":
 		return true
 	}
 	return false

@@ -29,6 +29,9 @@ var workspaceOperationScopes = map[string]string{
 	"GET /v1/api/workspaces/:workspaceId/integrations/:integrationId/opencost":                      "integrations:read",
 	"GET /v1/api/workspaces/:workspaceId/integrations/:integrationId/costs":                         "costs:read",
 	"POST /v1/api/workspaces/:workspaceId/integrations":                                             "integrations:write",
+	"PATCH /v1/api/workspaces/:workspaceId/integrations/:integrationId":                             "integrations:write",
+	"POST /v1/api/workspaces/:workspaceId/integrations/:integrationId/test":                         "integrations:write",
+	"DELETE /v1/api/workspaces/:workspaceId/integrations/:integrationId":                            "integrations:write",
 	"POST /v1/api/workspaces/:workspaceId/agent-registrations":                                      "agents:write",
 	"POST /v1/api/workspaces/:workspaceId/agent-registrations/:registrationId/installation-preview": "agents:write",
 	"POST /v1/api/workspaces/:workspaceId/agent-registrations/:registrationId/revoke":               "agents:write",
@@ -70,7 +73,7 @@ func WorkspaceRoleMiddleware() gin.HandlerFunc {
 			return
 		}
 		scope, known := WorkspaceOperationScope(c.Request.Method, c.FullPath())
-		if !known || !auth.Role().AllowsScope(scope) {
+		if !known || !auth.Role().AllowsScope(scope) || (scope == "integrations:write" && !auth.Role().CanManageMembers()) {
 			api.AbortProblem(c, http.StatusForbidden, "permission_denied", "Permission denied", "The current workspace role does not permit this operation.")
 			return
 		}

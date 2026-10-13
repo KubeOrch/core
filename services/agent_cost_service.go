@@ -21,23 +21,51 @@ type AgentCostTaskStore interface {
 	Complete(context.Context, models.AgentCostTask, primitive.ObjectID, models.AgentCostResult, string, time.Time) error
 }
 type AgentCostService struct {
-	agents AgentStore
-	tasks  AgentCostTaskStore
-	now    func() time.Time
-	audit  AuditRecorder
+	agents      AgentStore
+	tasks       AgentCostTaskStore
+	now         func() time.Time
+	audit       AuditRecorder
+	connections IntegrationConnectionStore
 }
 
 func (s *AgentCostService) WithAudit(a AuditRecorder) *AgentCostService { s.audit = a; return s }
+func (s *AgentCostService) WithConnections(c IntegrationConnectionStore) *AgentCostService {
+	s.connections = c
+	return s
+}
 
 func NewAgentCostService(agents AgentStore, tasks AgentCostTaskStore) *AgentCostService {
 	return &AgentCostService{agents: agents, tasks: tasks, now: time.Now}
 }
 
-type agentCostScope struct{ workspace, environment, registration primitive.ObjectID }
+type agentCostScope struct {
+	workspace, environment, registration primitive.ObjectID
+	connection                           primitive.ObjectID
+	revision                             int64
+}
 type agentCostScopeKey struct{}
 
 func agentCostContext(ctx context.Context, w, e, r primitive.ObjectID) context.Context {
-	return context.WithValue(ctx, agentCostScopeKey{}, agentCostScope{w, e, r})
+	return context.WithValue(ctx, agentCostScopeKey{}, agentCostScope{workspace: w, environment: e, registration: r})
+}
+func agentCostConnectionContext(ctx context.Context, i models.IntegrationConnection) context.Context {
+	return context.WithValue(ctx, agentCostScopeKey{}, agentCostScope{workspace: i.WorkspaceID, environment: i.EnvironmentID, registration: i.AgentRegistrationID, connection: i.ID, revision: i.Revision})
+}
+func (s *AgentCostService) validateLiveConnection(ctx context.Context, scope agentCostScope) error {
+	if scope.connection.IsZero() {
+		return nil
+	} // Creation checks precede persistence.
+	if s.connections == nil {
+		return ErrOpenCostDisconnected
+	}
+	i, err := s.connections.Find(ctx, scope.workspace, scope.connection)
+	if err != nil || i.RevokedAt != nil || i.Revision != scope.revision || i.Transport != "agent" || i.AgentRegistrationID != scope.registration || i.EnvironmentID != scope.environment {
+		return ErrOpenCostDisconnected
+	}
+	return nil
+}
+func (s *AgentCostService) validateTaskConnection(ctx context.Context, task models.AgentCostTask) error {
+	return s.validateLiveConnection(ctx, agentCostScope{workspace: task.WorkspaceID, environment: task.EnvironmentID, registration: task.RegistrationID, connection: task.ConnectionID, revision: task.ConnectionRevision})
 }
 
 func (s *AgentCostService) ValidateConnection(ctx context.Context, w, e, id primitive.ObjectID, credentials map[string]string) error {
@@ -107,7 +135,7 @@ func (s *AgentCostService) authenticate(ctx context.Context, id, identity primit
 	if err != nil {
 		return sess, r, err
 	}
-	_, err = s.registration(ctx, agentCostScope{sess.WorkspaceID, sess.EnvironmentID, sess.RegistrationID})
+	_, err = s.registration(ctx, agentCostScope{workspace: sess.WorkspaceID, environment: sess.EnvironmentID, registration: sess.RegistrationID})
 	if err != nil {
 		return sess, r, err
 	}
@@ -128,6 +156,11 @@ func (s *AgentCostService) Poll(ctx context.Context, id, identity primitive.Obje
 	// A concurrent revoke cannot make a claimed task readable through this poll.
 	if _, _, err = s.authenticate(ctx, id, identity, credential); err != nil {
 		return nil, err
+	}
+	if task != nil {
+		if err := s.validateTaskConnection(ctx, *task); err != nil {
+			return nil, err
+		}
 	}
 	return task, nil
 }
@@ -158,6 +191,9 @@ func (s *AgentCostService) Complete(ctx context.Context, id, identity, taskID pr
 	if task.SessionID != sess.ID || task.RegistrationID != r.ID || task.WorkspaceID != r.WorkspaceID || task.EnvironmentID != r.EnvironmentID || task.Namespace != r.Namespace || !task.ExpiresAt.After(s.now()) {
 		return ErrAgentCapability
 	}
+	if err := s.validateTaskConnection(ctx, task); err != nil {
+		return err
+	}
 	if result.ErrorCode == "" && !validAgentCostBody(task, result.Body) {
 		return ErrAgentCostInvalid
 	}
@@ -173,6 +209,9 @@ func (s *AgentCostService) Request(ctx context.Context, req models.AgentCostRequ
 	if !ok || !validAgentCostRequest(req, s.now()) {
 		return nil, nil, ErrOpenCostInvalidConfig
 	}
+	if err := s.validateLiveConnection(ctx, scope); err != nil {
+		return nil, nil, err
+	}
 	r, err := s.registration(ctx, scope)
 	if err != nil {
 		return nil, nil, ErrOpenCostDisconnected
@@ -180,7 +219,7 @@ func (s *AgentCostService) Request(ctx context.Context, req models.AgentCostRequ
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
-	task := models.AgentCostTask{ID: primitive.NewObjectID(), RegistrationID: r.ID, WorkspaceID: r.WorkspaceID, EnvironmentID: r.EnvironmentID, Namespace: r.Namespace, Request: req, ExpiresAt: deadline, PurgeAt: deadline.Add(time.Minute), State: "pending"}
+	task := models.AgentCostTask{ID: primitive.NewObjectID(), RegistrationID: r.ID, WorkspaceID: r.WorkspaceID, EnvironmentID: r.EnvironmentID, Namespace: r.Namespace, Request: req, ExpiresAt: deadline, PurgeAt: deadline.Add(time.Minute), State: "pending", ConnectionID: scope.connection, ConnectionRevision: scope.revision}
 	event := models.AuditEvent{WorkspaceID: r.WorkspaceID, ActorID: r.ID, ResourceID: r.ID, OperationID: task.ID, Action: "agent_cost.requested", Outcome: "attempted"}
 	if s.audit != nil {
 		if err := s.audit.Record(ctx, event); err != nil {
@@ -210,6 +249,9 @@ func (s *AgentCostService) Request(ctx context.Context, req models.AgentCostRequ
 		current, err := s.tasks.Get(ctx, task.ID)
 		if err != nil {
 			return nil, nil, ErrOpenCostDisconnected
+		}
+		if err := s.validateLiveConnection(ctx, scope); err != nil {
+			return nil, nil, err
 		}
 		if !current.ExpiresAt.After(s.now()) {
 			return nil, nil, ErrOpenCostDisconnected

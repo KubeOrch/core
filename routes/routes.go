@@ -13,6 +13,7 @@ import (
 	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
+	"github.com/KubeOrch/core/utils/config"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -66,7 +67,7 @@ func SetupRouter() *gin.Engine {
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     origins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "PATCH"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Idempotency-Key", "X-Request-Id", "Upgrade", "Connection", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Extensions"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Idempotency-Key", "If-Match", "X-Request-Id", "Upgrade", "Connection", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Extensions"},
 		ExposeHeaders:    []string{"Content-Length", "X-Request-Id", "Idempotency-Replayed"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
@@ -135,7 +136,7 @@ func SetupRouter() *gin.Engine {
 		workspaceHandler := handlers.NewWorkspaceHandler(workspaceService)
 		tokenService := services.NewAPITokenService(repositories.NewAPITokenRepository(), repositories.NewEnvironmentApplicationRepository())
 		tokenHandler := handlers.NewAPITokenHandler(tokenService)
-		integrationKey := os.Getenv("ENCRYPTION_KEY")
+		integrationKey := config.GetEncryptionKey()
 		var integrationCipher services.CredentialCipher = services.UnconfiguredCredentialCipher{}
 		if integrationKey != "" {
 			integrationDigest := sha256.Sum256([]byte(integrationKey))
@@ -144,7 +145,7 @@ func SetupRouter() *gin.Engine {
 			}
 		}
 		integrationRepository := repositories.NewIntegrationConnectionRepository()
-		agentCosts := services.NewAgentCostService(repositories.NewAgentRegistrationRepository(), repositories.NewAgentCostTaskRepository(database.Database)).WithAudit(services.NewAuditEventService(repositories.NewAuditEventRepository()))
+		agentCosts := services.NewAgentCostService(repositories.NewAgentRegistrationRepository(), repositories.NewAgentCostTaskRepository(database.Database)).WithAudit(services.NewAuditEventService(repositories.NewAuditEventRepository())).WithConnections(integrationRepository)
 		openCostAdapter := services.NewOpenCostAdapter(services.OpenCostAdapterConfig{AllowedHosts: strings.Split(os.Getenv("OPENCOST_ALLOWED_HOSTS"), ","), MaxRetries: 2, AgentCosts: agentCosts})
 		integrationService := services.NewIntegrationConnectionService(integrationRepository, integrationCipher, openCostAdapter).WithAgentCosts(agentCosts)
 		integrationHandler := handlers.NewIntegrationConnectionHandler(integrationService)
@@ -188,6 +189,9 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.GET("/integrations/:integrationId/opencost", openCostHandler.Detect)
 				workspaceScoped.GET("/integrations/:integrationId/costs", openCostHandler.Costs)
 				workspaceScoped.POST("/integrations", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "integration.created", integrationHandler.Create))
+				workspaceScoped.PATCH("/integrations/:integrationId", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "integration.updated", integrationHandler.Update))
+				workspaceScoped.POST("/integrations/:integrationId/test", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "integration.tested", integrationHandler.Test))
+				workspaceScoped.DELETE("/integrations/:integrationId", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "integration.revoked", integrationHandler.Revoke))
 				workspaceScoped.POST("/api-tokens", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.created", tokenHandler.Create))
 				workspaceScoped.POST("/api-tokens/:tokenId/rotate", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.rotated", tokenHandler.Rotate))
 				workspaceScoped.POST("/api-tokens/:tokenId/revoke", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "api_token.revoked", tokenHandler.Revoke))

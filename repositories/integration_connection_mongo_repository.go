@@ -43,7 +43,7 @@ func (r *IntegrationConnectionRepository) Find(c context.Context, w, id primitiv
 	return i, e
 }
 func (r *IntegrationConnectionRepository) List(c context.Context, w primitive.ObjectID) ([]models.IntegrationConnection, error) {
-	cur, e := r.collection.Find(c, bson.M{"workspace_id": w})
+	cur, e := r.collection.Find(c, bson.M{"workspace_id": w, "revoked_at": nil})
 	if e != nil {
 		return nil, e
 	}
@@ -53,12 +53,22 @@ func (r *IntegrationConnectionRepository) List(c context.Context, w primitive.Ob
 	return out, e
 }
 func (r *IntegrationConnectionRepository) Update(c context.Context, i models.IntegrationConnection) error {
-	res, e := r.collection.ReplaceOne(c, bson.M{"_id": i.ID, "workspace_id": i.WorkspaceID}, i)
+	return r.CompareAndSwap(c, i.Revision-1, i)
+}
+
+func (r *IntegrationConnectionRepository) CompareAndSwap(c context.Context, revision int64, i models.IntegrationConnection) error {
+	filter := bson.M{"_id": i.ID, "workspace_id": i.WorkspaceID, "revoked_at": nil}
+	if revision == 0 {
+		filter["$or"] = bson.A{bson.M{"revision": 0}, bson.M{"revision": bson.M{"$exists": false}}}
+	} else {
+		filter["revision"] = revision
+	}
+	res, e := r.collection.ReplaceOne(c, filter, i)
 	if e != nil {
 		return e
 	}
 	if res.MatchedCount == 0 {
-		return models.ErrIntegrationNotFound
+		return models.ErrIntegrationConflict
 	}
 	return nil
 }

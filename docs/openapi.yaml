@@ -1979,6 +1979,7 @@ paths:
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes: [integrations:read]
       operationId: listIntegrationConnections
+      description: Lists active workspace connections without secrets. Revoked tombstones are omitted.
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
       responses:
@@ -1993,6 +1994,7 @@ paths:
       x-kubeorch-required-scopes: [integrations:write]
       x-kubeorch-idempotency: required
       operationId: createIntegrationConnection
+      description: Owner/admin interactive session only. Stores encrypted credentials and the normalized result of a real provider check. Replaying a consumed creation key returns current safe state, including a revoked tombstone, without recreating it.
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -2025,6 +2027,115 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
+    patch:
+      operationId: updateIntegrationConnection
+      summary: Rename a connection or replace its complete credentials
+      description: Owner/admin interactive session only. Provider, transport, Agent registration and environment are immutable. Credential replacement runs a real check and invalidates in-flight cost results. Idempotent retries return current redacted state. Receipts are retained for 24 hours, capped at 128 active receipts per connection; stale revisions cannot repeat transitions after expiry.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [integrations:write]
+      x-kubeorch-idempotency: required
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: integrationId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IntegrationRevision"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateIntegrationConnectionRequest" }
+      responses:
+        "200":
+          description: Persisted current redacted connection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "410": { $ref: "#/components/responses/APIError" }
+        "429": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "503":
+          description: Audit or credential persistence unavailable. An audit-completion failure may follow a committed mutation; retry with the original key, revision and payload.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/APIError" }
+    delete:
+      operationId: revokeIntegrationConnection
+      summary: Revoke and remove a connection from active lists
+      description: Owner/admin interactive session only. Atomically erases encrypted credentials and observed capabilities, retains the consumed creation key and replay receipts, and invalidates pending cost operations. GET and identical replay may return the redacted revoked tombstone. A removed connection cannot be restored by update or recheck.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [integrations:write]
+      x-kubeorch-idempotency: required
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: integrationId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IntegrationRevision"
+      responses:
+        "200":
+          description: Current redacted revoked tombstone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "410": { $ref: "#/components/responses/APIError" }
+        "429": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+  /api/workspaces/{workspaceId}/integrations/{integrationId}/test:
+    post:
+      operationId: testIntegrationConnection
+      summary: Recheck and persist normalized provider health
+      description: Owner/admin interactive session only. Decrypts credentials in memory, performs the configured direct or private Agent check, and atomically persists normalized health. A same-key retry returns current redacted state without repeating a committed check. Provider errors never include response bodies or credentials.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [integrations:write]
+      x-kubeorch-idempotency: required
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: integrationId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IntegrationRevision"
+      responses:
+        "200":
+          description: Persisted normalized last-check health
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationConnectionResponse" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "410": { $ref: "#/components/responses/APIError" }
+        "429": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
   /api/workspaces/{workspaceId}/integrations/{integrationId}/opencost:
     get:
       x-stability-level: beta
@@ -2171,6 +2282,12 @@ components:
       description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
+    IntegrationRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Numeric revision from the current connection. Legacy connections have revision zero. Reuse the original revision and key for an identical failed-request retry.
+      schema: { type: integer, format: int64, minimum: 0 }
     WorkflowId:
       name: id
       in: path
@@ -2428,6 +2545,12 @@ components:
         capabilities: { type: array, items: { type: string } }
         permissions: { type: array, items: { type: string } }
         credentialConfigured: { type: boolean }
+        revision: { type: integer, format: int64, minimum: 0, description: Monotonic persisted connection revision; legacy documents start at zero. }
+        revokedAt: { type: string, format: date-time, description: Present only for the redacted revoked tombstone. }
+        lastCheckedAt: { type: string, format: date-time }
+        retryAfterSeconds: { type: integer, minimum: 0, maximum: 3600 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     IntegrationConnectionListResponse:
       type: object
       properties:
@@ -2442,6 +2565,17 @@ components:
         agentRegistrationId: {type: string, description: Required only in agent mode; scoped to this workspace and environment.}
         environmentId: {type: string, description: Required only in agent mode.}
         credentials: { type: object, additionalProperties: { type: string }, writeOnly: true }
+    UpdateIntegrationConnectionRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        credentials:
+          type: object
+          writeOnly: true
+          description: Full replacement; omitted preserves existing credentials. Stored values are never returned. OpenCost requires endpoint/currency in direct mode or currency alone in Agent mode.
+          additionalProperties: { type: string }
     CreateAPITokenRequest:
       type: object
       additionalProperties: false

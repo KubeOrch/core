@@ -14,12 +14,14 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"io"
 	"strings"
-	"sync"
 	"time"
 )
 
 var ErrIntegrationNotFound = models.ErrIntegrationNotFound
 var ErrInvalidIntegration = errors.New("invalid integration connection")
+var ErrIntegrationConflict = models.ErrIntegrationConflict
+var ErrIntegrationRevoked = errors.New("integration connection revoked")
+var ErrIntegrationMutationLimit = errors.New("integration mutation receipt capacity exceeded")
 
 type IntegrationConnectionStore interface {
 	Insert(context.Context, models.IntegrationConnection) error
@@ -29,6 +31,9 @@ type IntegrationConnectionStore interface {
 }
 type IntegrationReplayStore interface {
 	FindIdempotent(context.Context, primitive.ObjectID, primitive.ObjectID, string) (models.IntegrationConnection, error)
+}
+type IntegrationLifecycleStore interface {
+	CompareAndSwap(context.Context, int64, models.IntegrationConnection) error
 }
 type CredentialCipher interface {
 	Encrypt(map[string]string) (string, error)
@@ -140,17 +145,11 @@ func (f FakeIntegrationAdapter) Check(context.Context, map[string]string) (Integ
 	return f.Result, nil
 }
 
-type integrationReplay struct {
-	hash     string
-	response models.IntegrationConnectionResponse
-}
 type IntegrationConnectionService struct {
 	store      IntegrationConnectionStore
 	cipher     CredentialCipher
 	adapters   map[string]IntegrationAdapter
 	now        func() time.Time
-	replayMu   sync.Mutex
-	replay     map[string]integrationReplay
 	agentCosts *AgentCostService
 }
 
@@ -159,11 +158,14 @@ func NewIntegrationConnectionService(store IntegrationConnectionStore, cipher Cr
 	for _, a := range adapters {
 		m[a.Provider()] = a
 	}
-	return &IntegrationConnectionService{store: store, cipher: cipher, adapters: m, now: func() time.Time { return time.Now().UTC() }, replay: map[string]integrationReplay{}}
+	return &IntegrationConnectionService{store: store, cipher: cipher, adapters: m, now: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *IntegrationConnectionService) WithAgentCosts(a *AgentCostService) *IntegrationConnectionService {
 	s.agentCosts = a
+	if a != nil {
+		a.WithConnections(s.store)
+	}
 	return s
 }
 func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor primitive.ObjectID, key string, r models.CreateIntegrationConnectionRequest) (models.IntegrationConnectionResponse, error) {
@@ -171,25 +173,12 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 	defer cancel()
 	payload, _ := json.Marshal(r)
 	hash := fmt.Sprintf("%x", sha256.Sum256(payload))
-	replayKey := w.Hex() + ":" + actor.Hex() + ":" + key
-	s.replayMu.Lock()
-	if prior, ok := s.replay[replayKey]; ok {
-		s.replayMu.Unlock()
-		if prior.hash != hash {
-			return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
-		}
-		return prior.response, nil
-	}
-	s.replayMu.Unlock()
 	if persisted, ok := s.store.(IntegrationReplayStore); ok {
 		if prior, err := persisted.FindIdempotent(ctx, w, actor, key); err == nil {
 			response := prior.Response()
 			if prior.RequestHash != hash {
 				return models.IntegrationConnectionResponse{}, ErrInvalidIntegration
 			}
-			s.replayMu.Lock()
-			s.replay[replayKey] = integrationReplay{hash: hash, response: response}
-			s.replayMu.Unlock()
 			return response, nil
 		} else if !errors.Is(err, ErrIntegrationNotFound) {
 			return models.IntegrationConnectionResponse{}, err
@@ -227,28 +216,10 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 		return models.IntegrationConnectionResponse{}, err
 	}
 	now := s.now()
-	status := models.IntegrationUnsupported
-	caps, perms := []string{}, []string{}
-	var lastCheckedAt *time.Time
-	retryAfterSeconds := 0
-	if a, ok := s.adapters[r.Provider]; ok {
-		result, e := a.Check(ctx, r.Credentials)
-		if e != nil {
-			return models.IntegrationConnectionResponse{}, e
-		}
-		status = result.Status
-		caps = append(caps, result.Capabilities...)
-		perms = append(perms, result.Permissions...)
-		lastCheckedAt = &now
-		retryAfterSeconds = int(result.RetryAfter / time.Second)
-		if retryAfterSeconds < 0 {
-			retryAfterSeconds = 0
-		}
-		if retryAfterSeconds > 3600 {
-			retryAfterSeconds = 3600
-		}
+	item := models.IntegrationConnection{ID: primitive.NewObjectID(), WorkspaceID: w, CreatedBy: actor, IdempotencyKey: key, RequestHash: hash, Provider: r.Provider, Name: r.Name, Transport: transport, AgentRegistrationID: registration, EnvironmentID: environment, EncryptedCredentials: enc, CredentialConfigured: len(r.Credentials) > 0, CreatedAt: now, UpdatedAt: now, Revision: 1}
+	if err := s.check(ctx, &item, r.Credentials); err != nil {
+		return models.IntegrationConnectionResponse{}, err
 	}
-	item := models.IntegrationConnection{ID: primitive.NewObjectID(), WorkspaceID: w, CreatedBy: actor, IdempotencyKey: key, RequestHash: hash, Provider: r.Provider, Name: r.Name, Transport: transport, AgentRegistrationID: registration, EnvironmentID: environment, Status: status, Capabilities: caps, Permissions: perms, EncryptedCredentials: enc, CredentialConfigured: len(r.Credentials) > 0, LastCheckedAt: lastCheckedAt, RetryAfterSeconds: retryAfterSeconds, CreatedAt: now, UpdatedAt: now}
 	if err := s.store.Insert(ctx, item); err != nil {
 		if errors.Is(err, models.ErrDuplicateIntegrationCreationKey) {
 			if persisted, ok := s.store.(IntegrationReplayStore); ok {
@@ -265,9 +236,6 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 		return models.IntegrationConnectionResponse{}, err
 	}
 	response := item.Response()
-	s.replayMu.Lock()
-	s.replay[replayKey] = integrationReplay{hash: hash, response: response}
-	s.replayMu.Unlock()
 	return response, nil
 }
 func (s *IntegrationConnectionService) Get(ctx context.Context, w, id primitive.ObjectID) (models.IntegrationConnectionResponse, error) {

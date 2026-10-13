@@ -103,6 +103,10 @@ func (h *OpenCostHandler) Costs(c *gin.Context) {
 
 func writeOpenCostError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, services.ErrIntegrationConflict):
+		api.WriteProblem(c, http.StatusConflict, "integration_changed", "Integration changed", "Retry using the current integration.")
+	case errors.Is(err, services.ErrIntegrationRevoked):
+		api.WriteProblem(c, http.StatusGone, "integration_revoked", "Integration removed", "")
 	case errors.Is(err, services.ErrIntegrationNotFound):
 		api.WriteProblem(c, http.StatusNotFound, "not_found", "Integration not found", "")
 	case errors.Is(err, services.ErrOpenCostInvalidWindow):

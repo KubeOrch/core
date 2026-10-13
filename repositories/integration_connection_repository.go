@@ -51,17 +51,21 @@ func (s *IntegrationConnectionMemoryStore) List(_ context.Context, w primitive.O
 	defer s.mu.RUnlock()
 	r := []models.IntegrationConnection{}
 	for _, i := range s.items {
-		if i.WorkspaceID == w {
+		if i.WorkspaceID == w && i.RevokedAt == nil {
 			r = append(r, i)
 		}
 	}
 	return r, nil
 }
 func (s *IntegrationConnectionMemoryStore) Update(_ context.Context, i models.IntegrationConnection) error {
+	return s.CompareAndSwap(context.Background(), i.Revision-1, i)
+}
+func (s *IntegrationConnectionMemoryStore) CompareAndSwap(_ context.Context, revision int64, i models.IntegrationConnection) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.items[i.ID]; !ok {
-		return models.ErrIntegrationNotFound
+	prior, ok := s.items[i.ID]
+	if !ok || prior.WorkspaceID != i.WorkspaceID || prior.Revision != revision || prior.RevokedAt != nil {
+		return models.ErrIntegrationConflict
 	}
 	s.items[i.ID] = i
 	return nil
