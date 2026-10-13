@@ -502,6 +502,7 @@ func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.Workspace
 		}
 	}
 	archiveCtx, archiveCancel := context.WithCancel(work)
+	defer archiveCancel()
 	cmd := exec.CommandContext(archiveCtx, e.GitBinary, append(append([]string{}, gitArgs...), "-C", bare, "archive", "--format=tar", j.SourceCommit)...)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = gitEnv
