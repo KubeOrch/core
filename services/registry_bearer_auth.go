@@ -103,25 +103,9 @@ func (s *RegistryService) testRegistryBearerConnection(ctx context.Context, regi
 	if readErr != nil || len(body) > 64<<10 {
 		return fmt.Errorf("%s invalid token response", provider.name)
 	}
-	var result struct {
-		Token       string `json:"token"`
-		AccessToken string `json:"access_token"`
-	}
-	decoder := json.NewDecoder(strings.NewReader(string(body)))
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.Token != "" && result.AccessToken != "" && result.Token != result.AccessToken {
+	token, tokenErr := parseRegistryTokenResponse(body)
+	if tokenErr != nil {
 		return fmt.Errorf("%s invalid token response", provider.name)
-	}
-	token := result.Token
-	if token == "" {
-		token = result.AccessToken
-	}
-	if token == "" || len(token) > 32<<10 {
-		return fmt.Errorf("%s invalid token response", provider.name)
-	}
-	for _, character := range token {
-		if character <= 32 || character >= 127 {
-			return fmt.Errorf("%s invalid token response", provider.name)
-		}
 	}
 	verified, err := request(provider.probe, token)
 	if err != nil {
@@ -132,6 +116,73 @@ func (s *RegistryService) testRegistryBearerConnection(ctx context.Context, regi
 		return fmt.Errorf("%s bearer authentication rejected (HTTP %d)", provider.name, verified.StatusCode)
 	}
 	return nil
+}
+
+func parseRegistryTokenResponse(body []byte) (string, error) {
+	invalid := func() (string, error) { return "", fmt.Errorf("invalid registry token response") }
+	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return invalid()
+	}
+	seen := map[string]bool{}
+	values := map[string]string{}
+	for decoder.More() {
+		field, err := decoder.Token()
+		if err != nil {
+			return invalid()
+		}
+		key, ok := field.(string)
+		if !ok || seen[strings.ToLower(key)] {
+			return invalid()
+		}
+		seen[strings.ToLower(key)] = true
+		var raw json.RawMessage
+		if decoder.Decode(&raw) != nil {
+			return invalid()
+		}
+		if strings.EqualFold(key, "token") || strings.EqualFold(key, "access_token") {
+			if key != "token" && key != "access_token" {
+				return invalid()
+			}
+			var token string
+			if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &token) != nil || !validRegistryBearerToken(token) {
+				return invalid()
+			}
+			values[key] = token
+		}
+	}
+	end, err := decoder.Token()
+	if err != nil || end != json.Delim('}') || decoder.Decode(new(any)) != io.EOF {
+		return invalid()
+	}
+	token := values["token"]
+	if token == "" {
+		token = values["access_token"]
+	}
+	if token == "" || values["token"] != "" && values["access_token"] != "" && values["token"] != values["access_token"] {
+		return invalid()
+	}
+	return token, nil
+}
+
+func validRegistryBearerToken(token string) bool {
+	if token == "" || len(token) > 32<<10 {
+		return false
+	}
+	padding := false
+	useful := 0
+	for _, character := range token {
+		if character == '=' {
+			padding = true
+			continue
+		}
+		if padding || !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || strings.ContainsRune("._~+/-", character)) {
+			return false
+		}
+		useful++
+	}
+	return useful > 0
 }
 
 // Parse quoted auth-params without splitting repository action commas inside
