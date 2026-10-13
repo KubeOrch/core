@@ -175,9 +175,11 @@ func SetupRouter() *gin.Engine {
 		planApprovalHandler := handlers.NewPlanApprovalHandler(planApprovalService)
 		auditService := services.NewAuditEventService(repositories.NewAuditEventRepository())
 		auditHandler := handlers.NewAuditEventHandler(auditService)
-		agentService := services.NewAgentRegistrationService(repositories.NewAgentRegistrationRepository())
+		agentRepository := repositories.NewAgentRegistrationRepository()
+		agentService := services.NewAgentRegistrationService(agentRepository)
 		agentHandler := handlers.NewAgentRegistrationHandler(agentService)
 		agentHandler.Environments = environmentApplicationRepository
+		clusterInventoryHandler := &handlers.ClusterInventoryHandler{Service: services.NewClusterInventoryService(agentRepository, environmentApplicationRepository, services.NewAgentObservationService(agentRepository, repositories.NewAgentObservationRepository(database.Database))), Agents: agentService}
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
 		{
@@ -187,6 +189,11 @@ func SetupRouter() *gin.Engine {
 			workspaceScoped := workspaces.Group("/:workspaceId")
 			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
+				workspaceScoped.GET("/clusters", clusterInventoryHandler.List)
+				workspaceScoped.GET("/clusters/:clusterId", clusterInventoryHandler.Get)
+				workspaceScoped.GET("/clusters/:clusterId/resources", clusterInventoryHandler.Resources)
+				workspaceScoped.GET("/clusters/:clusterId/resources/:resourceId", clusterInventoryHandler.Resource)
+				workspaceScoped.POST("/clusters/:clusterId/disconnect", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.revoked", clusterInventoryHandler.Disconnect))
 				workflowHandler := &handlers.WorkspaceWorkflowHandler{Service: services.NewWorkspaceWorkflowService()}
 				workspaceWorkflows := workspaceScoped.Group("/workflows", middleware.SessionIdentityOnly())
 				workspaceWorkflows.GET("", workflowHandler.List)

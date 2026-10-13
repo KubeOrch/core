@@ -52,6 +52,155 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/clusters:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Clusters]
+      operationId: listObservedClusters
+      summary: List authorized namespace-bound Agent observation sources
+      description: Each connection is an existing Agent registration, not a cluster-wide credential. Current environment and namespace grants filter rows before pagination counts and summaries. Community direct connections remain separate and cannot be migrated safely through this API. Responses use no-store.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [clusters:read]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - name: cursor
+          in: query
+          schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+        - name: environmentId
+          in: query
+          schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+      responses:
+        '200':
+          description: Authorized observation sources
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, pageInfo]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ObservedCluster'}}
+                  pageInfo: {$ref: '#/components/schemas/PageInfo'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/clusters/{clusterId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: clusterId
+        required: true
+        schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+    get:
+      tags: [Clusters]
+      operationId: getObservedCluster
+      summary: Read the current authorized observation source summary
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [clusters:read]
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Source summary with explicit freshness and revocation state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObservedCluster'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/clusters/{clusterId}/resources:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: clusterId
+        required: true
+        schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+    get:
+      tags: [Resources]
+      operationId: listObservedResources
+      summary: Read a bounded redacted observation snapshot
+      description: Reads the latest persisted snapshot; does not trigger a Kubernetes relist. Maximum 1024 objects. Membership, environment, namespace, registration, current session, capability and resource grants bound returned objects. Revoked sources retain history but expose no objects. Expired sources may expose explicitly stale authorized summaries. Application selection requires matching canonical workspace, environment and application labels; free-form names do not establish ownership.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [resources:read]
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: applicationId
+          in: query
+          schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+      responses:
+        '200':
+          description: Redacted read-only snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cluster, items]
+                properties:
+                  cluster: {$ref: '#/components/schemas/ObservedCluster'}
+                  items: {type: array, maxItems: 1024, items: {$ref: '#/components/schemas/ObservedInventoryResource'}}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/clusters/{clusterId}/resources/{resourceId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: clusterId
+        required: true
+        schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+      - in: path
+        name: resourceId
+        required: true
+        schema: {type: string, pattern: '^[a-f0-9]{64}$'}
+    get:
+      tags: [Resources]
+      operationId: getObservedResource
+      summary: Read a positive allowlisted summary within its observation source
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [resources:read]
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Namespace-bound summary; no manifests, secret data, logs or execution
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObservedInventoryResource'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/clusters/{clusterId}/disconnect:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: clusterId
+        required: true
+        schema: {type: string, pattern: '^[a-f0-9]{24}$'}
+    post:
+      tags: [Clusters]
+      operationId: disconnectObservedCluster
+      summary: Durably revoke an Agent source and its sessions
+      description: Owner/admin interactive sessions only. Audited as agent_registration.revoked. Retains observation and replay history; reconnect requires a new registration.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [clusters:write]
+      x-kubeorch-idempotency: inherent
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: Source registration revoked}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
   /api/runtime-capabilities:
     get:
       tags: [Auth]
@@ -3499,6 +3648,36 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    ObservedCluster:
+      type: object
+      required: [id, workspaceId, environmentId, namespace, name, transport, status, stale, objectCount]
+      properties:
+        id: {type: string}
+        workspaceId: {type: string}
+        environmentId: {type: string}
+        namespace: {type: string}
+        name: {type: string}
+        transport: {type: string, enum: [agent]}
+        status: {type: string, enum: [pending, active, connected, disconnected, revoked]}
+        stale: {type: boolean}
+        receivedAt: {type: string, format: date-time}
+        objectCount: {type: integer, minimum: 0, maximum: 1024}
+    ObservedInventoryResource:
+      type: object
+      description: Identity and positively allowlisted status/ownership metadata only. Arbitrary spec/data/messages are absent.
+      required: [id, groupVersion, resource, namespace, name, observedAt]
+      properties:
+        id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        groupVersion: {type: string}
+        resource: {type: string}
+        namespace: {type: string}
+        name: {type: string}
+        uid: {type: string}
+        resourceVersion: {type: string}
+        observedAt: {type: string, format: date-time}
+        labels: {type: object, additionalProperties: {type: string}}
+        annotations: {type: object, additionalProperties: {type: string}}
+        fields: {type: object, additionalProperties: true}
     ApplicationComponent:
       type: object
       required: [nodeId, componentLabel]
