@@ -25,7 +25,6 @@ func normalizeNodes(value any) ([]map[string]any, error) {
 type ResourceScopeResolver interface {
 	GetEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (*models.Environment, error)
 	GetApplication(context.Context, primitive.ObjectID, primitive.ObjectID) (*models.Application, error)
-	ResolvePlanApplication(context.Context, primitive.ObjectID, primitive.ObjectID) (*models.Application, error)
 }
 
 // ResourceScopeMiddleware applies the same current grants to sessions and tokens.
@@ -35,7 +34,11 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Set("resourceScopeEnforced", true)
 		a, ok := WorkspaceAuthorizationFromContext(c.Request.Context())
-		if !ok || !a.Restricted() {
+		if !ok {
+			api.AbortProblem(c, 404, "resource_not_found", "Resource not found", "The requested resource was not found.")
+			return
+		}
+		if !a.Restricted() {
 			c.Next()
 			return
 		}
@@ -44,11 +47,12 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 		}
 		suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
 		// Inventory handlers prove registration and each resource's namespace.
-		if suffix == "/clusters" || strings.HasPrefix(suffix, "/clusters/") {
+		if c.Request.Method == "GET" && (suffix == "/clusters" || suffix == "/clusters/:clusterId" || suffix == "/clusters/:clusterId/resources" || suffix == "/clusters/:clusterId/resources/:resourceId") {
 			c.Next()
 			return
 		}
-		if suffix == "" && c.Request.Method == "GET" || strings.HasPrefix(suffix, "/api-tokens") {
+		tokenLifecycle := suffix == "/api-tokens" && (c.Request.Method == "GET" || c.Request.Method == "POST") || (suffix == "/api-tokens/:tokenId/rotate" || suffix == "/api-tokens/:tokenId/revoke") && c.Request.Method == "POST"
+		if suffix == "" && c.Request.Method == "GET" || tokenLifecycle {
 			c.Next()
 			return
 		}
@@ -62,10 +66,14 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 				return false
 			}
 			app, err := resolver.GetApplication(c.Request.Context(), a.workspaceID, id)
-			return err == nil && app != nil && app.ID == id && app.WorkspaceID == a.workspaceID && a.AllowsDesiredState(app.EnvironmentID, app.DesiredState)
+			if err != nil || app == nil || app.ID != id || app.WorkspaceID != a.workspaceID || !a.AllowsApplicationState(app.EnvironmentID, app.ID, app.DesiredState) {
+				return false
+			}
+			c.Request = c.Request.WithContext(models.WithApplicationAuthorization(c.Request.Context(), *app))
+			return true
 		}
 		switch {
-		case suffix == "/environments/:environmentId":
+		case suffix == "/environments/:environmentId" && (c.Request.Method == "GET" || c.Request.Method == "PATCH"):
 			id := parse(c.Param("environmentId"))
 			if !a.AllowsEnvironment(id) {
 				deny()
@@ -77,13 +85,17 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 				deny()
 				return
 			}
+			if _, present := request.DesiredState["applicationId"]; present {
+				deny()
+				return
+			}
 			id := parse(request.EnvironmentID)
 			env, err := resolver.GetEnvironment(c.Request.Context(), a.workspaceID, id)
 			if err != nil || env == nil || env.ID != id || env.WorkspaceID != a.workspaceID || !a.AllowsDesiredState(id, request.DesiredState) {
 				deny()
 				return
 			}
-		case strings.HasPrefix(suffix, "/applications/:applicationId"):
+		case suffix == "/applications/:applicationId" && (c.Request.Method == "GET" || c.Request.Method == "PATCH" || c.Request.Method == "DELETE") || suffix == "/applications/:applicationId/manifests" && c.Request.Method == "GET":
 			// Cost attribution currently aggregates across namespaces: no partial totals.
 			if strings.HasSuffix(suffix, "/costs") {
 				deny()
@@ -102,7 +114,7 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 				}
 				if request.DesiredState.Set {
 					app, err := resolver.GetApplication(c.Request.Context(), a.workspaceID, id)
-					if err != nil || app == nil || !a.AllowsDesiredState(app.EnvironmentID, request.DesiredState.Value) {
+					if err != nil || app == nil || app.ID != id || app.WorkspaceID != a.workspaceID || !a.AllowsApplicationState(app.EnvironmentID, app.ID, request.DesiredState.Value) {
 						deny()
 						return
 					}

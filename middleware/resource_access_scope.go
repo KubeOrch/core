@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"strings"
 )
 
 func (a WorkspaceAuthorization) NamespaceRestricted() bool {
@@ -74,6 +75,18 @@ func (a WorkspaceAuthorization) AllowsDesiredState(environment primitive.ObjectI
 	if len(state) == 0 {
 		return true
 	}
+	for key := range state {
+		switch key {
+		case "nodes", "edges", "workspaceId", "applicationId", "environmentId":
+		default:
+			return false
+		}
+	}
+	for key, expected := range map[string]string{"workspaceId": a.workspaceID.Hex(), "environmentId": environment.Hex()} {
+		if value, present := state[key]; present && value != expected {
+			return false
+		}
+	}
 	nodes, exists := state["nodes"]
 	if !exists {
 		return false
@@ -82,10 +95,71 @@ func (a WorkspaceAuthorization) AllowsDesiredState(environment primitive.ObjectI
 	if err != nil {
 		return false
 	}
+	if edges, present := state["edges"]; present {
+		items, err := normalizeNodes(edges)
+		if err != nil {
+			return false
+		}
+		for _, edge := range items {
+			for key, value := range edge {
+				switch key {
+				case "id", "source", "target", "sourceHandle", "targetHandle", "type":
+					if _, ok := value.(string); !ok {
+						return false
+					}
+				default:
+					return false
+				}
+			}
+		}
+	}
+	supported := map[string]string{"deployment": "Deployment", "statefulset": "StatefulSet", "daemonset": "DaemonSet", "job": "Job", "cronjob": "CronJob", "service": "Service", "ingress": "Ingress", "configmap": "ConfigMap", "secret": "Secret", "persistentvolumeclaim": "PersistentVolumeClaim", "hpa": "HorizontalPodAutoscaler", "networkpolicy": "NetworkPolicy"}
 	for _, node := range encoded {
+		for key := range node {
+			switch key {
+			case "id", "type", "position", "data":
+			default:
+				return false
+			}
+		}
+		if id, present := node["id"]; present {
+			text, ok := id.(string)
+			if !ok || text == "" || len(text) > 1024 {
+				return false
+			}
+		}
+		if position, present := node["position"]; present {
+			values, ok := position.(map[string]any)
+			if !ok || len(values) != 2 {
+				return false
+			}
+			if _, ok := values["x"].(float64); !ok {
+				return false
+			}
+			if _, ok := values["y"].(float64); !ok {
+				return false
+			}
+		}
+		nodeType, validType := node["type"].(string)
+		expectedKind, supportedType := supported[nodeType]
+		if !validType || !supportedType {
+			return false
+		}
 		data, ok := node["data"].(map[string]any)
 		if !ok {
 			return false
+		}
+		for key := range data {
+			switch key {
+			case "manifest", "templateValues", "label":
+			default:
+				return false
+			}
+		}
+		if label, present := data["label"]; present {
+			if _, ok := label.(string); !ok {
+				return false
+			}
 		}
 		manifest, raw := data["manifest"].(map[string]any)
 		values, templated := data["templateValues"].(map[string]any)
@@ -94,6 +168,14 @@ func (a WorkspaceAuthorization) AllowsDesiredState(environment primitive.ObjectI
 		}
 		namespace := "default"
 		if raw {
+			version, _ := manifest["apiVersion"].(string)
+			versions := map[string]string{"deployment": "apps/v1", "statefulset": "apps/v1", "daemonset": "apps/v1", "job": "batch/v1", "cronjob": "batch/v1", "service": "v1", "ingress": "networking.k8s.io/v1", "configmap": "v1", "secret": "v1", "persistentvolumeclaim": "v1", "hpa": "autoscaling/v2", "networkpolicy": "networking.k8s.io/v1"}
+			if version != versions[nodeType] && !(nodeType == "hpa" && version == "autoscaling/v1") {
+				return false
+			}
+			if manifest["kind"] != expectedKind {
+				return false
+			}
 			metadata, ok := manifest["metadata"].(map[string]any)
 			if !ok {
 				return false
@@ -107,7 +189,10 @@ func (a WorkspaceAuthorization) AllowsDesiredState(environment primitive.ObjectI
 			}
 		}
 		if templated {
-			if value, present := values["namespace"]; present {
+			if _, alias := values["namespace"]; alias {
+				return false
+			}
+			if value, present := values["Namespace"]; present {
 				ns, valid := value.(string)
 				if !valid {
 					return false
@@ -125,7 +210,7 @@ func namespaceFieldsAllowed(a WorkspaceAuthorization, environment primitive.Obje
 	switch v := value.(type) {
 	case map[string]any:
 		for key, item := range v {
-			if key == "namespace" {
+			if strings.EqualFold(key, "namespace") {
 				ns, ok := item.(string)
 				if !ok || !a.AllowsNamespace(environment, ns) {
 					return false
@@ -143,4 +228,11 @@ func namespaceFieldsAllowed(a WorkspaceAuthorization, environment primitive.Obje
 		}
 	}
 	return true
+}
+
+func (a WorkspaceAuthorization) AllowsApplicationState(environment, application primitive.ObjectID, state map[string]any) bool {
+	if value, present := state["applicationId"]; a.Restricted() && present && value != application.Hex() {
+		return false
+	}
+	return a.AllowsDesiredState(environment, state)
 }

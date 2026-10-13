@@ -253,6 +253,9 @@ func (r *WorkspaceRepository) UpdateMembershipRole(
 	}
 	requiresAdditionalOwner := currentRole == models.MembershipRoleOwner && newRole != models.MembershipRoleOwner
 	filter := membershipMutationFilter(workspaceID, actorID, membershipID, currentRole, allowedRoles, requiresAdditionalOwner)
+	if newRole.CanManageMembers() {
+		filter["$nor"] = bson.A{bson.M{"memberships": bson.M{"$elemMatch": bson.M{"_id": membershipID, "access_scope": bson.M{"$ne": nil}}}}}
+	}
 
 	now := time.Now().UTC()
 	update := bson.M{"$set": bson.M{
@@ -260,9 +263,10 @@ func (r *WorkspaceRepository) UpdateMembershipRole(
 		"memberships.$[member].updated_at": now,
 		"updated_at":                       now,
 	}}
+	update["$inc"] = bson.M{"memberships.$[member].access_scope_revision": 1}
 	delta := ownerDelta(currentRole, newRole)
 	if delta != 0 {
-		update["$inc"] = bson.M{"owner_count": delta}
+		update["$inc"].(bson.M)["owner_count"] = delta
 	}
 
 	var workspace models.Workspace

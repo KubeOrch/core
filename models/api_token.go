@@ -69,6 +69,13 @@ func (r *CreateAPITokenRequest) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
+	for key := range fields {
+		switch key {
+		case "name", "scopes", "expiresAt", "environmentIds", "namespaces":
+		default:
+			return fmt.Errorf("unknown field %s", key)
+		}
+	}
 	if value, present := fields["namespaces"]; present && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 		return fmt.Errorf("namespaces cannot be null")
 	}
