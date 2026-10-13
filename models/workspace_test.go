@@ -58,7 +58,7 @@ func TestMembershipRoleOperationPolicy(t *testing.T) {
 		}
 		assert.Equal(t, role.CanManageMembers() || role == MembershipRoleMember, role.AllowsScope("environments:write"))
 		assert.False(t, role.AllowsScope("unknown:write"))
-		assert.False(t, role.AllowsScope("clusters:write"))
+		assert.Equal(t, role.CanManageMembers(), role.AllowsScope("clusters:write"))
 	}
 	assert.False(t, MembershipRole("custom").AllowsScope("applications:read"))
 	assert.False(t, MembershipRoleViewer.CanManageMembers())
