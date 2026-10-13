@@ -543,6 +543,49 @@ paths:
         "409":
           $ref: "#/components/responses/APIError"
 
+  /api/workspaces/{workspaceId}/members/{memberId}/access-scope:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/MemberId"
+    patch:
+      tags: [Workspaces]
+      summary: Restrict a member to explicit environments and namespaces
+      description: Interactive unrestricted owner/admin session required. Owners/admins cannot be restricted. Null explicitly clears grants; an empty environments array denies all. Current expectedRevision is required and atomically fenced; role promotions increment the same revision and reject existing restrictions. Sessions and existing tokens use current membership grants on every request. Unattributed operations remain denied for restricted callers.
+      operationId: updateWorkspaceMembershipAccessScope
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [memberships:write]
+      x-kubeorch-idempotency: inherent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accessScope, expectedRevision]
+              properties:
+                accessScope:
+                  allOf:
+                    - $ref: "#/components/schemas/ResourceAccessScope"
+                  nullable: true
+                expectedRevision: {type: integer, format: int64, minimum: 0}
+      responses:
+        "200":
+          description: Membership access grants updated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Membership"}
+        "400": {$ref: "#/components/responses/APIError"}
+        "401": {$ref: "#/components/responses/APIError"}
+        "403": {$ref: "#/components/responses/APIError"}
+        "404": {$ref: "#/components/responses/APIError"}
+        "409": {$ref: "#/components/responses/APIError"}
+        "413": {$ref: "#/components/responses/APIError"}
+        "503": {$ref: "#/components/responses/APIError"}
+
   /api/workspaces/{workspaceId}/environments:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -3715,18 +3758,25 @@ components:
         scopes:
           type: array
           minItems: 1
-          maxItems: 16
+          maxItems: 24
           uniqueItems: true
           items:
             type: string
-            enum: [workspaces:read, workspaces:write, memberships:read, memberships:write, environments:read, environments:write, applications:read, applications:write, artifacts:read, artifacts:write, releases:read, releases:write, plans:read, plans:write, plans:approve, integrations:read, integrations:write, costs:read, agents:read, agents:write, audit:read]
+            enum: [workspaces:read, workspaces:write, memberships:read, memberships:write, environments:read, environments:write, applications:read, applications:write, artifacts:read, artifacts:write, releases:read, releases:write, plans:read, plans:write, plans:approve, integrations:read, integrations:write, costs:read, agents:read, agents:write, audit:read, clusters:read, clusters:write, resources:read]
         environmentIds:
           type: array
           maxItems: 100
           uniqueItems: true
-          description: Optional workspace environment restriction. Only direct environment GET/PATCH routes are supported; other operations fail closed.
+          description: Optional workspace environment restriction intersected with current membership. Environment/application lists filter authorized data and advance beyond denied rows. Attributed application and Agent inventory reads prove persisted scope; unattributed operations remain denied.
           items:
             $ref: "#/components/schemas/ResourceId"
+        namespaces:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: Optional literal namespace restriction intersected with current membership. Empty or null is invalid; omitted inherits the membership boundary. No wildcard support.
+          items: {type: string, minLength: 1, maxLength: 63, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'}
         expiresAt:
           allOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -3751,6 +3801,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ResourceId"
+        namespaces:
+          type: array
+          nullable: true
+          items: {type: string}
         rotationCount:
           type: integer
           minimum: 0
@@ -3859,6 +3913,28 @@ components:
           type: boolean
       additionalProperties: false
 
+    ResourceAccessScope:
+      type: object
+      additionalProperties: false
+      required: [environments]
+      description: Absent scope preserves legacy unrestricted access. Present empty environments denies all. Only operator/viewer/member memberships may be restricted; owners/admins stay unrestricted.
+      properties:
+        environments:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [environmentId, namespaces]
+            properties:
+              environmentId: {$ref: "#/components/schemas/ResourceId"}
+              namespaces:
+                type: array
+                minItems: 1
+                maxItems: 100
+                uniqueItems: true
+                items: {type: string, minLength: 1, maxLength: 63, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'}
+
     MembershipRole:
       type: string
       enum: [owner, admin, operator, viewer, member]
@@ -3868,6 +3944,7 @@ components:
       type: object
       required: [id, name, role, createdAt, updatedAt]
       properties:
+        accessScope: {$ref: "#/components/schemas/ResourceAccessScope"}
         id:
           $ref: "#/components/schemas/ResourceId"
         name:
@@ -3889,6 +3966,8 @@ components:
       type: object
       required: [id, workspaceId, userId, role, status, createdAt, updatedAt]
       properties:
+        accessScopeRevision: {type: integer, format: int64, minimum: 0, description: Monotonic revision incremented on grant and role changes; legacy omitted revisions are zero.}
+        accessScope: {$ref: "#/components/schemas/ResourceAccessScope"}
         id:
           $ref: "#/components/schemas/ResourceId"
         workspaceId:

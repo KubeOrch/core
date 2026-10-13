@@ -17,6 +17,13 @@ func WorkspaceOperationScope(method, path string) (string, bool) {
 }
 
 var workspaceOperationScopes = map[string]string{
+	"PATCH /v1/api/workspaces/:workspaceId/members/:memberId/access-scope":          "memberships:write",
+	"GET /v1/api/workspaces/:workspaceId/clusters":                                  "clusters:read",
+	"GET /v1/api/workspaces/:workspaceId/clusters/:clusterId":                       "clusters:read",
+	"GET /v1/api/workspaces/:workspaceId/clusters/:clusterId/resources":             "resources:read",
+	"GET /v1/api/workspaces/:workspaceId/clusters/:clusterId/resources/:resourceId": "resources:read",
+	"POST /v1/api/workspaces/:workspaceId/clusters/:clusterId/disconnect":           "clusters:write",
+
 	"GET /v1/api/workspaces/:workspaceId/workflows":                                                 "workflows:read",
 	"GET /v1/api/workspaces/:workspaceId/workflows/legacy":                                          "workflows:read",
 	"POST /v1/api/workspaces/:workspaceId/workflows":                                                "workflows:write",

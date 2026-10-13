@@ -67,6 +67,7 @@ func WorkspaceAuthorizationFromContext(ctx context.Context) (WorkspaceAuthorizat
 // workspace before a scoped handler executes.
 func WorkspaceAuthorizationMiddleware(resolver WorkspaceMembershipResolver) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
 		rawWorkspaceID := c.Param("workspaceId")
 		if rawWorkspaceID == "" {
 			abortWorkspaceNotFound(c, "missing_workspace_id", primitive.NilObjectID, primitive.NilObjectID)

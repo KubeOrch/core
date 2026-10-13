@@ -19,7 +19,7 @@ import (
 var ErrInvalidAPIToken = errors.New("invalid API token")
 var ErrInvalidAPITokenRequest = errors.New("invalid API token request")
 var ErrAPITokenForbidden = errors.New("API token action forbidden")
-var APITokenScopes = []string{"workspaces:read", "workspaces:write", "memberships:read", "memberships:write", "environments:read", "environments:write", "applications:read", "applications:write", "artifacts:read", "artifacts:write", "releases:read", "releases:write", "plans:read", "plans:write", "plans:approve", "integrations:read", "integrations:write", "costs:read", "agents:read", "agents:write", "audit:read"}
+var APITokenScopes = []string{"workspaces:read", "workspaces:write", "memberships:read", "memberships:write", "environments:read", "environments:write", "applications:read", "applications:write", "artifacts:read", "artifacts:write", "releases:read", "releases:write", "plans:read", "plans:write", "plans:approve", "integrations:read", "integrations:write", "costs:read", "agents:read", "agents:write", "audit:read", "clusters:read", "clusters:write", "resources:read"}
 
 type APITokenStore interface {
 	Insert(context.Context, models.APIToken) error
@@ -60,6 +60,9 @@ func tokenSecret() (string, error) {
 }
 func (s *APITokenService) Create(ctx context.Context, w, u primitive.ObjectID, r models.CreateAPITokenRequest) (models.APITokenSecretResponse, error) {
 	now := s.now()
+	if r.Namespaces != nil && models.ValidateNamespaceRestrictions(r.Namespaces) != nil {
+		return models.APITokenSecretResponse{}, ErrInvalidAPITokenRequest
+	}
 	r.Name = strings.TrimSpace(r.Name)
 	if len(r.Name) < 1 || len(r.Name) > 100 || len(r.Scopes) == 0 || len(r.Scopes) > len(APITokenScopes) || !r.ExpiresAt.After(now) || r.ExpiresAt.After(now.Add(365*24*time.Hour)) {
 		return models.APITokenSecretResponse{}, ErrInvalidAPITokenRequest
@@ -83,7 +86,7 @@ func (s *APITokenService) Create(ctx context.Context, w, u primitive.ObjectID, r
 		return models.APITokenSecretResponse{}, ErrInvalidAPITokenRequest
 	}
 	for _, id := range environments {
-		if _, err := primitive.ObjectIDFromHex(id); err != nil || seenEnv[id] {
+		if environmentID, err := primitive.ObjectIDFromHex(id); err != nil || environmentID.IsZero() || environmentID.Hex() != id || seenEnv[id] {
 			return models.APITokenSecretResponse{}, ErrInvalidAPITokenRequest
 		}
 		if s.environments == nil {
@@ -101,7 +104,7 @@ func (s *APITokenService) Create(ctx context.Context, w, u primitive.ObjectID, r
 	if err != nil {
 		return models.APITokenSecretResponse{}, err
 	}
-	t := models.APIToken{ID: primitive.NewObjectID(), WorkspaceID: w, UserID: u, Name: r.Name, Scopes: scopes, HashVersion: 1, EnvironmentIDs: environments, Hash: tokenHash(secret), ExpiresAt: r.ExpiresAt.UTC(), CreatedAt: now, UpdatedAt: now}
+	t := models.APIToken{ID: primitive.NewObjectID(), WorkspaceID: w, UserID: u, Name: r.Name, Scopes: scopes, HashVersion: 1, EnvironmentIDs: environments, Namespaces: r.Namespaces, Hash: tokenHash(secret), ExpiresAt: r.ExpiresAt.UTC(), CreatedAt: now, UpdatedAt: now}
 	if err = s.store.Insert(ctx, t); err != nil {
 		return models.APITokenSecretResponse{}, err
 	}

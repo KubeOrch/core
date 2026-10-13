@@ -24,14 +24,15 @@ const (
 )
 
 type Membership struct {
-	AccessScope *ResourceAccessScope `bson:"access_scope,omitempty" json:"-"`
-	ID          primitive.ObjectID   `bson:"_id" json:"-"`
-	WorkspaceID primitive.ObjectID   `bson:"workspace_id" json:"-"`
-	UserID      primitive.ObjectID   `bson:"user_id" json:"-"`
-	Role        MembershipRole       `bson:"role" json:"-"`
-	Status      MembershipStatus     `bson:"status" json:"-"`
-	CreatedAt   time.Time            `bson:"created_at" json:"-"`
-	UpdatedAt   time.Time            `bson:"updated_at" json:"-"`
+	AccessScopeRevision int64                `bson:"access_scope_revision,omitempty" json:"-"`
+	AccessScope         *ResourceAccessScope `bson:"access_scope,omitempty" json:"-"`
+	ID                  primitive.ObjectID   `bson:"_id" json:"-"`
+	WorkspaceID         primitive.ObjectID   `bson:"workspace_id" json:"-"`
+	UserID              primitive.ObjectID   `bson:"user_id" json:"-"`
+	Role                MembershipRole       `bson:"role" json:"-"`
+	Status              MembershipStatus     `bson:"status" json:"-"`
+	CreatedAt           time.Time            `bson:"created_at" json:"-"`
+	UpdatedAt           time.Time            `bson:"updated_at" json:"-"`
 }
 
 type Workspace struct {
@@ -77,14 +78,15 @@ type WorkspaceResponse struct {
 }
 
 type MembershipResponse struct {
-	AccessScope *ResourceAccessScope `json:"accessScope,omitempty"`
-	ID          string               `json:"id"`
-	WorkspaceID string               `json:"workspaceId"`
-	UserID      string               `json:"userId"`
-	Role        MembershipRole       `json:"role"`
-	Status      MembershipStatus     `json:"status"`
-	CreatedAt   time.Time            `json:"createdAt"`
-	UpdatedAt   time.Time            `json:"updatedAt"`
+	AccessScopeRevision int64                `json:"accessScopeRevision"`
+	AccessScope         *ResourceAccessScope `json:"accessScope,omitempty"`
+	ID                  string               `json:"id"`
+	WorkspaceID         string               `json:"workspaceId"`
+	UserID              string               `json:"userId"`
+	Role                MembershipRole       `json:"role"`
+	Status              MembershipStatus     `json:"status"`
+	CreatedAt           time.Time            `json:"createdAt"`
+	UpdatedAt           time.Time            `json:"updatedAt"`
 }
 
 type PageInfo struct {

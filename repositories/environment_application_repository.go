@@ -218,7 +218,7 @@ func (r *EnvironmentApplicationRepository) GetApplication(
 	workspaceID, applicationID primitive.ObjectID,
 ) (*models.Application, error) {
 	var application models.Application
-	err := r.applications.FindOne(ctx, bson.M{"_id": applicationID, "workspace_id": workspaceID}).Decode(&application)
+	err := r.applications.FindOne(ctx, applicationAuthorizationFilter(ctx, workspaceID, applicationID)).Decode(&application)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, ErrApplicationNotFound
 	}
@@ -234,8 +234,8 @@ func (r *EnvironmentApplicationRepository) UpdateApplication(
 	var application models.Application
 	err := r.applications.FindOneAndUpdate(
 		ctx,
-		bson.M{"_id": applicationID, "workspace_id": workspaceID},
-		bson.M{"$set": updates},
+		applicationAuthorizationFilter(ctx, workspaceID, applicationID),
+		bson.M{"$set": updates, "$inc": bson.M{"authorization_revision": 1}},
 		options.FindOneAndUpdate().SetReturnDocument(options.After),
 	).Decode(&application)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -250,14 +250,12 @@ func (r *EnvironmentApplicationRepository) ArchiveApplication(
 	archivedAt time.Time,
 ) (*models.Application, error) {
 	var application models.Application
+	filter := applicationAuthorizationFilter(ctx, workspaceID, applicationID)
+	filter["archived_at"] = bson.M{"$exists": false}
 	err := r.applications.FindOneAndUpdate(
 		ctx,
-		bson.M{
-			"_id":          applicationID,
-			"workspace_id": workspaceID,
-			"archived_at":  bson.M{"$exists": false},
-		},
-		bson.M{"$set": bson.M{"archived_at": archivedAt, "updated_at": archivedAt}},
+		filter,
+		bson.M{"$set": bson.M{"archived_at": archivedAt, "updated_at": archivedAt}, "$inc": bson.M{"authorization_revision": 1}},
 		options.FindOneAndUpdate().SetReturnDocument(options.After),
 	).Decode(&application)
 	if err == nil {
@@ -356,4 +354,30 @@ func closeMongoCursor(ctx context.Context, cursor *mongo.Cursor, resource string
 	if err := cursor.Close(ctx); err != nil {
 		logrus.WithError(err).WithField("resource", resource).Warn("Failed to close list cursor")
 	}
+}
+
+// Continuations are minted only from an authorized response row by scoped list handlers.
+func EnvironmentContinuation(workspace, id primitive.ObjectID, createdAt time.Time) string {
+	return encodeDomainCursor(environmentCursorKind, workspace, [8]byte{}, createdAt, id)
+}
+func ApplicationContinuation(workspace primitive.ObjectID, environment *primitive.ObjectID, archived bool, id primitive.ObjectID, createdAt time.Time) string {
+	return encodeDomainCursor(applicationCursorKind, workspace, applicationCursorQueryHash(environment, archived), createdAt, id)
+}
+
+func applicationAuthorizationFilter(ctx context.Context, workspace, application primitive.ObjectID) bson.M {
+	filter := bson.M{"_id": application, "workspace_id": workspace}
+	fence, restricted := models.ApplicationAuthorizationFromContext(ctx)
+	if !restricted {
+		return filter
+	}
+	if fence.WorkspaceID != workspace || fence.ApplicationID != application || fence.EnvironmentID.IsZero() || fence.Revision < 0 {
+		return bson.M{"_id": primitive.NilObjectID}
+	}
+	filter["environment_id"] = fence.EnvironmentID
+	if fence.Revision == 0 {
+		filter["$or"] = bson.A{bson.M{"authorization_revision": 0}, bson.M{"authorization_revision": bson.M{"$exists": false}}}
+	} else {
+		filter["authorization_revision"] = fence.Revision
+	}
+	return filter
 }

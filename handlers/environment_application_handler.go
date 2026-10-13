@@ -77,6 +77,16 @@ func (h *EnvironmentApplicationHandler) ListEnvironments(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if authorization.Restricted() {
+		response, err := h.scopedEnvironments(c.Request.Context(), authorization, limit, cursor)
+		if err != nil {
+			h.writeError(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, response)
+		return
+	}
 	response, err := h.application.ListEnvironments(c.Request.Context(), authorization.WorkspaceID(), limit, cursor)
 	if err != nil {
 		h.writeError(c, err)
@@ -155,6 +165,9 @@ func (h *EnvironmentApplicationHandler) CreateApplication(c *gin.Context) {
 		"actor_id":       authorization.UserID().Hex(),
 		"replayed":       replayed,
 	}).Info("Application created")
+	if !applicationScopeResponseAllowed(c, authorization, response) {
+		return
+	}
 	c.JSON(http.StatusCreated, response)
 }
 
@@ -180,6 +193,16 @@ func (h *EnvironmentApplicationHandler) ListApplications(c *gin.Context) {
 		}
 		includeArchived = parsed
 	}
+	if authorization.Restricted() {
+		response, err := h.scopedApplications(c.Request.Context(), authorization, environmentID, includeArchived, limit, cursor)
+		if err != nil {
+			h.writeError(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, response)
+		return
+	}
 	response, err := h.application.ListApplications(
 		c.Request.Context(), authorization.WorkspaceID(), environmentID, includeArchived, limit, cursor,
 	)
@@ -198,6 +221,9 @@ func (h *EnvironmentApplicationHandler) GetApplication(c *gin.Context) {
 	response, err := h.application.GetApplication(c.Request.Context(), authorization.WorkspaceID(), applicationID)
 	if err != nil {
 		h.writeError(c, err)
+		return
+	}
+	if !applicationScopeResponseAllowed(c, authorization, response) {
 		return
 	}
 	c.JSON(http.StatusOK, response)
@@ -222,6 +248,9 @@ func (h *EnvironmentApplicationHandler) UpdateApplication(c *gin.Context) {
 		"application_id": response.ID,
 		"actor_id":       authorization.UserID().Hex(),
 	}).Info("Application updated")
+	if !applicationScopeResponseAllowed(c, authorization, response) {
+		return
+	}
 	c.JSON(http.StatusOK, response)
 }
 
@@ -240,6 +269,9 @@ func (h *EnvironmentApplicationHandler) ArchiveApplication(c *gin.Context) {
 		"application_id": response.ID,
 		"actor_id":       authorization.UserID().Hex(),
 	}).Info("Application archived")
+	if !applicationScopeResponseAllowed(c, authorization, response) {
+		return
+	}
 	c.JSON(http.StatusOK, response)
 }
 

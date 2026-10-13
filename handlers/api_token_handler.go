@@ -29,6 +29,21 @@ func (h *APITokenHandler) Create(c *gin.Context) {
 			return
 		}
 	}
+	if a.Restricted() {
+		for _, raw := range r.EnvironmentIDs {
+			env, err := primitive.ObjectIDFromHex(raw)
+			if err != nil || !a.AllowsEnvironment(env) {
+				api.WriteProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "Token grants must fit the current membership.")
+				return
+			}
+			for _, ns := range r.Namespaces {
+				if !a.AllowsNamespace(env, ns) {
+					api.WriteProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "Token grants must fit the current membership.")
+					return
+				}
+			}
+		}
+	}
 	response, err := h.service.Create(c.Request.Context(), a.WorkspaceID(), a.UserID(), r)
 	if err != nil {
 		tokenProblem(c, err)

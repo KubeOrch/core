@@ -59,18 +59,19 @@ type Environment struct {
 }
 
 type Application struct {
-	ID            primitive.ObjectID `bson:"_id" json:"-"`
-	WorkspaceID   primitive.ObjectID `bson:"workspace_id" json:"-"`
-	EnvironmentID primitive.ObjectID `bson:"environment_id" json:"-"`
-	Name          string             `bson:"name" json:"-"`
-	Description   string             `bson:"description,omitempty" json:"-"`
-	DesiredState  map[string]any     `bson:"desired_state" json:"-"`
-	CreatedBy     primitive.ObjectID `bson:"created_by" json:"-"`
-	CreationKey   string             `bson:"creation_key" json:"-"`
-	CreationHash  string             `bson:"creation_hash" json:"-"`
-	ArchivedAt    *time.Time         `bson:"archived_at,omitempty" json:"-"`
-	CreatedAt     time.Time          `bson:"created_at" json:"-"`
-	UpdatedAt     time.Time          `bson:"updated_at" json:"-"`
+	AuthorizationRevision int64              `bson:"authorization_revision,omitempty" json:"-"`
+	ID                    primitive.ObjectID `bson:"_id" json:"-"`
+	WorkspaceID           primitive.ObjectID `bson:"workspace_id" json:"-"`
+	EnvironmentID         primitive.ObjectID `bson:"environment_id" json:"-"`
+	Name                  string             `bson:"name" json:"-"`
+	Description           string             `bson:"description,omitempty" json:"-"`
+	DesiredState          map[string]any     `bson:"desired_state" json:"-"`
+	CreatedBy             primitive.ObjectID `bson:"created_by" json:"-"`
+	CreationKey           string             `bson:"creation_key" json:"-"`
+	CreationHash          string             `bson:"creation_hash" json:"-"`
+	ArchivedAt            *time.Time         `bson:"archived_at,omitempty" json:"-"`
+	CreatedAt             time.Time          `bson:"created_at" json:"-"`
+	UpdatedAt             time.Time          `bson:"updated_at" json:"-"`
 }
 
 type CreateEnvironmentRequest struct {

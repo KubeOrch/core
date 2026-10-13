@@ -10,6 +10,7 @@ import (
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/handlers"
 	"github.com/KubeOrch/core/middleware"
+	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
@@ -57,6 +58,18 @@ func (r apiTokenResourceResolver) ResolvePlanEnvironment(ctx context.Context, w,
 }
 
 var _ middleware.APITokenResourceResolver = apiTokenResourceResolver{}
+
+type workspaceResourceScopeResolver struct {
+	applications *repositories.EnvironmentApplicationRepository
+	plans        *repositories.PlanApprovalRepository
+}
+
+func (r workspaceResourceScopeResolver) GetEnvironment(ctx context.Context, w, id primitive.ObjectID) (*models.Environment, error) {
+	return r.applications.GetEnvironment(ctx, w, id)
+}
+func (r workspaceResourceScopeResolver) GetApplication(ctx context.Context, w, id primitive.ObjectID) (*models.Application, error) {
+	return r.applications.GetApplication(ctx, w, id)
+}
 
 func SetupRouter() *gin.Engine {
 	mode, err := config.GetDeploymentMode()
@@ -139,7 +152,7 @@ func SetupRouter() *gin.Engine {
 		}
 
 		workspaceRepository := repositories.NewWorkspaceRepository()
-		workspaceService := services.NewWorkspaceService(workspaceRepository, repositories.NewMongoUserDirectory())
+		workspaceService := services.NewWorkspaceService(workspaceRepository, repositories.NewMongoUserDirectory()).WithScopeEnvironments(repositories.NewEnvironmentApplicationRepository())
 		workspaceHandler := handlers.NewWorkspaceHandler(workspaceService)
 		tokenService := services.NewAPITokenService(repositories.NewAPITokenRepository(), repositories.NewEnvironmentApplicationRepository())
 		tokenHandler := handlers.NewAPITokenHandler(tokenService)
@@ -185,7 +198,7 @@ func SetupRouter() *gin.Engine {
 			workspaces.GET("", middleware.SessionIdentityOnly(), workspaceHandler.List)
 
 			workspaceScoped := workspaces.Group("/:workspaceId")
-			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
+			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.ResourceScopeMiddleware(workspaceResourceScopeResolver{applications: environmentApplicationRepository}), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
 				workflowHandler := &handlers.WorkspaceWorkflowHandler{Service: services.NewWorkspaceWorkflowService()}
 				workspaceWorkflows := workspaceScoped.Group("/workflows", middleware.SessionIdentityOnly())
@@ -231,6 +244,7 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.PATCH("", handlers.AuditedMutation(auditService, "workspace.updated", workspaceHandler.Update))
 				workspaceScoped.GET("/members", workspaceHandler.ListMembers)
 				workspaceScoped.POST("/members", handlers.AuditedMutation(auditService, "membership.created", workspaceHandler.AddMember))
+				workspaceScoped.PATCH("/members/:memberId/access-scope", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "membership.access_scope_updated", workspaceHandler.SetMemberAccessScope))
 				workspaceScoped.PATCH("/members/:memberId", handlers.AuditedMutation(auditService, "membership.updated", workspaceHandler.UpdateMember))
 				workspaceScoped.DELETE("/members/:memberId", handlers.AuditedMutation(auditService, "membership.removed", workspaceHandler.RemoveMember))
 				workspaceScoped.GET("/environments", environmentApplicationHandler.ListEnvironments)

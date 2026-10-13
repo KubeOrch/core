@@ -41,6 +41,28 @@ func (h *ApplicationDeliveryHandler) Manifests(c *gin.Context) {
 		writeDomainError(c, err)
 		return
 	}
+	if authorization.NamespaceRestricted() {
+		environment, err := primitive.ObjectIDFromHex(response.EnvironmentID)
+		if err != nil {
+			api.WriteProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "Manifest attribution is unavailable.")
+			return
+		}
+		for _, manifest := range response.Manifests {
+			metadata, ok := manifest["metadata"].(map[string]any)
+			if !ok {
+				api.WriteProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "Manifest attribution is unavailable.")
+				return
+			}
+			namespace := "default"
+			if value, present := metadata["namespace"]; present {
+				namespace, _ = value.(string)
+			}
+			if !authorization.AllowsNamespace(environment, namespace) {
+				api.WriteProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "Generated manifest is outside the current grants.")
+				return
+			}
+		}
+	}
 	c.JSON(http.StatusOK, response)
 }
 func (h *ApplicationDeliveryHandler) Costs(c *gin.Context) {

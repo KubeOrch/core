@@ -31,14 +31,14 @@ func TestDesiredStateAllNamespacesMustBeGranted(t *testing.T) {
 	e := primitive.NewObjectID()
 	a := WorkspaceAuthorization{accessScope: &models.ResourceAccessScope{Environments: []models.EnvironmentNamespaceGrant{{EnvironmentID: e.Hex(), Namespaces: []string{"apps"}}}}}
 	raw := func(ns string) any {
-		return map[string]any{"data": map[string]any{"manifest": map[string]any{"metadata": map[string]any{"namespace": ns}}}}
+		return map[string]any{"type": "configmap", "data": map[string]any{"manifest": map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"namespace": ns}}}}
 	}
 	require.True(t, a.AllowsDesiredState(e, map[string]any{}))
 	require.True(t, a.AllowsDesiredState(e, map[string]any{"nodes": []any{raw("apps")}}))
 	require.False(t, a.AllowsDesiredState(e, map[string]any{"nodes": []any{raw("apps"), raw("private")}}))
 	require.False(t, a.AllowsDesiredState(e, map[string]any{"secret": "unattributed"}))
-	require.False(t, a.AllowsDesiredState(e, map[string]any{"nodes": []any{map[string]any{"data": map[string]any{"templateValues": map[string]any{"namespace": "private"}}}}}))
-	require.False(t, a.AllowsDesiredState(e, map[string]any{"nodes": []any{map[string]any{"data": map[string]any{"manifest": map[string]any{"metadata": map[string]any{}}}}}}))
+	require.False(t, a.AllowsDesiredState(e, map[string]any{"nodes": []any{map[string]any{"type": "configmap", "data": map[string]any{"templateValues": map[string]any{"namespace": "private"}}}}}))
+	require.False(t, a.AllowsDesiredState(e, map[string]any{"nodes": []any{map[string]any{"type": "configmap", "data": map[string]any{"manifest": map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{}}}}}}))
 }
 func TestRefreshAuthorizationUsesCurrentMembershipAndFailsClosed(t *testing.T) {
 	w, u, m, e := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()

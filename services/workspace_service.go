@@ -45,9 +45,10 @@ type UserDirectory interface {
 }
 
 type WorkspaceService struct {
-	store WorkspaceStore
-	users UserDirectory
-	now   func() time.Time
+	scopeEnvironments APITokenEnvironmentResolver
+	store             WorkspaceStore
+	users             UserDirectory
+	now               func() time.Time
 }
 
 func NewWorkspaceService(store WorkspaceStore, users UserDirectory) *WorkspaceService {
@@ -273,6 +274,9 @@ func (s *WorkspaceService) UpdateMembership(
 		return models.MembershipResponse{}, err
 	}
 	target, ok := findMembershipByID(workspace.Memberships, membershipID)
+	if ok && target.AccessScope != nil && newRole.CanManageMembers() {
+		return models.MembershipResponse{}, ErrWorkspaceForbidden
+	}
 	if !ok {
 		return models.MembershipResponse{}, ErrMembershipNotFound
 	}
@@ -414,15 +418,18 @@ func workspaceRequestHash(name, description string) string {
 }
 
 func workspaceResponse(workspace models.Workspace, userID primitive.ObjectID) models.WorkspaceResponse {
+	var accessScope *models.ResourceAccessScope
 	role := models.MembershipRoleMember
 	if membership, ok := findMembershipByUser(workspace.Memberships, userID); ok {
 		role = membership.Role
+		accessScope = membership.AccessScope
 	}
 	return models.WorkspaceResponse{
 		ID:          workspace.ID.Hex(),
 		Name:        workspace.Name,
 		Description: workspace.Description,
 		Role:        role,
+		AccessScope: accessScope,
 		CreatedAt:   workspace.CreatedAt,
 		UpdatedAt:   workspace.UpdatedAt,
 	}
@@ -430,13 +437,15 @@ func workspaceResponse(workspace models.Workspace, userID primitive.ObjectID) mo
 
 func membershipResponse(membership models.Membership) models.MembershipResponse {
 	return models.MembershipResponse{
-		ID:          membership.ID.Hex(),
-		WorkspaceID: membership.WorkspaceID.Hex(),
-		UserID:      membership.UserID.Hex(),
-		Role:        membership.Role,
-		Status:      membership.Status,
-		CreatedAt:   membership.CreatedAt,
-		UpdatedAt:   membership.UpdatedAt,
+		ID:                  membership.ID.Hex(),
+		WorkspaceID:         membership.WorkspaceID.Hex(),
+		UserID:              membership.UserID.Hex(),
+		Role:                membership.Role,
+		Status:              membership.Status,
+		AccessScopeRevision: membership.AccessScopeRevision,
+		AccessScope:         membership.AccessScope,
+		CreatedAt:           membership.CreatedAt,
+		UpdatedAt:           membership.UpdatedAt,
 	}
 }
 
