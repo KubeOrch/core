@@ -111,7 +111,9 @@ func (r *BuildPublicationRepository) AcquireFence(ctx context.Context, p models.
 	var application models.Application
 	err := r.applications.FindOneAndUpdate(ctx, filter, pipeline, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&application)
 	if err != nil {
-		_ = r.workspaces.ReleaseBuildPublicationPolicy(context.WithoutCancel(ctx), p.WorkspaceID, claim)
+		// A timed-out write has an uncertain outcome. Cleanup both owned claims
+		// with its own bounded context; never detach an unbounded Mongo call.
+		_ = r.ReleaseFence(context.WithoutCancel(ctx), p, claim)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			err = ErrBuildPublicationConflict
 		}
