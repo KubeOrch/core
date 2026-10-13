@@ -52,7 +52,7 @@ func safeLegacyRegistryOrigin(kind models.RegistryType, raw string) string {
 }
 func pinnedRegistryClient(ctx context.Context, target *url.URL, allowPrivate bool) (*http.Client, func(), error) {
 	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, target.Hostname())
-	if err != nil || len(addresses) == 0 {
+	if err != nil || len(addresses) == 0 || len(addresses) > 32 {
 		return nil, nil, ErrRegistryAuthentication
 	}
 	for _, addr := range addresses {
@@ -73,10 +73,26 @@ func pinnedRegistryClient(ctx context.Context, target *url.URL, allowPrivate boo
 		if address != expected {
 			return nil, errors.New("registry destination rejected")
 		}
-		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(dialCtx, network, net.JoinHostPort(addresses[0].IP.String(), port))
+		return dialCheckedRegistryAddresses(dialCtx, network, addresses, port)
 	}}
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return client, transport.CloseIdleConnections, nil
+}
+
+// All addresses were validated by the caller before any credentialed request.
+// A dual-stack hostname may have an unreachable first address; retry only those
+// checked answers under the original deadline, without resolving DNS again.
+func dialCheckedRegistryAddresses(ctx context.Context, network string, addresses []net.IPAddr, port string) (net.Conn, error) {
+	for _, address := range addresses {
+		connection, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, network, net.JoinHostPort(address.IP.String(), port))
+		if err == nil {
+			return connection, nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, errors.New("registry connection failed")
 }
 
 // fixedRegistryClient chooses each provider destination before checking DNS.

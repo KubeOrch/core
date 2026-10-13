@@ -1,18 +1,46 @@
 package services
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/KubeOrch/core/models"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
+
+func TestRegistryPinnedDialFallsBackFromUnreachableIPv6ToCheckedIPv4(t *testing.T) {
+	var reached atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached.Add(1); w.WriteHeader(200) }))
+	defer server.Close()
+	host, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.1", host)
+	checked := []net.IPAddr{{IP: net.ParseIP("::1")}, {IP: net.ParseIP("127.0.0.1")}}
+	transport := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dialCheckedRegistryAddresses(ctx, network, checked, port)
+	}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
+	response, err := client.Get("http://already-checked.example/v2/")
+	require.NoError(t, err)
+	response.Body.Close()
+	require.Equal(t, 200, response.StatusCode)
+	require.EqualValues(t, 1, reached.Load())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = dialCheckedRegistryAddresses(ctx, "tcp", checked, port)
+	require.Error(t, err)
+	require.EqualValues(t, 1, reached.Load())
+}
 
 func TestWorkspaceRegistryActualCustomProbeRejectsAnonymousRedirectAndSecretBodies(t *testing.T) {
 	var leaked atomic.Int64

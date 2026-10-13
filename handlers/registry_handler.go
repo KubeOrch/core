@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/KubeOrch/core/middleware"
 	"github.com/KubeOrch/core/models"
@@ -78,14 +80,99 @@ func (h *RegistryHandler) scope(c *gin.Context) (models.RegistryScope, bool) {
 }
 func registryRequest(c *gin.Context, out any) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(out) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+	raw, err := io.ReadAll(c.Request.Body)
+	_, migration := out.(*registryMigrationRequest)
+	if err != nil || !utf8.Valid(raw) || !closedRegistryRequest(raw, migration) || json.Unmarshal(raw, out) != nil {
 		registryProblem(c, 400, "invalid_registry_request", "Invalid registry request")
 		return false
 	}
 	return true
 }
+
+// The OpenAPI schema is closed, case-sensitive, and non-null. encoding/json's
+// struct decoder alone accepts aliases, duplicate keys, and null string fields.
+func closedRegistryRequest(raw []byte, migration bool) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		field, ok := key.(string)
+		if !ok || seen[field] {
+			return false
+		}
+		seen[field] = true
+		switch field {
+		case "name", "registryType", "registryUrl":
+			value, err := decoder.Token()
+			if err != nil {
+				return false
+			}
+			if _, ok := value.(string); !ok {
+				return false
+			}
+		case "id":
+			if !migration {
+				return false
+			}
+			value, err := decoder.Token()
+			if err != nil {
+				return false
+			}
+			if _, ok := value.(string); !ok {
+				return false
+			}
+		case "credentials":
+			start, err := decoder.Token()
+			if err != nil || start != json.Delim('{') {
+				return false
+			}
+			credentials := map[string]bool{}
+			for decoder.More() {
+				key, err := decoder.Token()
+				if err != nil {
+					return false
+				}
+				name, ok := key.(string)
+				if !ok || (name != "username" && name != "password") || credentials[name] {
+					return false
+				}
+				credentials[name] = true
+				value, err := decoder.Token()
+				if err != nil {
+					return false
+				}
+				if _, ok := value.(string); !ok {
+					return false
+				}
+			}
+			end, err := decoder.Token()
+			if err != nil || end != json.Delim('}') || !credentials["username"] || !credentials["password"] {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	end, err := decoder.Token()
+	if err != nil || end != json.Delim('}') || !seen["name"] || !seen["registryType"] || !seen["credentials"] || migration && !seen["id"] {
+		return false
+	}
+	_, err = decoder.Token()
+	return err == io.EOF
+}
+
+type registryMigrationRequest struct {
+	ID string `json:"id"`
+	services.WorkspaceRegistryRequest
+}
+
 func registryID(c *gin.Context) (primitive.ObjectID, bool) {
 	id, err := primitive.ObjectIDFromHex(c.Param("id"))
 	if err != nil || id.IsZero() {
@@ -226,10 +313,7 @@ func (h *RegistryHandler) MigrateRegistry(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var req struct {
-		ID string `json:"id"`
-		services.WorkspaceRegistryRequest
-	}
+	var req registryMigrationRequest
 	if !registryRequest(c, &req) {
 		return
 	}
