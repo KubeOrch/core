@@ -92,35 +92,45 @@ type AlertRule struct {
 
 // AlertEvent represents a triggered alert instance
 type AlertEvent struct {
-	ID             primitive.ObjectID `bson:"_id,omitempty" json:"id"`
-	RuleID         primitive.ObjectID `bson:"rule_id" json:"ruleId"`
-	UserID         primitive.ObjectID `bson:"user_id" json:"userId"`
-	Status         AlertEventStatus   `bson:"status" json:"status"`
-	Severity       AlertSeverity      `bson:"severity" json:"severity"`
-	RuleName       string             `bson:"rule_name" json:"ruleName"`
-	RuleType       AlertRuleType      `bson:"rule_type" json:"ruleType"`
-	Message        string             `bson:"message" json:"message"`
+	ID             primitive.ObjectID     `bson:"_id,omitempty" json:"id"`
+	RuleID         primitive.ObjectID     `bson:"rule_id" json:"ruleId"`
+	UserID         primitive.ObjectID     `bson:"user_id" json:"userId"`
+	Status         AlertEventStatus       `bson:"status" json:"status"`
+	Severity       AlertSeverity          `bson:"severity" json:"severity"`
+	RuleName       string                 `bson:"rule_name" json:"ruleName"`
+	RuleType       AlertRuleType          `bson:"rule_type" json:"ruleType"`
+	Message        string                 `bson:"message" json:"message"`
 	Details        map[string]interface{} `bson:"details,omitempty" json:"details,omitempty"`
-	ClusterID      string             `bson:"cluster_id,omitempty" json:"clusterId,omitempty"`
-	ClusterName    string             `bson:"cluster_name,omitempty" json:"clusterName,omitempty"`
-	WorkflowID     string             `bson:"workflow_id,omitempty" json:"workflowId,omitempty"`
-	WorkflowName   string             `bson:"workflow_name,omitempty" json:"workflowName,omitempty"`
-	ResourceName   string             `bson:"resource_name,omitempty" json:"resourceName,omitempty"`
-	ResourceType   string             `bson:"resource_type,omitempty" json:"resourceType,omitempty"`
-	FiredAt        time.Time          `bson:"fired_at" json:"firedAt"`
-	ResolvedAt     *time.Time         `bson:"resolved_at,omitempty" json:"resolvedAt,omitempty"`
-	AcknowledgedAt *time.Time         `bson:"acknowledged_at,omitempty" json:"acknowledgedAt,omitempty"`
-	AcknowledgedBy *primitive.ObjectID `bson:"acknowledged_by,omitempty" json:"acknowledgedBy,omitempty"`
+	ClusterID      string                 `bson:"cluster_id,omitempty" json:"clusterId,omitempty"`
+	ClusterName    string                 `bson:"cluster_name,omitempty" json:"clusterName,omitempty"`
+	WorkflowID     string                 `bson:"workflow_id,omitempty" json:"workflowId,omitempty"`
+	WorkflowName   string                 `bson:"workflow_name,omitempty" json:"workflowName,omitempty"`
+	ResourceName   string                 `bson:"resource_name,omitempty" json:"resourceName,omitempty"`
+	ResourceType   string                 `bson:"resource_type,omitempty" json:"resourceType,omitempty"`
+	FiredAt        time.Time              `bson:"fired_at" json:"firedAt"`
+	ResolvedAt     *time.Time             `bson:"resolved_at,omitempty" json:"resolvedAt,omitempty"`
+	AcknowledgedAt *time.Time             `bson:"acknowledged_at,omitempty" json:"acknowledgedAt,omitempty"`
+	AcknowledgedBy *primitive.ObjectID    `bson:"acknowledged_by,omitempty" json:"acknowledgedBy,omitempty"`
 }
 
 // NotificationChannel represents a user notification endpoint
 type NotificationChannel struct {
-	ID        primitive.ObjectID     `bson:"_id,omitempty" json:"id"`
-	UserID    primitive.ObjectID     `bson:"user_id" json:"userId"`
-	Name      string                 `bson:"name" json:"name"`
-	Type      NotificationChannelType `bson:"type" json:"type"`
-	Config    map[string]interface{} `bson:"config" json:"config"`
-	Enabled   bool                   `bson:"enabled" json:"enabled"`
-	CreatedAt time.Time              `bson:"created_at" json:"createdAt"`
-	UpdatedAt time.Time              `bson:"updated_at" json:"updatedAt"`
+	ID     primitive.ObjectID      `bson:"_id,omitempty" json:"id"`
+	UserID primitive.ObjectID      `bson:"user_id" json:"userId"`
+	Name   string                  `bson:"name" json:"name"`
+	Type   NotificationChannelType `bson:"type" json:"type"`
+	// Config is legacy plaintext or ephemeral decrypted configuration. It is
+	// never exposed in JSON; secure writes explicitly unset it in MongoDB.
+	Config           map[string]interface{} `bson:"config,omitempty" json:"-"`
+	WorkspaceID      primitive.ObjectID     `bson:"workspace_id,omitempty" json:"workspaceId,omitempty"`
+	Revision         int64                  `bson:"revision" json:"revision"`
+	EncryptedConfig  string                 `bson:"encrypted_config,omitempty" json:"-"`
+	CreateReceipt    string                 `bson:"create_receipt,omitempty" json:"-"`
+	RevokedAt        *time.Time             `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
+	DeliveryToken    string                 `bson:"delivery_token,omitempty" json:"-"`
+	DeliveryUntil    time.Time              `bson:"delivery_until,omitempty" json:"-"`
+	DeliveryReceipts []string               `bson:"delivery_receipts,omitempty" json:"-"`
+	Enabled          bool                   `bson:"enabled" json:"enabled"`
+	CreatedAt        time.Time              `bson:"created_at" json:"createdAt"`
+	UpdatedAt        time.Time              `bson:"updated_at" json:"updatedAt"`
 }

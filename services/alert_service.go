@@ -1,11 +1,8 @@
 package services
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"sync"
 	"time"
 
@@ -16,21 +13,23 @@ import (
 )
 
 type AlertService struct {
-	repo   *repositories.AlertRepository
-	logger *logrus.Logger
+	repo     *repositories.AlertRepository
+	logger   *logrus.Logger
+	channels *NotificationChannelService
 }
 
 func NewAlertService() *AlertService {
 	return &AlertService{
-		repo:   repositories.NewAlertRepository(),
-		logger: logrus.New(),
+		repo:     repositories.NewAlertRepository(),
+		logger:   logrus.New(),
+		channels: newConfiguredNotificationChannels(),
 	}
 }
 
 // Singleton
 var (
 	alertServiceInstance *AlertService
-	alertServiceOnce    sync.Once
+	alertServiceOnce     sync.Once
 )
 
 func GetAlertService() *AlertService {
@@ -156,6 +155,13 @@ func (s *AlertService) ResolveEvent(ctx context.Context, eventID primitive.Objec
 
 // FireAlert creates an alert event, publishes via SSE, and dispatches webhooks
 func (s *AlertService) FireAlert(ctx context.Context, rule *models.AlertRule, message string, details map[string]interface{}) error {
+	// Legacy evaluator callbacks do not carry a tenant authorization context.
+	// Prove canonical resource ancestry before persistence/SSE or queued delivery.
+	release, err := acquireLegacyAlertSource(ctx, rule.UserID, rule.Type, details)
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Check cooldown
 	if rule.LastTriggeredAt != nil {
 		cooldown := time.Duration(rule.CooldownPeriod) * time.Second
@@ -260,119 +266,46 @@ func (s *AlertService) ResolveAlertsByRule(ctx context.Context, rule *models.Ale
 
 // --- Notification Channels ---
 
-func (s *AlertService) CreateChannel(ctx context.Context, channel *models.NotificationChannel) error {
-	return s.repo.CreateChannel(ctx, channel)
-}
+// NotificationChannels shares encrypted management and dispatch fencing.
+func (s *AlertService) NotificationChannels() *NotificationChannelService { return s.channels }
 
-func (s *AlertService) GetChannel(ctx context.Context, id primitive.ObjectID) (*models.NotificationChannel, error) {
-	return s.repo.GetChannelByID(ctx, id)
-}
-
-func (s *AlertService) ListChannels(ctx context.Context, userID primitive.ObjectID) ([]models.NotificationChannel, error) {
-	return s.repo.ListChannelsByUser(ctx, userID)
-}
-
-func (s *AlertService) UpdateChannel(ctx context.Context, channel *models.NotificationChannel) error {
-	return s.repo.UpdateChannel(ctx, channel)
-}
-
-func (s *AlertService) DeleteChannel(ctx context.Context, id primitive.ObjectID) error {
-	return s.repo.DeleteChannel(ctx, id)
-}
-
-// TestChannel sends a test notification to the channel using type-specific formatting
-func (s *AlertService) TestChannel(ctx context.Context, channel *models.NotificationChannel) error {
-	testEvent := &models.AlertEvent{
-		RuleName: "Test Alert",
-		RuleType: models.AlertRuleTypeCluster,
-		Severity: models.AlertSeverityInfo,
-		Message:  "This is a test notification from KubeOrch",
-		Details: map[string]interface{}{
-			"cluster_name": "test-cluster",
-			"test":         true,
-		},
-		FiredAt: time.Now(),
-	}
-	return s.dispatchToChannel(channel, testEvent)
-}
-
-// dispatchWebhooks sends alert event to all configured notification channels
+// Legacy rules have no workspace attribution. Only an enabled, unassigned
+// channel belonging to the same original user can be delivered to.
 func (s *AlertService) dispatchWebhooks(rule *models.AlertRule, event *models.AlertEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-
-	channels, err := s.repo.GetChannelsByIDs(ctx, rule.NotificationChannelIDs)
-	if err != nil {
-		s.logger.WithError(err).Error("Failed to get notification channels")
-		return
-	}
-
-	for _, ch := range channels {
-		go func(channel models.NotificationChannel) {
-			if err := s.dispatchToChannel(&channel, event); err != nil {
-				s.logger.WithFields(logrus.Fields{
-					"channel": channel.Name,
-					"type":    channel.Type,
-					"error":   err.Error(),
-				}).Error("Failed to send notification")
-			}
-		}(ch)
-	}
-}
-
-// sendWebhook sends an HTTP POST to a webhook URL
-func (s *AlertService) sendWebhook(channel *models.NotificationChannel, payload map[string]interface{}) error {
-	url, ok := channel.Config["url"].(string)
-	if !ok || url == "" {
-		return fmt.Errorf("webhook URL not configured")
-	}
-
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("failed to marshal webhook payload: %w", err)
-	}
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer(body))
-	if err != nil {
-		return fmt.Errorf("failed to create webhook request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	// Add custom headers from config
-	if headers, ok := channel.Config["headers"].(map[string]interface{}); ok {
-		for k, v := range headers {
-			req.Header.Set(k, fmt.Sprintf("%v", v))
+	for _, id := range rule.NotificationChannelIDs {
+		if err := s.channels.deliverLegacy(ctx, rule.UserID, id, event); err != nil {
+			s.logger.WithField("channel_id", id.Hex()).Warn("Notification delivery did not complete")
 		}
 	}
-
-	resp, err := client.Do(req)
+}
+func (s *AlertService) sendWebhook(ctx context.Context, channel *models.NotificationChannel, payload map[string]interface{}) error {
+	endpoint, _ := channel.Config["url"].(string)
+	var rawHeaders map[string]interface{}
+	if value, ok := channel.Config["headers"].(map[string]interface{}); ok {
+		rawHeaders = value
+	}
+	headers, err := notificationHeaders(rawHeaders)
 	if err != nil {
-		return fmt.Errorf("webhook request failed: %w", err)
+		return ErrChannelDelivery
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("webhook returned status %d", resp.StatusCode)
-	}
-
-	return nil
+	return notificationPostJSON(ctx, endpoint, payload, headers)
 }
 
 // dispatchToChannel routes the alert event to the appropriate sender based on channel type
-func (s *AlertService) dispatchToChannel(channel *models.NotificationChannel, event *models.AlertEvent) error {
+func (s *AlertService) dispatchToChannel(ctx context.Context, channel *models.NotificationChannel, event *models.AlertEvent) error {
 	switch channel.Type {
 	case models.NotifChannelSlack:
-		return s.sendSlack(channel, event)
+		return s.sendSlack(ctx, channel, event)
 	case models.NotifChannelDiscord:
-		return s.sendDiscord(channel, event)
+		return s.sendDiscord(ctx, channel, event)
 	case models.NotifChannelTelegram:
-		return s.sendTelegram(channel, event)
+		return s.sendTelegram(ctx, channel, event)
 	case models.NotifChannelPagerDuty:
-		return s.sendPagerDuty(channel, event)
+		return s.sendPagerDuty(ctx, channel, event)
 	case models.NotifChannelTeams:
-		return s.sendTeams(channel, event)
+		return s.sendTeams(ctx, channel, event)
 	case models.NotifChannelWebhook:
 		payload := map[string]interface{}{
 			"type":     "alert",
@@ -386,7 +319,7 @@ func (s *AlertService) dispatchToChannel(channel *models.NotificationChannel, ev
 		if !event.ID.IsZero() {
 			payload["eventId"] = event.ID.Hex()
 		}
-		return s.sendWebhook(channel, payload)
+		return s.sendWebhook(ctx, channel, payload)
 	default:
 		return fmt.Errorf("unsupported channel type: %s", channel.Type)
 	}
@@ -417,7 +350,7 @@ func severityColorHex(severity models.AlertSeverity) string {
 }
 
 // sendSlack sends a Block Kit formatted message to a Slack incoming webhook
-func (s *AlertService) sendSlack(channel *models.NotificationChannel, event *models.AlertEvent) error {
+func (s *AlertService) sendSlack(ctx context.Context, channel *models.NotificationChannel, event *models.AlertEvent) error {
 	webhookURL, ok := channel.Config["webhook_url"].(string)
 	if !ok || webhookURL == "" {
 		return fmt.Errorf("slack webhook_url not configured")
@@ -449,11 +382,11 @@ func (s *AlertService) sendSlack(channel *models.NotificationChannel, event *mod
 		},
 	}
 
-	return s.postJSON(webhookURL, payload, nil)
+	return notificationPostJSON(ctx, webhookURL, payload, nil)
 }
 
 // sendDiscord sends an embed message to a Discord webhook
-func (s *AlertService) sendDiscord(channel *models.NotificationChannel, event *models.AlertEvent) error {
+func (s *AlertService) sendDiscord(ctx context.Context, channel *models.NotificationChannel, event *models.AlertEvent) error {
 	webhookURL, ok := channel.Config["webhook_url"].(string)
 	if !ok || webhookURL == "" {
 		return fmt.Errorf("discord webhook_url not configured")
@@ -480,11 +413,11 @@ func (s *AlertService) sendDiscord(channel *models.NotificationChannel, event *m
 		},
 	}
 
-	return s.postJSON(webhookURL, payload, nil)
+	return notificationPostJSON(ctx, webhookURL, payload, nil)
 }
 
 // sendTelegram sends an HTML-formatted message via the Telegram Bot API
-func (s *AlertService) sendTelegram(channel *models.NotificationChannel, event *models.AlertEvent) error {
+func (s *AlertService) sendTelegram(ctx context.Context, channel *models.NotificationChannel, event *models.AlertEvent) error {
 	botToken, ok := channel.Config["bot_token"].(string)
 	if !ok || botToken == "" {
 		return fmt.Errorf("telegram bot_token not configured")
@@ -511,11 +444,11 @@ func (s *AlertService) sendTelegram(channel *models.NotificationChannel, event *
 		"parse_mode": "HTML",
 	}
 
-	return s.postJSON(url, payload, nil)
+	return notificationPostJSON(ctx, url, payload, nil)
 }
 
 // sendPagerDuty sends an event to PagerDuty Events API v2
-func (s *AlertService) sendPagerDuty(channel *models.NotificationChannel, event *models.AlertEvent) error {
+func (s *AlertService) sendPagerDuty(ctx context.Context, channel *models.NotificationChannel, event *models.AlertEvent) error {
 	routingKey, ok := channel.Config["routing_key"].(string)
 	if !ok || routingKey == "" {
 		return fmt.Errorf("pagerduty routing_key not configured")
@@ -555,11 +488,11 @@ func (s *AlertService) sendPagerDuty(channel *models.NotificationChannel, event 
 		},
 	}
 
-	return s.postJSON("https://events.pagerduty.com/v2/enqueue", payload, nil)
+	return notificationPostJSON(ctx, "https://events.pagerduty.com/v2/enqueue", payload, nil)
 }
 
 // sendTeams sends an Adaptive Card to a Microsoft Teams webhook
-func (s *AlertService) sendTeams(channel *models.NotificationChannel, event *models.AlertEvent) error {
+func (s *AlertService) sendTeams(ctx context.Context, channel *models.NotificationChannel, event *models.AlertEvent) error {
 	webhookURL, ok := channel.Config["webhook_url"].(string)
 	if !ok || webhookURL == "" {
 		return fmt.Errorf("teams webhook_url not configured")
@@ -602,36 +535,5 @@ func (s *AlertService) sendTeams(channel *models.NotificationChannel, event *mod
 		},
 	}
 
-	return s.postJSON(webhookURL, payload, nil)
-}
-
-// postJSON sends a JSON POST request to the given URL
-func (s *AlertService) postJSON(url string, payload interface{}, headers map[string]string) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("failed to marshal payload: %w", err)
-	}
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer(body))
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("request returned status %d", resp.StatusCode)
-	}
-
-	return nil
+	return notificationPostJSON(ctx, webhookURL, payload, nil)
 }

@@ -1,234 +1,244 @@
 package handlers
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/KubeOrch/core/middleware"
-	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
-	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 type NotificationHandler struct {
-	service *services.AlertService
-	logger  *logrus.Logger
+	Service *services.NotificationChannelService
+}
+
+func notificationProblem(c *gin.Context, status int, code, message string) {
+	if c.Param("workspaceId") != "" {
+		api.WriteProblem(c, status, code, message, "")
+		return
+	}
+	c.JSON(status, gin.H{"error": message})
 }
 
 func NewNotificationHandler() *NotificationHandler {
-	return &NotificationHandler{
-		service: services.GetAlertService(),
-		logger:  logrus.New(),
-	}
+	return &NotificationHandler{Service: services.GetAlertService().NotificationChannels()}
 }
-
-// ListChannels returns all notification channels for the current user
-func (h *NotificationHandler) ListChannels(c *gin.Context) {
-	userID, err := middleware.GetUserID(c)
+func (h *NotificationHandler) scope(c *gin.Context) (services.NotificationChannelScope, bool) {
+	c.Header("Cache-Control", "no-store")
+	user, err := middleware.GetUserID(c)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		notificationProblem(c, 401, "authentication_required", "Authentication required")
+		return services.NotificationChannelScope{}, false
+	}
+	scope := services.NotificationChannelScope{UserID: user}
+	if c.Param("workspaceId") != "" {
+		auth, ok := middleware.WorkspaceAuthorizationFromContext(c.Request.Context())
+		if !ok {
+			notificationProblem(c, 404, "channel_not_found", "Channel not found")
+			return scope, false
+		}
+		if !auth.Role().CanManageMembers() {
+			notificationProblem(c, 403, "permission_denied", "Workspace owner or admin role required")
+			return scope, false
+		}
+		if _, token := c.Get("apiTokenIdentity"); token {
+			notificationProblem(c, 403, "session_identity_required", "Session identity required")
+			return scope, false
+		}
+		scope.WorkspaceID = auth.WorkspaceID()
+	}
+	return scope, true
+}
+func notificationRequest(c *gin.Context, destination interface{}) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64*1024)
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(destination) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		notificationProblem(c, 400, "invalid_notification_request", "Invalid notification request")
+		return false
+	}
+	return true
+}
+func notificationRevision(c *gin.Context) (int64, bool) {
+	revision, err := strconv.ParseInt(strings.Trim(c.GetHeader("If-Match"), "\""), 10, 64)
+	if err != nil || revision < 0 {
+		notificationProblem(c, 428, "channel_revision_required", "Current channel revision required in If-Match")
+		return 0, false
+	}
+	return revision, true
+}
+func notificationID(c *gin.Context) (primitive.ObjectID, bool) {
+	id, err := primitive.ObjectIDFromHex(c.Param("id"))
+	if err != nil || id.IsZero() {
+		notificationProblem(c, 400, "invalid_channel_id", "Invalid channel ID")
+		return id, false
+	}
+	return id, true
+}
+func notificationError(c *gin.Context, err error) {
+	status, message := 500, "Notification operation failed"
+	switch {
+	case errors.Is(err, services.ErrChannelNotFound):
+		status, message = 404, "Channel not found"
+	case errors.Is(err, services.ErrChannelConflict):
+		status, message = 409, "Channel changed, busy, disabled, or delivery already attempted; refresh before retrying"
+	case errors.Is(err, services.ErrChannelInvalid):
+		status, message = 400, "Invalid channel configuration or destination not approved"
+	case errors.Is(err, services.ErrChannelEncryption):
+		status, message = 503, "Notification encryption unavailable"
+	case errors.Is(err, services.ErrChannelLegacy):
+		status, message = 409, "Replace legacy credentials before using this channel"
+	case errors.Is(err, services.ErrChannelDelivery):
+		status, message = 502, "Notification delivery failed"
+	}
+	notificationProblem(c, status, "notification_operation_failed", message)
+}
+func (h *NotificationHandler) ListChannels(c *gin.Context)   { h.list(c, false) }
+func (h *NotificationHandler) LegacyChannels(c *gin.Context) { h.list(c, true) }
+func (h *NotificationHandler) list(c *gin.Context, legacy bool) {
+	scope, ok := h.scope(c)
+	if !ok {
 		return
 	}
-
-	ctx := c.Request.Context()
-	channels, err := h.service.ListChannels(ctx, userID)
+	if legacy {
+		scope.WorkspaceID = primitive.NilObjectID
+	}
+	rows, err := h.Service.List(c.Request.Context(), scope)
 	if err != nil {
-		h.logger.WithError(err).Error("Failed to list notification channels")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		notificationError(c, err)
 		return
 	}
-
-	if channels == nil {
-		channels = []models.NotificationChannel{}
-	}
-
-	c.JSON(http.StatusOK, gin.H{"channels": channels})
+	c.JSON(200, gin.H{"channels": rows})
 }
-
-type channelRequest struct {
-	Name    string                 `json:"name" binding:"required"`
-	Type    string                 `json:"type" binding:"required"`
-	Config  map[string]interface{} `json:"config" binding:"required"`
-	Enabled *bool                  `json:"enabled"`
-}
-
-// CreateChannel creates a new notification channel
-func (h *NotificationHandler) CreateChannel(c *gin.Context) {
-	userID, err := middleware.GetUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
-		return
-	}
-
-	var req channelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-
-	enabled := true
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-
-	channel := &models.NotificationChannel{
-		UserID:  userID,
-		Name:    req.Name,
-		Type:    models.NotificationChannelType(req.Type),
-		Config:  req.Config,
-		Enabled: enabled,
-	}
-
-	ctx := c.Request.Context()
-	if err := h.service.CreateChannel(ctx, channel); err != nil {
-		h.logger.WithError(err).Error("Failed to create notification channel")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{"message": "Channel created", "channel": channel})
-}
-
-// GetChannel returns a single notification channel
 func (h *NotificationHandler) GetChannel(c *gin.Context) {
-	userID, err := middleware.GetUserID(c)
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	id, ok := notificationID(c)
+	if !ok {
+		return
+	}
+	row, err := h.Service.Get(c.Request.Context(), scope, id)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		notificationError(c, err)
 		return
 	}
-
-	id, err := primitive.ObjectIDFromHex(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid channel ID"})
-		return
-	}
-
-	ctx := c.Request.Context()
-	channel, err := h.service.GetChannel(ctx, id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Channel not found"})
-		return
-	}
-
-	if channel.UserID != userID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-		return
-	}
-
-	c.JSON(http.StatusOK, channel)
+	c.JSON(200, row)
 }
-
-// UpdateChannel updates a notification channel
+func (h *NotificationHandler) CreateChannel(c *gin.Context) {
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	var req services.NotificationChannelRequest
+	if !notificationRequest(c, &req) {
+		return
+	}
+	row, err := h.Service.Create(c.Request.Context(), scope, c.GetHeader("Idempotency-Key"), req)
+	if err != nil {
+		notificationError(c, err)
+		return
+	}
+	if row.CreateReplayed {
+		c.Header("Idempotency-Replayed", "true")
+	}
+	c.JSON(http.StatusCreated, gin.H{"channel": row})
+}
 func (h *NotificationHandler) UpdateChannel(c *gin.Context) {
-	userID, err := middleware.GetUserID(c)
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	id, ok := notificationID(c)
+	if !ok {
+		return
+	}
+	revision, ok := notificationRevision(c)
+	if !ok {
+		return
+	}
+	var req services.NotificationChannelRequest
+	if !notificationRequest(c, &req) {
+		return
+	}
+	row, err := h.Service.Update(c.Request.Context(), scope, id, revision, req)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		notificationError(c, err)
 		return
 	}
-
-	id, err := primitive.ObjectIDFromHex(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid channel ID"})
-		return
-	}
-
-	ctx := c.Request.Context()
-	existing, err := h.service.GetChannel(ctx, id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Channel not found"})
-		return
-	}
-	if existing.UserID != userID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-		return
-	}
-
-	var req channelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-
-	existing.Name = req.Name
-	existing.Type = models.NotificationChannelType(req.Type)
-	existing.Config = req.Config
-	if req.Enabled != nil {
-		existing.Enabled = *req.Enabled
-	}
-
-	if err := h.service.UpdateChannel(ctx, existing); err != nil {
-		h.logger.WithError(err).Error("Failed to update notification channel")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Channel updated", "channel": existing})
+	c.JSON(200, gin.H{"channel": row})
 }
-
-// DeleteChannel deletes a notification channel
 func (h *NotificationHandler) DeleteChannel(c *gin.Context) {
-	userID, err := middleware.GetUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+	scope, ok := h.scope(c)
+	if !ok {
 		return
 	}
-
-	id, err := primitive.ObjectIDFromHex(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid channel ID"})
+	id, ok := notificationID(c)
+	if !ok {
 		return
 	}
-
-	ctx := c.Request.Context()
-	channel, err := h.service.GetChannel(ctx, id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Channel not found"})
+	revision, ok := notificationRevision(c)
+	if !ok {
 		return
 	}
-	if channel.UserID != userID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+	if err := h.Service.Revoke(c.Request.Context(), scope, id, revision); err != nil {
+		notificationError(c, err)
 		return
 	}
-
-	if err := h.service.DeleteChannel(ctx, id); err != nil {
-		h.logger.WithError(err).Error("Failed to delete notification channel")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Channel deleted"})
+	c.JSON(200, gin.H{"message": "Channel revoked"})
 }
-
-// TestChannel sends a test notification to a channel
 func (h *NotificationHandler) TestChannel(c *gin.Context) {
-	userID, err := middleware.GetUserID(c)
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	id, ok := notificationID(c)
+	if !ok {
+		return
+	}
+	revision, ok := notificationRevision(c)
+	if !ok {
+		return
+	}
+	if err := h.Service.Test(c.Request.Context(), scope, id, revision, c.GetHeader("Idempotency-Key")); err != nil {
+		notificationError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"message": "Test notification sent; refresh channel revision"})
+}
+func (h *NotificationHandler) MigrateChannel(c *gin.Context) {
+	scope, ok := h.scope(c)
+	if !ok {
+		return
+	}
+	revision, ok := notificationRevision(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+		services.NotificationChannelRequest
+	}
+	if !notificationRequest(c, &req) {
+		return
+	}
+	id, err := primitive.ObjectIDFromHex(req.ID)
+	if err != nil || id.IsZero() {
+		notificationProblem(c, 400, "invalid_channel_id", "Invalid channel ID")
+		return
+	}
+	row, err := h.Service.Migrate(c.Request.Context(), scope, id, revision, req.NotificationChannelRequest)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		notificationError(c, err)
 		return
 	}
-
-	id, err := primitive.ObjectIDFromHex(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid channel ID"})
-		return
-	}
-
-	ctx := c.Request.Context()
-	channel, err := h.service.GetChannel(ctx, id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Channel not found"})
-		return
-	}
-	if channel.UserID != userID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-		return
-	}
-
-	if err := h.service.TestChannel(ctx, channel); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Test failed: " + err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Test notification sent successfully"})
+	c.JSON(200, gin.H{"channel": row})
 }
