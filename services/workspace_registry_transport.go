@@ -1,12 +1,14 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -275,23 +277,107 @@ func VerifyBuildManifest(ctx context.Context, credential RegistryBuildCredential
 	if err != nil || len(raw) > 2<<20 || response.StatusCode != http.StatusOK {
 		return "", ErrRegistryAuthentication
 	}
-	var manifest struct {
-		SchemaVersion int    `json:"schemaVersion"`
-		MediaType     string `json:"mediaType"`
-	}
-	if json.Unmarshal(raw, &manifest) != nil || manifest.SchemaVersion != 2 {
-		return "", ErrRegistryAuthentication
-	}
-	switch manifest.MediaType {
-	case "application/vnd.oci.image.manifest.v1+json", "application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.v2+json", "application/vnd.docker.distribution.manifest.list.v2+json":
-	default:
+	if len(response.Header.Values("Content-Type")) != 1 || !validRegistryImageDocument(raw, response.Header.Get("Content-Type")) {
 		return "", ErrRegistryAuthentication
 	}
 	hash := sha256.Sum256(raw)
 	digest := "sha256:" + hex.EncodeToString(hash[:])
 	reported := response.Header.Get("Docker-Content-Digest")
-	if !registryManifestDigest.MatchString(reported) || reported != digest {
+	if len(response.Header.Values("Docker-Content-Digest")) != 1 || !registryManifestDigest.MatchString(reported) || reported != digest {
 		return "", ErrRegistryAuthentication
 	}
 	return digest, nil
+}
+
+func registryJSONObject(raw []byte) (map[string]json.RawMessage, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return nil, false
+	}
+	object := map[string]json.RawMessage{}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return nil, false
+		}
+		name, ok := key.(string)
+		if !ok {
+			return nil, false
+		}
+		if _, duplicate := object[name]; duplicate {
+			return nil, false
+		}
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return nil, false
+		}
+		object[name] = value
+	}
+	end, err := decoder.Token()
+	if err != nil || end != json.Delim('}') {
+		return nil, false
+	}
+	_, err = decoder.Token()
+	return object, err == io.EOF
+}
+func registryDescriptor(raw []byte, mediaTypes map[string]bool) bool {
+	descriptor, ok := registryJSONObject(raw)
+	if !ok {
+		return false
+	}
+	var mediaType, digest string
+	var size int64
+	if json.Unmarshal(descriptor["mediaType"], &mediaType) != nil || !mediaTypes[mediaType] || json.Unmarshal(descriptor["digest"], &digest) != nil || !registryManifestDigest.MatchString(digest) || json.Unmarshal(descriptor["size"], &size) != nil || size <= 0 {
+		return false
+	}
+	return true
+}
+func registryDescriptors(raw []byte, min, max int, mediaTypes map[string]bool) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return false
+	}
+	var descriptors []json.RawMessage
+	if json.Unmarshal(trimmed, &descriptors) != nil || len(descriptors) < min || len(descriptors) > max {
+		return false
+	}
+	for _, descriptor := range descriptors {
+		if !registryDescriptor(descriptor, mediaTypes) {
+			return false
+		}
+	}
+	return true
+}
+
+// Image document shape must support an actual OCI/Docker pull, not merely hash
+// an arbitrary object. Unknown extension metadata is opaque and never returned.
+func validRegistryImageDocument(raw []byte, contentType string) bool {
+	document, ok := registryJSONObject(raw)
+	if !ok {
+		return false
+	}
+	var schemaVersion int
+	var mediaType string
+	if json.Unmarshal(document["schemaVersion"], &schemaVersion) != nil || schemaVersion != 2 || json.Unmarshal(document["mediaType"], &mediaType) != nil {
+		return false
+	}
+	headerType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || headerType != mediaType {
+		return false
+	}
+	imageTypes := map[string]bool{"application/vnd.oci.image.manifest.v1+json": true, "application/vnd.docker.distribution.manifest.v2+json": true}
+	indexTypes := map[string]bool{"application/vnd.oci.image.index.v1+json": true, "application/vnd.docker.distribution.manifest.list.v2+json": true}
+	if imageTypes[mediaType] {
+		configTypes := map[string]bool{"application/vnd.oci.image.config.v1+json": true, "application/vnd.docker.container.image.v1+json": true}
+		layerTypes := map[string]bool{"application/vnd.oci.image.layer.v1.tar": true, "application/vnd.oci.image.layer.v1.tar+gzip": true, "application/vnd.oci.image.layer.v1.tar+zstd": true, "application/vnd.docker.image.rootfs.diff.tar.gzip": true}
+		return registryDescriptor(document["config"], configTypes) && registryDescriptors(document["layers"], 0, 256, layerTypes)
+	}
+	if indexTypes[mediaType] {
+		for typ := range indexTypes {
+			imageTypes[typ] = true
+		}
+		return registryDescriptors(document["manifests"], 1, 128, imageTypes)
+	}
+	return false
 }
