@@ -8,6 +8,7 @@ import (
 	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
+	"github.com/KubeOrch/core/utils/config"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -100,6 +101,10 @@ func rejectBuildDuplicateKeys(d *json.Decoder) error {
 	return err
 }
 func (h *WorkspaceBuildHandler) Start(c *gin.Context) {
+	if config.RequireCommunityExecution() != nil {
+		h.fail(c, services.ErrBuildUnavailable)
+		return
+	}
 	auth, app, ok := domainResourceAuthorization(c, "applicationId")
 	if !ok {
 		return
@@ -188,6 +193,10 @@ func (h *WorkspaceBuildHandler) List(c *gin.Context) {
 	c.JSON(200, gin.H{"items": jobs, "nextCursor": next})
 }
 func (h *WorkspaceBuildHandler) Cancel(c *gin.Context) {
+	if config.RequireCommunityExecution() != nil {
+		h.fail(c, services.ErrBuildUnavailable)
+		return
+	}
 	auth, app, ok := domainResourceAuthorization(c, "applicationId")
 	if !ok {
 		return
@@ -212,6 +221,10 @@ func (h *WorkspaceBuildHandler) Cancel(c *gin.Context) {
 	c.JSON(202, job)
 }
 func (h *WorkspaceBuildHandler) Publish(c *gin.Context) {
+	if config.RequireCommunityExecution() != nil {
+		h.fail(c, services.ErrBuildUnavailable)
+		return
+	}
 	auth, app, ok := domainResourceAuthorization(c, "applicationId")
 	if !ok {
 		return

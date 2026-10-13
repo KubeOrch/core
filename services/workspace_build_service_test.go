@@ -72,6 +72,8 @@ func TestWorkspaceBuildRechecksCanonicalApplicationAndCurrentMembership(t *testi
 func TestConfinedServiceHostedAndDisabledDriverFailBeforeStoreAccess(t *testing.T) {
 	s := &WorkspaceBuildService{Enabled: true}
 	t.Setenv("KUBEORCH_DEPLOYMENT_MODE", "hosted")
+	_, _, directErr := NewConfinedBuildExecutor().Execute(context.Background(), nil, RegistryBuildCredential{}, nil)
+	require.ErrorIs(t, directErr, ErrBuildUnavailable)
 	_, _, err := s.Start(context.Background(), nil, primitive.NewObjectID(), models.StartWorkspaceBuildRequest{}, "request-one")
 	require.ErrorIs(t, err, ErrBuildUnavailable)
 	t.Setenv("KUBEORCH_DEPLOYMENT_MODE", "community")

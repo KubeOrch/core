@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/utils/config"
 	"github.com/spf13/viper"
 )
 
@@ -427,6 +428,9 @@ func checkBuildDisk(root string, max int64) error {
 	})
 }
 func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.WorkspaceBuildJob, cred RegistryBuildCredential, stage func(string) error) (string, string, error) {
+	if config.RequireCommunityExecution() != nil {
+		return "", "", ErrBuildUnavailable
+	}
 	if validateBuildSource(j.SourceURL) != nil || !buildCommit.MatchString(j.SourceCommit) || !buildRepository.MatchString(j.ImageRepository) || cred.RegistryID != j.RegistryID || cred.Revision != j.RegistryRevision {
 		return "", "", errConfinedBuild
 	}
