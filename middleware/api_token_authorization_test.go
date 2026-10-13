@@ -122,7 +122,10 @@ func TestAPITokenRouteScopeMatchesEveryWorkspaceOperationPolicy(t *testing.T) {
 		require.True(t, found, "invalid operation policy key %q", key)
 		// Token lifecycle routes are intentionally session-only and are rejected
 		// by SessionIdentityOnly before token scope authorization runs.
-		if strings.Contains(path, "/api-tokens") {
+		if strings.Contains(path, "/api-tokens") || strings.Contains(path, "/workflows") {
+			if strings.Contains(path, "/workflows") {
+				require.Empty(t, APITokenRouteScope(path, method), "workflow routes intentionally require sessions")
+			}
 			continue
 		}
 		require.Equal(t, want, APITokenRouteScope(path, method), key)

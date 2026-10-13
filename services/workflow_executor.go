@@ -60,6 +60,11 @@ func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primi
 	if err := config.RequireCommunityExecution(); err != nil {
 		return nil, err
 	}
+	release, leaseErr := AcquireLegacyWorkflowOperation(ctx, workflowID, userID)
+	if leaseErr != nil {
+		return nil, leaseErr
+	}
+	defer release()
 	// Get workflow
 	workflow, err := GetWorkflowByID(workflowID)
 	if err != nil {
@@ -1855,7 +1860,7 @@ func (e *WorkflowExecutor) updatePVCNodeStatus(workflowID primitive.ObjectID, no
 	// Get the current workflow
 	var workflow models.Workflow
 	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		return fmt.Errorf("failed to get workflow: %w", err)
 	}
@@ -1884,7 +1889,7 @@ func (e *WorkflowExecutor) updatePVCNodeStatus(workflowID primitive.ObjectID, no
 		},
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}
@@ -2184,7 +2189,7 @@ func (e *WorkflowExecutor) updateStatefulSetNodeStatus(workflowID primitive.Obje
 	// Get the current workflow
 	var workflow models.Workflow
 	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		return fmt.Errorf("failed to get workflow: %w", err)
 	}
@@ -2214,7 +2219,7 @@ func (e *WorkflowExecutor) updateStatefulSetNodeStatus(workflowID primitive.Obje
 		},
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}
@@ -2267,7 +2272,7 @@ func (e *WorkflowExecutor) updateResourceNodeStatus(workflowID primitive.ObjectI
 	// Get the current workflow
 	var workflow models.Workflow
 	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		return fmt.Errorf("failed to get workflow: %w", err)
 	}
@@ -2298,7 +2303,7 @@ func (e *WorkflowExecutor) updateResourceNodeStatus(workflowID primitive.ObjectI
 		},
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}
@@ -2438,6 +2443,9 @@ func (e *WorkflowExecutor) getClusterForWorkflow(ctx context.Context, clusterID 
 
 // saveWorkflowRun saves or updates workflow run in database
 func (e *WorkflowExecutor) saveWorkflowRun(run *models.WorkflowRun) error {
+	if _, err := GetWorkflowByID(run.WorkflowID); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -2452,7 +2460,7 @@ func (e *WorkflowExecutor) saveWorkflowRun(run *models.WorkflowRun) error {
 		// Update existing run
 		filter := bson.M{"_id": run.ID}
 		update := bson.M{"$set": run}
-		_, err := database.WorkflowRunColl.UpdateOne(ctx, filter, update)
+		_, err := database.WorkflowRunColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 		if err != nil {
 			return err
 		}
@@ -2498,7 +2506,7 @@ func (e *WorkflowExecutor) updateWorkflowStats(workflowID primitive.ObjectID, su
 	}
 
 	filter := bson.M{"_id": workflowID}
-	if _, err := database.WorkflowColl.UpdateOne(ctx, filter, update); err != nil {
+	if _, err := database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update); err != nil {
 		e.logger.WithError(err).Error("Failed to update workflow statistics")
 	}
 }
@@ -2511,7 +2519,7 @@ func (e *WorkflowExecutor) updateDeploymentNodeStatus(workflowID primitive.Objec
 	// Get the current workflow
 	var workflow models.Workflow
 	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		return fmt.Errorf("failed to get workflow: %w", err)
 	}
@@ -2540,7 +2548,7 @@ func (e *WorkflowExecutor) updateDeploymentNodeStatus(workflowID primitive.Objec
 		},
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}
@@ -2582,7 +2590,7 @@ func (e *WorkflowExecutor) updateNodeStatus(workflowID primitive.ObjectID, nodeI
 	// Get the current workflow
 	var workflow models.Workflow
 	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		return fmt.Errorf("failed to get workflow: %w", err)
 	}
@@ -2612,7 +2620,7 @@ func (e *WorkflowExecutor) updateNodeStatus(workflowID primitive.ObjectID, nodeI
 		},
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}
@@ -2654,7 +2662,7 @@ func (e *WorkflowExecutor) updateIngressNodeStatus(workflowID primitive.ObjectID
 	// Get the current workflow
 	var workflow models.Workflow
 	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		return fmt.Errorf("failed to get workflow: %w", err)
 	}
@@ -2684,7 +2692,7 @@ func (e *WorkflowExecutor) updateIngressNodeStatus(workflowID primitive.ObjectID
 		},
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}
@@ -2832,7 +2840,7 @@ func (e *WorkflowExecutor) SyncWorkflowStatuses(ctx context.Context, userID prim
 					"updated_at": time.Now(),
 				},
 			}
-			_, err = database.WorkflowColl.UpdateOne(ctx, filter, update)
+			_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 			if err != nil {
 				e.logger.WithError(err).Warnf("Failed to update workflow %s status", workflow.ID.Hex())
 			} else {
@@ -2865,6 +2873,11 @@ func (e *WorkflowExecutor) CleanupWorkflowResources(ctx context.Context, workflo
 	if err := config.RequireCommunityExecution(); err != nil {
 		return err
 	}
+	release, leaseErr := AcquireLegacyWorkflowOperation(ctx, workflow.ID, userID)
+	if leaseErr != nil {
+		return leaseErr
+	}
+	defer release()
 	e.logger.WithFields(logrus.Fields{
 		"workflow_id":   workflow.ID.Hex(),
 		"workflow_name": workflow.Name,
@@ -3191,6 +3204,11 @@ func (e *WorkflowExecutor) CleanupDeletedNodes(ctx context.Context, workflow *mo
 	if err := config.RequireCommunityExecution(); err != nil {
 		return err
 	}
+	release, leaseErr := AcquireLegacyWorkflowOperation(ctx, workflow.ID, userID)
+	if leaseErr != nil {
+		return leaseErr
+	}
+	defer release()
 	if len(deletedNodes) == 0 {
 		return nil
 	}

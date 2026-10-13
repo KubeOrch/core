@@ -62,6 +62,16 @@ func (s *BuildService) StartBuild(ctx context.Context, req models.StartBuildRequ
 	if err := config.RequireCommunityExecution(); err != nil {
 		return nil, err
 	}
+	if req.WorkflowID != "" {
+		id, err := primitive.ObjectIDFromHex(req.WorkflowID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid workflow ID")
+		}
+		workflow, err := GetWorkflowByID(id)
+		if err != nil || workflow.OwnerID != userID {
+			return nil, fmt.Errorf("workflow not found")
+		}
+	}
 	// Parse registry ID
 	registryID, err := primitive.ObjectIDFromHex(req.RegistryID)
 	if err != nil {

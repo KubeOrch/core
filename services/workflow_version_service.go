@@ -39,6 +39,14 @@ type VersionsResponse struct {
 
 // CreateVersion creates a new version in the workflow_versions collection
 func CreateVersion(input CreateVersionInput) (*models.WorkflowVersionDoc, error) {
+	release, leaseErr := AcquireLegacyWorkflowOperation(context.Background(), input.WorkflowID, input.UserID)
+	if leaseErr != nil {
+		return nil, leaseErr
+	}
+	defer release()
+	if _, err := GetWorkflowByID(input.WorkflowID); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -73,7 +81,7 @@ func CreateVersion(input CreateVersionInput) (*models.WorkflowVersionDoc, error)
 	// Update the workflow's current_version field
 	_, err = database.WorkflowColl.UpdateOne(
 		ctx,
-		bson.M{"_id": input.WorkflowID},
+		LegacyWorkflowFilter(bson.M{"_id": input.WorkflowID}),
 		bson.M{
 			"$set": bson.M{
 				"current_version": nextVersion,
@@ -95,12 +103,12 @@ func getNextVersionNumber(ctx context.Context, workflowID primitive.ObjectID) (i
 	filter := bson.M{"workflow_id": workflowID}
 
 	var latestVersion models.WorkflowVersionDoc
-	err := database.WorkflowVersionColl.FindOne(ctx, filter, opts).Decode(&latestVersion)
+	err := database.WorkflowVersionColl.FindOne(ctx, LegacyWorkflowFilter(filter), opts).Decode(&latestVersion)
 
 	if err == mongo.ErrNoDocuments {
 		// No versions exist yet, check if there are embedded versions to migrate
 		var workflow models.Workflow
-		err = database.WorkflowColl.FindOne(ctx, bson.M{"_id": workflowID}).Decode(&workflow)
+		err = database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(bson.M{"_id": workflowID})).Decode(&workflow)
 		if err != nil {
 			return 0, err
 		}
@@ -123,7 +131,7 @@ func GetVersions(workflowID primitive.ObjectID, page, limit int) (*VersionsRespo
 	filter := bson.M{"workflow_id": workflowID}
 
 	// Get total count
-	total, err := database.WorkflowVersionColl.CountDocuments(ctx, filter)
+	total, err := database.WorkflowVersionColl.CountDocuments(ctx, LegacyWorkflowFilter(filter))
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +145,7 @@ func GetVersions(workflowID primitive.ObjectID, page, limit int) (*VersionsRespo
 		SetSkip(int64(skip)).
 		SetLimit(int64(limit))
 
-	cursor, err := database.WorkflowVersionColl.Find(ctx, filter, opts)
+	cursor, err := database.WorkflowVersionColl.Find(ctx, LegacyWorkflowFilter(filter), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +181,7 @@ func GetVersionByNumber(workflowID primitive.ObjectID, versionNum int) (*models.
 	}
 
 	var version models.WorkflowVersionDoc
-	err := database.WorkflowVersionColl.FindOne(ctx, filter).Decode(&version)
+	err := database.WorkflowVersionColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&version)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, errors.New("version not found")
@@ -218,7 +226,7 @@ func UpdateVersionMetadata(workflowID primitive.ObjectID, versionNum int, input 
 
 	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
 	var version models.WorkflowVersionDoc
-	err := database.WorkflowVersionColl.FindOneAndUpdate(ctx, filter, bson.M{"$set": updates}, opts).Decode(&version)
+	err := database.WorkflowVersionColl.FindOneAndUpdate(ctx, LegacyWorkflowFilter(filter), bson.M{"$set": updates}, opts).Decode(&version)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, errors.New("version not found")
@@ -231,6 +239,11 @@ func UpdateVersionMetadata(workflowID primitive.ObjectID, versionNum int, input 
 
 // RestoreVersion restores a workflow to a previous version, creating a new version
 func RestoreVersion(workflowID primitive.ObjectID, versionNum int, userID primitive.ObjectID) (*models.WorkflowVersionDoc, error) {
+	release, leaseErr := AcquireLegacyWorkflowOperation(context.Background(), workflowID, userID)
+	if leaseErr != nil {
+		return nil, leaseErr
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -269,7 +282,7 @@ func RestoreVersion(workflowID primitive.ObjectID, versionNum int, userID primit
 	// Update the workflow with the restored nodes/edges and new current_version
 	_, err = database.WorkflowColl.UpdateOne(
 		ctx,
-		bson.M{"_id": workflowID},
+		LegacyWorkflowFilter(bson.M{"_id": workflowID}),
 		bson.M{
 			"$set": bson.M{
 				"nodes":           sourceVersion.Nodes,
@@ -299,6 +312,12 @@ func CompareVersions(workflowID primitive.ObjectID, v1, v2 int) (*models.Version
 		return nil, err
 	}
 
+	return CompareVersionDocuments(version1, version2), nil
+}
+
+// CompareVersionDocuments compares already-authorized version snapshots.
+func CompareVersionDocuments(version1, version2 *models.WorkflowVersionDoc) *models.VersionDiff {
+	v1, v2 := version1.Version, version2.Version
 	diff := &models.VersionDiff{
 		FromVersion:   v1,
 		ToVersion:     v2,
@@ -386,7 +405,7 @@ func CompareVersions(workflowID primitive.ObjectID, v1, v2 int) (*models.Version
 		}
 	}
 
-	return diff, nil
+	return diff
 }
 
 // nodesEqual checks if two nodes are equal using deep comparison
@@ -410,7 +429,7 @@ func GetLatestVersion(workflowID primitive.ObjectID) (*models.WorkflowVersionDoc
 	opts := options.FindOne().SetSort(bson.D{{Key: "version", Value: -1}})
 
 	var version models.WorkflowVersionDoc
-	err := database.WorkflowVersionColl.FindOne(ctx, filter, opts).Decode(&version)
+	err := database.WorkflowVersionColl.FindOne(ctx, LegacyWorkflowFilter(filter), opts).Decode(&version)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, errors.New("no versions found")
@@ -423,12 +442,21 @@ func GetLatestVersion(workflowID primitive.ObjectID) (*models.WorkflowVersionDoc
 
 // MigrateEmbeddedVersions migrates embedded versions from a workflow to the separate collection
 func MigrateEmbeddedVersions(workflowID primitive.ObjectID) error {
+	parent, err := GetWorkflowByID(workflowID)
+	if err != nil {
+		return err
+	}
+	release, leaseErr := AcquireLegacyWorkflowOperation(context.Background(), workflowID, parent.OwnerID)
+	if leaseErr != nil {
+		return leaseErr
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	// Get workflow with embedded versions
 	var workflow models.Workflow
-	err := database.WorkflowColl.FindOne(ctx, bson.M{"_id": workflowID}).Decode(&workflow)
+	err = database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(bson.M{"_id": workflowID})).Decode(&workflow)
 	if err != nil {
 		return err
 	}
@@ -462,7 +490,7 @@ func MigrateEmbeddedVersions(workflowID primitive.ObjectID) error {
 	// Remove embedded versions from workflow document
 	_, err = database.WorkflowColl.UpdateOne(
 		ctx,
-		bson.M{"_id": workflowID},
+		LegacyWorkflowFilter(bson.M{"_id": workflowID}),
 		bson.M{"$unset": bson.M{"versions": ""}},
 	)
 
@@ -474,9 +502,9 @@ func UpdateVersionRunStatus(versionID primitive.ObjectID, runID primitive.Object
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	_, err := database.WorkflowVersionColl.UpdateOne(
+	result, err := database.WorkflowVersionColl.UpdateOne(
 		ctx,
-		bson.M{"_id": versionID},
+		LegacyWorkflowFilter(bson.M{"_id": versionID}),
 		bson.M{
 			"$set": bson.M{
 				"run_id":     runID,
@@ -484,5 +512,11 @@ func UpdateVersionRunStatus(versionID primitive.ObjectID, runID primitive.Object
 			},
 		},
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if result.MatchedCount != 1 {
+		return errors.New("version not found")
+	}
+	return nil
 }

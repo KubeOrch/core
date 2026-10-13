@@ -2299,6 +2299,1102 @@ paths:
         "404": { $ref: "#/components/responses/APIError" }
         "502": { $ref: "#/components/responses/APIError" }
         "503": { $ref: "#/components/responses/APIError" }
+  /api/workspaces/{workspaceId}/workflows:
+    get:
+      tags:
+      - Workflows
+      operationId: listWorkspaceWorkflows
+      summary: List workspace workflow definitions
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Workflows
+      operationId: createWorkspaceWorkflow
+      summary: Create a detached workspace workflow
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              properties:
+                name: &id002
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description: &id001
+                  type: string
+      responses:
+        '201':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/legacy:
+    get:
+      tags:
+      - Workflows
+      operationId: listOwnedLegacyWorkflowsForMigration
+      summary: List original-owner Community workflows and pending same-target migrations
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Migration
+        requires owner/admin target membership plus original legacy ownership. No
+        target is inferred. Pending migrations stay hidden from both APIs and can
+        only resume to the same target. Close legacy SSE streams and finish active
+        runs before migration. No Kubernetes resources are deleted.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/migrate:
+    post:
+      tags:
+      - Workflows
+      operationId: migrateWorkspaceWorkflow
+      summary: Explicitly migrate an owned Community workflow
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Migration
+        requires owner/admin target membership plus original legacy ownership. No
+        target is inferred. Pending migrations stay hidden from both APIs and can
+        only resume to the same target. Close legacy SSE streams and finish active
+        runs before migration. No Kubernetes resources are deleted.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - workflow_id
+              properties:
+                workflow_id:
+                  type: string
+                  pattern: ^[a-fA-F0-9]{24}$
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}:
+    get:
+      tags:
+      - Workflows
+      operationId: getWorkspaceWorkflow
+      summary: Read a workspace workflow
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    put:
+      tags:
+      - Workflows
+      operationId: updateWorkspaceWorkflow
+      summary: Update a workspace workflow
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id003
+              type: object
+              additionalProperties: false
+              properties:
+                name: *id002
+                description: *id001
+                nodes:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - type
+                    - position
+                    - data
+                    properties:
+                      id: *id001
+                      type: *id001
+                      position:
+                        type: object
+                        properties:
+                          x:
+                            type: number
+                          y:
+                            type: number
+                      data:
+                        type: object
+                        additionalProperties: true
+                edges:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - source
+                    - target
+                    properties:
+                      id: *id001
+                      source: *id001
+                      target: *id001
+                      sourceHandle: *id001
+                      targetHandle: *id001
+                      type: *id001
+                status:
+                  type: string
+                  enum:
+                  - draft
+                  - published
+                  - archived
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    delete:
+      tags:
+      - Workflows
+      operationId: deleteWorkspaceWorkflow
+      summary: Soft delete a workspace workflow definition
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/clone:
+    post:
+      tags:
+      - Workflows
+      operationId: cloneWorkspaceWorkflow
+      summary: Clone a workspace definition
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              properties:
+                name: *id002
+      responses:
+        '201':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/save:
+    post:
+      tags:
+      - Workflows
+      operationId: saveWorkspaceWorkflow
+      summary: Save a workspace graph without cluster mutations
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id003
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/status:
+    put:
+      tags:
+      - Workflows
+      operationId: changeWorkspaceWorkflowStatus
+      summary: Publish or archive a definition without cluster mutations
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id003
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/runs:
+    get:
+      tags:
+      - Workflows
+      operationId: listWorkspaceWorkflowRuns
+      summary: Read workspace-isolated historical runs
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/run:
+    post:
+      tags:
+      - Workflows
+      operationId: runWorkspaceWorkflow
+      summary: Workspace cluster binding required
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
+        workspace_cluster_migration_required until cluster/environment/namespace authorization
+        is implemented; no legacy executor or watch is started.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace
+            ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/status/stream:
+    get:
+      tags:
+      - Workflows
+      operationId: streamWorkspaceWorkflowStatus
+      summary: Workspace cluster binding required
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
+        workspace_cluster_migration_required until cluster/environment/namespace authorization
+        is implemented; no legacy executor or watch is started.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace
+            ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/nodes/{nodeId}/diagnostics:
+    get:
+      tags:
+      - Workflows
+      operationId: diagnoseWorkspaceWorkflowNode
+      summary: Workspace cluster binding required
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
+        workspace_cluster_migration_required until cluster/environment/namespace authorization
+        is implemented; no legacy executor or watch is started.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: path
+        name: nodeId
+        required: true
+        schema: *id001
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace
+            ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/nodes/{nodeId}/fix-template/{fixType}:
+    get:
+      tags:
+      - Workflows
+      operationId: getWorkspaceWorkflowFixTemplate
+      summary: Workspace cluster binding required
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
+        workspace_cluster_migration_required until cluster/environment/namespace authorization
+        is implemented; no legacy executor or watch is started.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: path
+        name: nodeId
+        required: true
+        schema: *id001
+      - in: path
+        name: fixType
+        required: true
+        schema: *id001
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace
+            ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/nodes/{nodeId}/fix:
+    post:
+      tags:
+      - Workflows
+      operationId: fixWorkspaceWorkflowNode
+      summary: Workspace cluster binding required
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
+        workspace_cluster_migration_required until cluster/environment/namespace authorization
+        is implemented; no legacy executor or watch is started.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: path
+        name: nodeId
+        required: true
+        schema: *id001
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace
+            ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/versions:
+    get:
+      tags:
+      - Workflows
+      operationId: listWorkspaceWorkflowVersions
+      summary: Read atomic workflow snapshots
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 1
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Workflows
+      operationId: createWorkspaceWorkflowVersion
+      summary: Create an atomic workflow snapshot
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id004
+              type: object
+              additionalProperties: false
+              properties:
+                name: *id001
+                tag: *id001
+                description: *id001
+      responses:
+        '201':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/versions/{version}:
+    get:
+      tags:
+      - Workflows
+      operationId: getWorkspaceWorkflowVersion
+      summary: Read one authorized workflow snapshot
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    put:
+      tags:
+      - Workflows
+      operationId: updateWorkspaceWorkflowVersion
+      summary: Update snapshot metadata
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id004
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/versions/{version}/restore:
+    post:
+      tags:
+      - Workflows
+      operationId: restoreWorkspaceWorkflowVersion
+      summary: Restore a snapshot and create a new atomic version
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/{id}/versions/compare:
+    get:
+      tags:
+      - Workflows
+      operationId: compareWorkspaceWorkflowVersions
+      summary: Compare authorized workspace versions
+      description: Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request.
+        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
+        are detached from legacy clusters. Version history is limited to 100 snapshots
+        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema: *id001
+      - in: query
+        name: v1
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: v2
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+
 components:
   securitySchemes:
     apiTokenAuth:

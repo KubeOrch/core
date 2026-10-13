@@ -94,7 +94,7 @@ func searchWorkflows(ctx context.Context, userID primitive.ObjectID, query strin
 			"status":      1,
 		})
 
-	cursor, err := database.WorkflowColl.Find(ctx, filter, opts)
+	cursor, err := database.WorkflowColl.Find(ctx, LegacyWorkflowFilter(filter), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func searchResources(ctx context.Context, userID primitive.ObjectID, query strin
 
 	// Case-insensitive regex search on name and namespace
 	filter := bson.M{
-		"userId": userID,
+		"userId":    userID,
 		"deletedAt": bson.M{"$exists": false},
 		"$or": []bson.M{
 			{"name": bson.M{"$regex": query, "$options": "i"}},

@@ -46,20 +46,20 @@ type ResourceWatcherConfig struct {
 
 // GVR mappings for common resource types
 var resourceGVRMap = map[string]schema.GroupVersionResource{
-	"deployment":  {Group: "apps", Version: "v1", Resource: "deployments"},
-	"service":     {Group: "", Version: "v1", Resource: "services"},
-	"statefulset": {Group: "apps", Version: "v1", Resource: "statefulsets"},
-	"daemonset":   {Group: "apps", Version: "v1", Resource: "daemonsets"},
-	"job":         {Group: "batch", Version: "v1", Resource: "jobs"},
-	"cronjob":     {Group: "batch", Version: "v1", Resource: "cronjobs"},
-	"ingress":     {Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"},
-	"configmap":   {Group: "", Version: "v1", Resource: "configmaps"},
-	"secret":      {Group: "", Version: "v1", Resource: "secrets"},
+	"deployment":            {Group: "apps", Version: "v1", Resource: "deployments"},
+	"service":               {Group: "", Version: "v1", Resource: "services"},
+	"statefulset":           {Group: "apps", Version: "v1", Resource: "statefulsets"},
+	"daemonset":             {Group: "apps", Version: "v1", Resource: "daemonsets"},
+	"job":                   {Group: "batch", Version: "v1", Resource: "jobs"},
+	"cronjob":               {Group: "batch", Version: "v1", Resource: "cronjobs"},
+	"ingress":               {Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"},
+	"configmap":             {Group: "", Version: "v1", Resource: "configmaps"},
+	"secret":                {Group: "", Version: "v1", Resource: "secrets"},
 	"pvc":                   {Group: "", Version: "v1", Resource: "persistentvolumeclaims"},
 	"persistentvolumeclaim": {Group: "", Version: "v1", Resource: "persistentvolumeclaims"},
-	"pod":         {Group: "", Version: "v1", Resource: "pods"},
-	"replicaset":  {Group: "apps", Version: "v1", Resource: "replicasets"},
-	"hpa":         {Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers"},
+	"pod":                   {Group: "", Version: "v1", Resource: "pods"},
+	"replicaset":            {Group: "apps", Version: "v1", Resource: "replicasets"},
+	"hpa":                   {Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers"},
 }
 
 // NewResourceWatcher creates a new generic resource watcher
@@ -541,7 +541,7 @@ func (rw *ResourceWatcher) extractPVCStatus(resource *unstructured.Unstructured)
 	case "Lost":
 		state = "Lost"
 		message = "Volume has been lost"
-	// "Pending" is handled by default values
+		// "Pending" is handled by default values
 	}
 
 	return map[string]interface{}{
@@ -662,7 +662,7 @@ func (rw *ResourceWatcher) updateWorkflowStatus(status map[string]interface{}) e
 		},
 	}
 
-	result, err := database.WorkflowColl.UpdateOne(ctx, filter, update)
+	result, err := database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return fmt.Errorf("failed to update workflow: %w", err)
 	}

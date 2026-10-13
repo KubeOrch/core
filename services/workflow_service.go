@@ -16,6 +16,9 @@ import (
 
 // CreateWorkflow creates a new workflow
 func CreateWorkflow(workflow *models.Workflow) error {
+	if !workflow.WorkspaceID.IsZero() {
+		return errors.New("scoped workflow requires workspace service")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -71,7 +74,7 @@ func GetWorkflowByID(id primitive.ObjectID) (*models.Workflow, error) {
 	var workflow models.Workflow
 	filter := bson.M{"_id": id, "deleted_at": nil}
 
-	err := database.WorkflowColl.FindOne(ctx, filter).Decode(&workflow)
+	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, errors.New("workflow not found")
@@ -95,7 +98,7 @@ func UpdateWorkflow(id primitive.ObjectID, updates bson.M) (*models.Workflow, er
 
 	var workflow models.Workflow
 	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
-	err := database.WorkflowColl.FindOneAndUpdate(ctx, filter, update, opts).Decode(&workflow)
+	err := database.WorkflowColl.FindOneAndUpdate(ctx, LegacyWorkflowFilter(filter), update, opts).Decode(&workflow)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, errors.New("workflow not found")
@@ -131,7 +134,7 @@ func ListWorkflows(ownerID primitive.ObjectID) ([]models.Workflow, error) {
 		"deleted_at": nil,
 	}
 
-	cursor, err := database.WorkflowColl.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "updated_at", Value: -1}}))
+	cursor, err := database.WorkflowColl.Find(ctx, LegacyWorkflowFilter(filter), options.Find().SetSort(bson.D{{Key: "updated_at", Value: -1}}))
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +166,7 @@ func DeleteWorkflow(id primitive.ObjectID) error {
 		},
 	}
 
-	result, err := database.WorkflowColl.UpdateOne(ctx, filter, update)
+	result, err := database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return err
 	}
@@ -181,6 +184,10 @@ func CloneWorkflow(id primitive.ObjectID, newName string, ownerID primitive.Obje
 	original, err := GetWorkflowByID(id)
 	if err != nil {
 		return nil, err
+	}
+
+	if original.OwnerID != ownerID {
+		return nil, errors.New("workflow not found")
 	}
 
 	// Create new workflow with copied data
@@ -217,7 +224,7 @@ func UpdateWorkflowStatus(id primitive.ObjectID, status models.WorkflowStatus) e
 		},
 	}
 
-	result, err := database.WorkflowColl.UpdateOne(ctx, filter, update)
+	result, err := database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return err
 	}
@@ -231,6 +238,15 @@ func UpdateWorkflowStatus(id primitive.ObjectID, status models.WorkflowStatus) e
 
 // RecordWorkflowRun records a workflow execution
 func RecordWorkflowRun(run *models.WorkflowRun) error {
+	workflow, err := GetWorkflowByID(run.WorkflowID)
+	if err != nil {
+		return err
+	}
+	release, leaseErr := AcquireLegacyWorkflowOperation(context.Background(), run.WorkflowID, workflow.OwnerID)
+	if leaseErr != nil {
+		return leaseErr
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -259,7 +275,7 @@ func RecordWorkflowRun(run *models.WorkflowRun) error {
 		updateDoc["$inc"].(bson.M)["failure_count"] = 1
 	}
 
-	_, err = database.WorkflowColl.UpdateOne(ctx, updateFilter, updateDoc)
+	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(updateFilter), updateDoc)
 	return err
 }
 
@@ -271,7 +287,7 @@ func GetWorkflowRuns(workflowID primitive.ObjectID, limit int) ([]models.Workflo
 	filter := bson.M{"workflow_id": workflowID}
 	opts := options.Find().SetSort(bson.D{{Key: "started_at", Value: -1}}).SetLimit(int64(limit))
 
-	cursor, err := database.WorkflowRunColl.Find(ctx, filter, opts)
+	cursor, err := database.WorkflowRunColl.Find(ctx, LegacyWorkflowFilter(filter), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +325,7 @@ func GetRecentWorkflows(ownerID primitive.ObjectID, limit int) ([]models.Workflo
 			"versions": 0,
 		})
 
-	cursor, err := database.WorkflowColl.Find(ctx, filter, opts)
+	cursor, err := database.WorkflowColl.Find(ctx, LegacyWorkflowFilter(filter), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +353,7 @@ func GetWorkflowsByUserAndCluster(ownerID primitive.ObjectID, clusterID string) 
 		"cluster_id": clusterID,
 	}
 
-	cursor, err := database.WorkflowColl.Find(ctx, filter)
+	cursor, err := database.WorkflowColl.Find(ctx, LegacyWorkflowFilter(filter))
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +409,7 @@ func UpdateWorkflowDeploymentImage(workflowID primitive.ObjectID, imageRef strin
 		},
 	}
 
-	result, err := database.WorkflowColl.UpdateOne(ctx, filter, update)
+	result, err := database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
 	if err != nil {
 		return err
 	}
