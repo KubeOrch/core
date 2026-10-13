@@ -20,7 +20,11 @@ type inventoryAccess struct {
 	namespace              string
 }
 
-func (a inventoryAccess) WorkspaceID() primitive.ObjectID { return a.workspace }
+func (a inventoryAccess) WorkspaceID() primitive.ObjectID               { return a.workspace }
+func (a inventoryAccess) AllowsEnvironment(env primitive.ObjectID) bool { return env == a.environment }
+func (a inventoryAccess) AllowsDesiredState(env primitive.ObjectID, state map[string]any) bool {
+	return a.AllowsEnvironment(env)
+}
 func (a inventoryAccess) AllowsNamespace(env primitive.ObjectID, ns string) bool {
 	return env == a.environment && ns == a.namespace
 }
@@ -52,6 +56,29 @@ func (s inventorySources) ListObservationSources(ctx context.Context, w, env, be
 type inventoryEnvironments struct {
 	environment models.Environment
 	application models.Application
+}
+
+type countedInventoryEnvironments struct {
+	inventoryEnvironments
+	lookups int
+}
+
+func (e *countedInventoryEnvironments) GetEnvironment(ctx context.Context, w, id primitive.ObjectID) (*models.Environment, error) {
+	e.lookups++
+	return e.inventoryEnvironments.GetEnvironment(ctx, w, id)
+}
+
+func TestInventoryExplicitEnvironmentGrantDenialDoesNotResolveExistence(t *testing.T) {
+	f := newObserveFixture(t)
+	a := inventoryAccess{f.registration.WorkspaceID, f.registration.EnvironmentID, "team-a"}
+	denied := primitive.NewObjectID()
+	environments := &countedInventoryEnvironments{inventoryEnvironments: inventoryEnvironments{environment: models.Environment{ID: denied, WorkspaceID: a.workspace}}}
+	svc := services.NewClusterInventoryService(inventorySources{f.agents, []primitive.ObjectID{f.registration.ID}}, environments, f.service)
+	for _, id := range []primitive.ObjectID{denied, primitive.NewObjectID()} {
+		_, err := svc.List(context.Background(), a, id, "", 25)
+		require.ErrorIs(t, err, services.ErrInventoryNotFound)
+	}
+	require.Zero(t, environments.lookups, "denied selection must not query environment existence")
 }
 
 func (e inventoryEnvironments) GetEnvironment(_ context.Context, w, id primitive.ObjectID) (*models.Environment, error) {
@@ -96,6 +123,10 @@ func TestClusterInventoryCurrentSourceGrantsAndApplicationOwnership(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, mapped.Items, 1)
 	require.Equal(t, "web", mapped.Items[0].Name)
+	spoofed := environments
+	spoofed.application.DesiredState = map[string]any{"applicationId": primitive.NewObjectID().Hex()}
+	_, err = services.NewClusterInventoryService(sources, spoofed, f.service).Application(ctx, access, f.registration.ID, app.ID)
+	require.ErrorIs(t, err, services.ErrInventoryNotFound)
 	detail, err := svc.Resource(ctx, access, f.registration.ID, mapped.Items[0].ID)
 	require.NoError(t, err)
 	require.Equal(t, "web", detail.Name)

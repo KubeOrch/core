@@ -18,7 +18,9 @@ var ErrInventoryInvalid = errors.New("invalid inventory selection")
 // Each source is authorized by its actual environment AND namespace.
 type InventoryAccess interface {
 	WorkspaceID() primitive.ObjectID
+	AllowsEnvironment(primitive.ObjectID) bool
 	AllowsNamespace(primitive.ObjectID, string) bool
+	AllowsDesiredState(primitive.ObjectID, map[string]any) bool
 }
 type ClusterInventoryStore interface {
 	ListObservationSources(context.Context, primitive.ObjectID, primitive.ObjectID, primitive.ObjectID, int) ([]models.AgentRegistration, error)
@@ -68,6 +70,10 @@ func (s *ClusterInventoryService) List(ctx context.Context, access InventoryAcce
 		return out, ErrInventoryInvalid
 	}
 	if !environment.IsZero() {
+		// Reject an unauthorized selection before proving whether it exists.
+		if !access.AllowsEnvironment(environment) {
+			return out, ErrInventoryNotFound
+		}
 		env, err := s.environments.GetEnvironment(ctx, access.WorkspaceID(), environment)
 		if err != nil {
 			return out, err
@@ -214,7 +220,10 @@ func (s *ClusterInventoryService) Application(ctx context.Context, access Invent
 	if err != nil {
 		return models.ObservedInventory{}, err
 	}
-	if app == nil || app.ID != application || app.WorkspaceID.Hex() != out.Cluster.WorkspaceID || app.EnvironmentID.Hex() != out.Cluster.EnvironmentID {
+	if app == nil || app.ID != application || app.WorkspaceID.Hex() != out.Cluster.WorkspaceID || app.EnvironmentID.Hex() != out.Cluster.EnvironmentID || !access.AllowsDesiredState(app.EnvironmentID, app.DesiredState) {
+		return models.ObservedInventory{}, ErrInventoryNotFound
+	}
+	if identity, present := app.DesiredState["applicationId"]; present && identity != app.ID.Hex() {
 		return models.ObservedInventory{}, ErrInventoryNotFound
 	}
 	filtered := []models.ObservedResource{}

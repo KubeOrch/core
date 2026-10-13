@@ -17,7 +17,11 @@ import (
 
 type mongoInventoryAccess struct{ workspace, environment primitive.ObjectID }
 
-func (a mongoInventoryAccess) WorkspaceID() primitive.ObjectID { return a.workspace }
+func (a mongoInventoryAccess) WorkspaceID() primitive.ObjectID             { return a.workspace }
+func (a mongoInventoryAccess) AllowsEnvironment(e primitive.ObjectID) bool { return e == a.environment }
+func (a mongoInventoryAccess) AllowsDesiredState(e primitive.ObjectID, state map[string]any) bool {
+	return a.AllowsEnvironment(e)
+}
 func (a mongoInventoryAccess) AllowsNamespace(e primitive.ObjectID, ns string) bool {
 	return e == a.environment && ns == "apps"
 }

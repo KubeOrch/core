@@ -27,6 +27,10 @@ environment, then selects objects carrying all three canonical
 `kubeorch.io/application-id` labels in the authorized namespace. Missing labels
 produce no mapping; names never substitute for ownership. The application
 detail page links to this inventory selection.
+Explicit environment selections are checked against grants before any existence
+lookup. Application mappings also require the same authoritative desired-state
+namespace visibility as application reads; denied and missing selections both
+return the same not-found response.
 
 Session and API-token reads share current membership/environment/namespace
 authorization. The persisted registration and observation keys join workspace,

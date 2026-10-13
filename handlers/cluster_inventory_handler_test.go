@@ -33,7 +33,10 @@ func (s handlerInventorySources) ListObservationSources(ctx context.Context, w, 
 	return rows, nil
 }
 
-type handlerInventoryEnvironments struct{ workspace, environment primitive.ObjectID }
+type handlerInventoryEnvironments struct {
+	workspace, environment primitive.ObjectID
+	application            *models.Application
+}
 
 func (e handlerInventoryEnvironments) GetEnvironment(_ context.Context, w, id primitive.ObjectID) (*models.Environment, error) {
 	if w != e.workspace || id != e.environment {
@@ -41,7 +44,10 @@ func (e handlerInventoryEnvironments) GetEnvironment(_ context.Context, w, id pr
 	}
 	return &models.Environment{ID: id, WorkspaceID: w}, nil
 }
-func (e handlerInventoryEnvironments) GetApplication(context.Context, primitive.ObjectID, primitive.ObjectID) (*models.Application, error) {
+func (e handlerInventoryEnvironments) GetApplication(_ context.Context, workspace, application primitive.ObjectID) (*models.Application, error) {
+	if e.application != nil && e.application.ID == application && e.application.WorkspaceID == workspace {
+		return e.application, nil
+	}
 	return nil, services.ErrInventoryNotFound
 }
 
@@ -67,7 +73,8 @@ func TestInventoryHTTPNamespaceTokenScopesAndDurableDisconnect(t *testing.T) {
 	observations := services.NewAgentObservationService(agents, repositories.NewMemoryAgentObservationStore())
 	_, err = observations.Ingest(ctx, session.ID, credential, models.AgentObservationBatch{WorkspaceID: w.Hex(), EnvironmentID: e.Hex(), Capability: "observe", Sequence: 1, Events: []models.AgentObservationEvent{{Type: "ADDED", Object: models.AgentObservedObject{GroupVersion: "v1", Resource: "pods", Namespace: "apps", Name: "web", Fields: map[string]any{"phase": "Running", "data": "private-secret"}}}}})
 	require.NoError(t, err)
-	h := ClusterInventoryHandler{Service: services.NewClusterInventoryService(handlerInventorySources{agents, []models.AgentRegistration{a, denied}}, handlerInventoryEnvironments{w, e}, observations), Agents: service}
+	deniedApplication := &models.Application{ID: primitive.NewObjectID(), WorkspaceID: w, EnvironmentID: e, DesiredState: map[string]any{"nodes": []any{map[string]any{"type": "configmap", "data": map[string]any{"manifest": map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"namespace": "private"}}}}}}}
+	h := ClusterInventoryHandler{Service: services.NewClusterInventoryService(handlerInventorySources{agents, []models.AgentRegistration{a, denied}}, handlerInventoryEnvironments{workspace: w, environment: e, application: deniedApplication}, observations), Agents: service}
 	role := models.MembershipRoleViewer
 	scope := &models.ResourceAccessScope{Environments: []models.EnvironmentNamespaceGrant{{EnvironmentID: e.Hex(), Namespaces: []string{"apps"}}}}
 	var token *models.APIToken
@@ -110,6 +117,12 @@ func TestInventoryHTTPNamespaceTokenScopesAndDurableDisconnect(t *testing.T) {
 	var inventory models.ObservedInventory
 	require.NoError(t, json.Unmarshal(resources.Body.Bytes(), &inventory))
 	require.Len(t, inventory.Items, 1)
+	for _, id := range []primitive.ObjectID{deniedApplication.ID, primitive.NewObjectID()} {
+		require.Equal(t, 404, request("GET", root+"/"+a.ID.Hex()+"/resources?applicationId="+id.Hex()).Code)
+	}
+	for _, id := range []primitive.ObjectID{primitive.NewObjectID(), primitive.NewObjectID()} {
+		require.Equal(t, 404, request("GET", root+"?environmentId="+id.Hex()).Code)
+	}
 	detail := request("GET", root+"/"+a.ID.Hex()+"/resources/"+inventory.Items[0].ID)
 	require.Equal(t, 200, detail.Code)
 	require.Contains(t, detail.Body.String(), "web")
