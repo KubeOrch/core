@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
 	"regexp"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -403,9 +406,9 @@ func (h *ResourcesHandler) GetDeploymentPods(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"parent":  resource,
-		childKey:  children,
-		"count":   len(children),
+		"parent": resource,
+		childKey: children,
+		"count":  len(children),
 	})
 }
 
@@ -597,7 +600,7 @@ func (h *ResourcesHandler) StreamPodLogs(c *gin.Context) {
 	zeroTailLines := int64(0)
 	followOptions := &corev1.PodLogOptions{
 		Container:  container,
-		Follow:     true,           // Follow for new logs
+		Follow:     true, // Follow for new logs
 		Timestamps: true,
 		TailLines:  &zeroTailLines, // 0 = no historical replay, only new logs
 	}
@@ -684,14 +687,28 @@ var upgrader = websocket.Upgrader{
 		if gin.Mode() == gin.DebugMode {
 			return true
 		}
-		// In production, validate origin against allowed list
-		// TODO: Load allowed origins from configuration
-		origin := r.Header.Get("Origin")
-		// For now, deny all in production mode to be secure by default
-		// Configure allowed origins in production environment
-		logrus.WithField("origin", origin).Warn("WebSocket origin validation: denying by default in production mode")
-		return false
+		origins := r.Header.Values("Origin")
+		return len(origins) == 1 && terminalOriginAllowed(origins[0], viper.GetString("CORS_ALLOWED_ORIGINS"))
 	},
+}
+
+// Browser origins contain only scheme and authority. Exact configured matches
+// keep Community release terminals usable without accepting wildcard, opaque,
+// credential-bearing or lookalike origins.
+func terminalOriginAllowed(origin, configured string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return false
+	}
+	if configured == "" {
+		configured = "http://localhost:3001"
+	}
+	for _, allowed := range strings.Split(configured, ",") {
+		if strings.TrimSpace(allowed) == origin {
+			return true
+		}
+	}
+	return false
 }
 
 // TerminalMessage represents WebSocket messages for terminal communication
@@ -727,7 +744,7 @@ func (t *TerminalSession) Read(p []byte) (int, error) {
 	// Log the input for debugging
 	t.logger.WithFields(map[string]interface{}{
 		"data_len": len(data),
-		"copied": n,
+		"copied":   n,
 	}).Debug("Read input from channel")
 
 	return n, nil
@@ -940,7 +957,7 @@ func (h *ResourcesHandler) HandleTerminalSession(c *gin.Context) {
 			}
 
 			h.logger.WithFields(map[string]interface{}{
-				"type": termMsg.Type,
+				"type":     termMsg.Type,
 				"data_len": len(termMsg.Data),
 			}).Debug("Received terminal message")
 
@@ -1165,4 +1182,3 @@ func (h *ResourcesHandler) StreamResourceStatus(c *gin.Context) {
 	// Relay events from broadcaster
 	h.relaySSEEvents(c, resourceID, eventChan)
 }
-

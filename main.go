@@ -140,7 +140,7 @@ func main() {
 			logrus.Fatalf("Invalid agent TLS configuration: %v", err)
 		}
 		agentStore := repositories.NewAgentRegistrationRepository()
-		agentRouter := routes.NewAgentMTLSRouter(services.NewAgentRegistrationService(agentStore), services.NewAgentObservationService(agentStore, repositories.NewAgentObservationRepository(database.Database)), services.NewAgentCostService(agentStore, costTasks))
+		agentRouter := routes.NewAgentMTLSRouter(services.NewAgentRegistrationService(agentStore), services.NewAgentObservationService(agentStore, repositories.NewAgentObservationRepository(database.Database)), services.NewAgentCostService(agentStore, costTasks).WithConnections(repositories.NewIntegrationConnectionRepository()))
 		agentSrv = &http.Server{Addr: addr, Handler: agentRouter, TLSConfig: tlsConf, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 		go func() {
 			if err := agentSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
