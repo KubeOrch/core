@@ -41,6 +41,7 @@ func TestMongoWorkspaceBuildClaimsCancelExpiryAndPublicationAreFenced(t *testing
 	require.ErrorIs(t, err, mongo.ErrNoDocuments)
 	require.ErrorIs(t, repo.Heartbeat(ctx, job.ID, "wrong", "running"), ErrBuildConflict)
 	require.NoError(t, repo.Heartbeat(ctx, job.ID, "worker-one", "running"))
+	require.ErrorIs(t, repo.Cancel(ctx, w, a, job.ID, claimed.Revision+1), ErrBuildConflict)
 	require.NoError(t, repo.Cancel(ctx, w, a, job.ID, claimed.Revision))
 	require.ErrorIs(t, repo.Stage(ctx, job.ID, "worker-one", "push"), ErrBuildConflict)
 	require.ErrorIs(t, repo.ImageReady(ctx, job.ID, "worker-one", "registry/image@sha256:abc", "sha256:abc"), ErrBuildConflict)
@@ -76,4 +77,18 @@ func TestMongoWorkspaceBuildClaimsCancelExpiryAndPublicationAreFenced(t *testing
 	require.ErrorIs(t, repo.Finish(ctx, third.ID, "worker-four", "completed", nil, ""), ErrBuildConflict)
 	_, err = repo.ClaimPublication(ctx, w, a, third.ID, "worker-five", true, 1)
 	require.ErrorIs(t, err, mongo.ErrNoDocuments)
+	fourth := *job
+	fourth.ID = primitive.NewObjectID()
+	fourth.CreationKey = "request-four"
+	require.NoError(t, repo.Create(ctx, &fourth))
+	fourthClaim, err := repo.Claim(ctx, "worker-six")
+	require.NoError(t, err)
+	require.NoError(t, repo.Cancel(ctx, w, a, fourth.ID, fourthClaim.Revision))
+	_, err = repo.Collection.UpdateOne(ctx, bson.M{"_id": fourth.ID}, bson.M{"$set": bson.M{"lease_until": time.Now().Add(-time.Minute)}})
+	require.NoError(t, err)
+	require.NoError(t, repo.RecoverExpired(ctx))
+	recovered, err := repo.Get(ctx, w, a, fourth.ID)
+	require.NoError(t, err)
+	require.Equal(t, "cancelled", recovered.Status)
+	require.Equal(t, "cancelled", recovered.FailureCode)
 }

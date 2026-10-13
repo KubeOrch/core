@@ -1,6 +1,6 @@
 # Confined Community builds
 
-Builds belong to a saved workspace application and deployment component. Start,
+Builds belong to a saved workspace application and image-bearing workload component. Start,
 cancel and publication retry require a current unrestricted owner/admin session;
 API tokens cannot use these endpoints. Read sessions require current application
 environment/namespace grants. Hosted mode refuses source execution at the service
@@ -29,8 +29,9 @@ does not establish production-container driver support.
 
 The approved origin is an operator trust boundary: Git certificate validation
 remains enabled, optional CA files are trusted operator input, HTTPS redirects
-are disabled, and URL userinfo/query/fragment/encoded paths are rejected. Git runs
-with an empty home/config, no credential helpers, no hooks or submodules, and no
+are disabled, and URL userinfo/query/fragment/encoded paths are rejected. Explicit
+custom CA bundles use Git's OpenSSL backend on Windows with verification enabled.
+Git runs with an empty home/config, no credential helpers, no hooks or submodules, and no
 alternate protocols. Only the requested full commit is accepted. A bounded bare
 repository is exported as regular files into one owned snapshot. Traversal,
 links, special files, submodules and platform path aliases are refused.
@@ -74,3 +75,4 @@ updates the live application/workflow or applies the Plan.
 `BUILD_LIVE_FIXTURE_DIR` and `BUILD_LIVE_DOCKER_HOST` to exercise actual controlled
 HTTPS Git, native Docker build/push and independent registry manifest reads. No
 external source credentials or live deployment authority are required.
+

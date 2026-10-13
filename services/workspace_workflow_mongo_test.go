@@ -60,7 +60,7 @@ func TestWorkspaceWorkflowMongoIsolationMigrationAndLimits(t *testing.T) {
 	_, err = (&ImportService{}).ApplyImport(ctx, &models.ApplyImportRequest{WorkflowID: w.ID.Hex()}, owner)
 	require.Error(t, err)
 	_, err = (&BuildService{}).StartBuild(ctx, models.StartBuildRequest{WorkflowID: w.ID.Hex()}, owner)
-	require.ErrorContains(t, err, "workflow not found")
+	require.ErrorIs(t, err, ErrLegacyBuildRetired)
 	search, err := searchWorkflows(ctx, owner, "workspace A")
 	require.NoError(t, err)
 	require.Empty(t, search)

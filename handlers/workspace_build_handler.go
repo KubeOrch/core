@@ -259,7 +259,7 @@ func (h *WorkspaceBuildHandler) fail(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrBuildUnavailable):
 		api.WriteProblem(c, 403, "build_unavailable", "Build unavailable", "Community execution and an explicitly configured confined build driver are required.")
 	case errors.Is(err, services.ErrInvalidBuildRequest):
-		api.WriteProblem(c, 400, "invalid_build_request", "Invalid build request", "Provide a saved deployment component, exact application revision, pinned HTTPS source, bounded relative paths and stored registry reference.")
+		api.WriteProblem(c, 400, "invalid_build_request", "Invalid build request", "Provide a saved workload component, exact application revision, pinned HTTPS source, bounded relative paths and stored registry reference.")
 	case errors.Is(err, services.ErrBuildAuthorization), errors.Is(err, mongo.ErrNoDocuments):
 		api.WriteProblem(c, 404, "resource_not_found", "Resource not found", "The requested authorized build resource was not found.")
 	case errors.Is(err, repositories.ErrBuildConflict):
