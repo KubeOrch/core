@@ -510,16 +510,17 @@ func applicationResponse(application models.Application) (models.ApplicationResp
 		return models.ApplicationResponse{}, fmt.Errorf("normalize persisted desired state: %v", err)
 	}
 	return models.ApplicationResponse{
-		ID:            application.ID.Hex(),
-		WorkspaceID:   application.WorkspaceID.Hex(),
-		EnvironmentID: application.EnvironmentID.Hex(),
-		Name:          application.Name,
-		Description:   application.Description,
-		DesiredState:  desiredState,
-		Status:        status,
-		ArchivedAt:    application.ArchivedAt,
-		CreatedAt:     application.CreatedAt,
-		UpdatedAt:     application.UpdatedAt,
+		AuthorizationRevision: application.AuthorizationRevision,
+		ID:                    application.ID.Hex(),
+		WorkspaceID:           application.WorkspaceID.Hex(),
+		EnvironmentID:         application.EnvironmentID.Hex(),
+		Name:                  application.Name,
+		Description:           application.Description,
+		DesiredState:          desiredState,
+		Status:                status,
+		ArchivedAt:            application.ArchivedAt,
+		CreatedAt:             application.CreatedAt,
+		UpdatedAt:             application.UpdatedAt,
 	}, nil
 }
 

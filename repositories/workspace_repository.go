@@ -354,7 +354,7 @@ func (r *WorkspaceRepository) ListMembershipsForUser(
 }
 
 func authorizedWorkspaceFilter(workspaceID, actorID primitive.ObjectID, roles []models.MembershipRole) bson.M {
-	return bson.M{
+	filter := bson.M{
 		"_id": workspaceID,
 		"memberships": bson.M{"$elemMatch": bson.M{
 			"user_id": actorID,
@@ -362,6 +362,8 @@ func authorizedWorkspaceFilter(workspaceID, actorID primitive.ObjectID, roles []
 			"role":    bson.M{"$in": roles},
 		}},
 	}
+	requireNoBuildPublication(filter)
+	return filter
 }
 
 func membershipMutationFilter(
@@ -388,6 +390,7 @@ func membershipMutationFilter(
 	if requiresAdditionalOwner {
 		filter["owner_count"] = bson.M{"$gt": 1}
 	}
+	requireNoBuildPublication(filter)
 	return filter
 }
 

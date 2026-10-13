@@ -107,16 +107,17 @@ type EnvironmentResponse struct {
 }
 
 type ApplicationResponse struct {
-	ID            string            `json:"id"`
-	WorkspaceID   string            `json:"workspaceId"`
-	EnvironmentID string            `json:"environmentId"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description,omitempty"`
-	DesiredState  map[string]any    `json:"desiredState"`
-	Status        ApplicationStatus `json:"status"`
-	ArchivedAt    *time.Time        `json:"archivedAt,omitempty"`
-	CreatedAt     time.Time         `json:"createdAt"`
-	UpdatedAt     time.Time         `json:"updatedAt"`
+	AuthorizationRevision int64             `json:"authorizationRevision"`
+	ID                    string            `json:"id"`
+	WorkspaceID           string            `json:"workspaceId"`
+	EnvironmentID         string            `json:"environmentId"`
+	Name                  string            `json:"name"`
+	Description           string            `json:"description,omitempty"`
+	DesiredState          map[string]any    `json:"desiredState"`
+	Status                ApplicationStatus `json:"status"`
+	ArchivedAt            *time.Time        `json:"archivedAt,omitempty"`
+	CreatedAt             time.Time         `json:"createdAt"`
+	UpdatedAt             time.Time         `json:"updatedAt"`
 }
 
 type EnvironmentListResponse struct {

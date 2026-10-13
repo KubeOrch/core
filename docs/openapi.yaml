@@ -4836,6 +4836,11 @@ components:
       type: object
       required: [id, workspaceId, environmentId, name, desiredState, status, createdAt, updatedAt]
       properties:
+        authorizationRevision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Current canonical application revision. Build submissions must compare this value before starting.
         id:
           $ref: "#/components/schemas/ResourceId"
         workspaceId:
@@ -4994,7 +4999,7 @@ components:
 
     ReleaseSource:
       type: string
-      enum: [external-ci, manual]
+      enum: [external-ci, manual, managed-build]
 
     Release:
       type: object
@@ -5006,7 +5011,7 @@ components:
           required: [sourceReference]
         - properties:
             source:
-              enum: [manual]
+              enum: [manual, managed-build]
       properties:
         id:
           $ref: "#/components/schemas/ResourceId"

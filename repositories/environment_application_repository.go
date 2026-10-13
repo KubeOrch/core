@@ -232,9 +232,11 @@ func (r *EnvironmentApplicationRepository) UpdateApplication(
 ) (*models.Application, error) {
 	updates["updated_at"] = time.Now().UTC()
 	var application models.Application
+	filter := applicationAuthorizationFilter(ctx, workspaceID, applicationID)
+	requireNoBuildPublication(filter)
 	err := r.applications.FindOneAndUpdate(
 		ctx,
-		applicationAuthorizationFilter(ctx, workspaceID, applicationID),
+		filter,
 		bson.M{"$set": updates, "$inc": bson.M{"authorization_revision": 1}},
 		options.FindOneAndUpdate().SetReturnDocument(options.After),
 	).Decode(&application)
@@ -251,6 +253,7 @@ func (r *EnvironmentApplicationRepository) ArchiveApplication(
 ) (*models.Application, error) {
 	var application models.Application
 	filter := applicationAuthorizationFilter(ctx, workspaceID, applicationID)
+	requireNoBuildPublication(filter)
 	filter["archived_at"] = bson.M{"$exists": false}
 	err := r.applications.FindOneAndUpdate(
 		ctx,

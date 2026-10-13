@@ -9,8 +9,9 @@ import (
 type ReleaseSource string
 
 const (
-	ReleaseSourceExternalCI ReleaseSource = "external-ci"
-	ReleaseSourceManual     ReleaseSource = "manual"
+	ReleaseSourceExternalCI   ReleaseSource = "external-ci"
+	ReleaseSourceManual       ReleaseSource = "manual"
+	ReleaseSourceManagedBuild ReleaseSource = "managed-build"
 )
 
 type ArtifactSource struct {
@@ -101,5 +102,5 @@ type ReleaseListResponse struct {
 }
 
 func (s ReleaseSource) IsValid() bool {
-	return s == ReleaseSourceExternalCI || s == ReleaseSourceManual
+	return s == ReleaseSourceExternalCI || s == ReleaseSourceManual || s == ReleaseSourceManagedBuild
 }

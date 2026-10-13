@@ -28,6 +28,7 @@ func (r *WorkspaceRepository) SetMembershipAccessScope(ctx context.Context, work
 		bson.M{"$elemMatch": bson.M{"user_id": actor, "status": models.MembershipStatusActive, "role": bson.M{"$in": bson.A{models.MembershipRoleOwner, models.MembershipRoleAdmin}}, "access_scope": nil}},
 		bson.M{"$elemMatch": target},
 	}}}
+	requireNoBuildPublication(filter)
 	now := time.Now().UTC()
 	update := bson.M{"$inc": bson.M{"memberships.$[member].access_scope_revision": 1}, "$set": bson.M{"memberships.$[member].updated_at": now, "updated_at": now}}
 	if scope == nil {
