@@ -133,6 +133,24 @@ func (s *AgentObservationService) Get(ctx context.Context, workspace, environmen
 	if sessionErr != nil || registrationErr != nil {
 		return state, ErrAgentPersistence
 	}
+	// Stored observations are historical evidence, not a grant. Recheck the
+	// durable source/session on every read, including after another Core
+	// instance revokes or narrows the source. Never return removed objects.
+	validScope := sessionOK && registrationOK && reg.WorkspaceID == workspace && reg.EnvironmentID == environment && session.WorkspaceID == workspace && session.EnvironmentID == environment && session.RegistrationID == registration && reg.Namespace != "" && session.Namespace == reg.Namespace
+	if !validScope || reg.Status != models.AgentActive || session.RevokedAt != nil || (reg.CurrentSessionID != primitive.NilObjectID && reg.CurrentSessionID != state.SessionID) || !observationContains(reg.Capabilities, "observe") || !observationContains(session.Capabilities, "observe") {
+		state.Objects = []models.AgentObservedObject{}
+		state.Connected = false
+		state.Stale = true
+		return state, nil
+	}
+	allowed := effectiveAgentResources(session.Resources, reg.Resources)
+	filtered := make([]models.AgentObservedObject, 0, len(state.Objects))
+	for _, object := range state.Objects {
+		if object.Namespace == reg.Namespace && observationManagedScopeAllowed(object, workspace, environment) && observationResourceAllowed(object.GroupVersion, object.Resource) && sessionObservationResourceAllowed(allowed, object.GroupVersion, object.Resource) {
+			filtered = append(filtered, RedactAgentObservedObject(object, object.ObservedAt))
+		}
+	}
+	state.Objects = filtered
 	state.Stale = s.now().Sub(state.ReceivedAt) > s.staleAfter
 	state.Connected = sessionOK && registrationOK && reg.Status == models.AgentActive && (reg.CurrentSessionID == primitive.NilObjectID || reg.CurrentSessionID == state.SessionID) && session.RevokedAt == nil && session.ExpiresAt.After(s.now()) && observationContains(reg.Capabilities, "observe") && observationContains(session.Capabilities, "observe") && reg.WorkspaceID == workspace && reg.EnvironmentID == environment && !state.Stale
 	if !state.Connected {
@@ -218,4 +236,23 @@ func sessionObservationResourceAllowed(resources []models.AgentResource, groupVe
 		}
 	}
 	return false
+}
+
+// Namespace discovery may include workloads explicitly managed by another
+// environment/workspace in that physical namespace. Their canonical ownership
+// is an additional boundary; absence of managed labels leaves the namespace
+// grant as the authority for ordinary unmanaged observations.
+func observationManagedScopeAllowed(object models.AgentObservedObject, workspace, environment primitive.ObjectID) bool {
+	for _, label := range []struct{ key, expected string }{
+		{"kubeorch.io/workspace-id", workspace.Hex()}, {"kubeorch_io_workspace_id", workspace.Hex()},
+		{"kubeorch.io/environment-id", environment.Hex()}, {"kubeorch_io_environment_id", environment.Hex()},
+	} {
+		if value, present := object.Labels[label.key]; present && value != label.expected {
+			return false
+		}
+	}
+	if value, present := object.Annotations["kubeorch.io/environment-id"]; present && value != environment.Hex() {
+		return false
+	}
+	return true
 }
