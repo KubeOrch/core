@@ -82,7 +82,8 @@ func channelDTO(ch models.NotificationChannel) NotificationChannelResponse {
 	if !ch.WorkspaceID.IsZero() {
 		workspaceID = ch.WorkspaceID.Hex()
 	}
-	return NotificationChannelResponse{ID: ch.ID, UserID: ch.UserID, WorkspaceID: workspaceID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Revision: ch.Revision, CredentialsConfigured: ch.EncryptedConfig != "", RequiresCredentialReplacement: ch.EncryptedConfig == "", CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt}
+	replace := ch.EncryptedConfig == "" || len(ch.Config) > 0
+	return NotificationChannelResponse{ID: ch.ID, UserID: ch.UserID, WorkspaceID: workspaceID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Revision: ch.Revision, CredentialsConfigured: !replace, RequiresCredentialReplacement: replace, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt}
 }
 func channelBinding(ch models.NotificationChannel) string {
 	return "notification:v1:" + ch.ID.Hex() + ":" + ch.UserID.Hex() + ":" + ch.WorkspaceID.Hex() + ":" + string(ch.Type)

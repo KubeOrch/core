@@ -64,6 +64,8 @@ func TestNotificationEncryptionAndBinding(t *testing.T) {
 	_, err = NewNotificationChannelService(nil, UnconfiguredCredentialCipher{}).open(ch)
 	require.ErrorIs(t, err, ErrChannelEncryption)
 	ch.Config = values
+	require.True(t, channelDTO(ch).RequiresCredentialReplacement)
+	require.False(t, channelDTO(ch).CredentialsConfigured)
 	_, err = s.open(ch)
 	require.ErrorIs(t, err, ErrChannelLegacy)
 	ch.EncryptedConfig = ""
