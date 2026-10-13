@@ -25,8 +25,11 @@ func (h *ResourcesHandler) CreateTerminalTicket(c *gin.Context) {
 		return
 	}
 	var req terminalTicketRequest
-	if c.Request.Body != nil {
-		_ = c.ShouldBindJSON(&req)
+	if c.Request.Body != nil && c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid terminal request"})
+			return
+		}
 	}
 	if req.Method == "" {
 		req.Method = "exec"
@@ -39,10 +42,11 @@ func (h *ResourcesHandler) CreateTerminalTicket(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Resource not found"})
 		return
 	}
-	ticket, expires, err := services.GetTerminalTicketService().Issue(userID, id, req.Method)
+	ticket, expires, err := services.GetTerminalTicketService().IssueContext(c.Request.Context(), userID, id, req.Method)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create terminal session"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Terminal session storage is unavailable. Please retry later."})
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusCreated, gin.H{"ticket": ticket, "expiresAt": expires})
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/KubeOrch/core/pkg/applier"
 	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/pkg/validator"
+	"github.com/KubeOrch/core/utils/config"
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -21,11 +22,11 @@ import (
 
 // WorkflowExecutor handles workflow execution
 type WorkflowExecutor struct {
-	clusterService   *KubernetesClusterService
-	registryService  *RegistryService
-	templateEngine   *template.Engine
-	validator        *validator.ResourceValidator
-	logger           *logrus.Logger
+	clusterService  *KubernetesClusterService
+	registryService *RegistryService
+	templateEngine  *template.Engine
+	validator       *validator.ResourceValidator
+	logger          *logrus.Logger
 }
 
 // NewWorkflowExecutor creates a new workflow executor
@@ -34,11 +35,11 @@ func NewWorkflowExecutor() *WorkflowExecutor {
 	templatesDir := filepath.Join(".", "templates")
 
 	return &WorkflowExecutor{
-		clusterService:   NewKubernetesClusterService(),
-		registryService:  GetRegistryService(),
-		templateEngine:   template.NewEngine(templatesDir),
-		validator:        validator.NewResourceValidator(),
-		logger:           logrus.New(),
+		clusterService:  NewKubernetesClusterService(),
+		registryService: GetRegistryService(),
+		templateEngine:  template.NewEngine(templatesDir),
+		validator:       validator.NewResourceValidator(),
+		logger:          logrus.New(),
 	}
 }
 
@@ -56,6 +57,9 @@ func toSlice(v interface{}) []interface{} {
 
 // ExecuteWorkflow executes a workflow with optional runtime data (e.g., secret values)
 func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primitive.ObjectID, userID primitive.ObjectID, runtimeData map[string]interface{}) (*models.WorkflowRun, error) {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return nil, err
+	}
 	// Get workflow
 	workflow, err := GetWorkflowByID(workflowID)
 	if err != nil {
@@ -901,8 +905,8 @@ func (e *WorkflowExecutor) prepareIngressTemplateValues(node *models.WorkflowNod
 	var pathsSlice []interface{}
 	if rawPaths, exists := ingressData["paths"]; exists {
 		e.logger.WithFields(logrus.Fields{
-			"node_id":     node.ID,
-			"paths_type":  fmt.Sprintf("%T", rawPaths),
+			"node_id":    node.ID,
+			"paths_type": fmt.Sprintf("%T", rawPaths),
 		}).Info("Debug: Raw paths data from ingressData")
 
 		// Handle both primitive.A (MongoDB BSON) and []interface{} types
@@ -925,9 +929,9 @@ func (e *WorkflowExecutor) prepareIngressTemplateValues(node *models.WorkflowNod
 		var templatePaths []map[string]interface{}
 		for i, p := range pathsSlice {
 			e.logger.WithFields(logrus.Fields{
-				"node_id":       node.ID,
-				"path_index":    i,
-				"path_type":     fmt.Sprintf("%T", p),
+				"node_id":    node.ID,
+				"path_index": i,
+				"path_type":  fmt.Sprintf("%T", p),
 			}).Info("Debug: Processing path entry")
 
 			// Convert path data from primitive.M to map[string]interface{} if needed
@@ -2858,6 +2862,9 @@ func (e *WorkflowExecutor) SyncWorkflowStatuses(ctx context.Context, userID prim
 
 // CleanupWorkflowResources deletes all Kubernetes resources created by a workflow
 func (e *WorkflowExecutor) CleanupWorkflowResources(ctx context.Context, workflow *models.Workflow, userID primitive.ObjectID) error {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return err
+	}
 	e.logger.WithFields(logrus.Fields{
 		"workflow_id":   workflow.ID.Hex(),
 		"workflow_name": workflow.Name,
@@ -3181,14 +3188,17 @@ func (e *WorkflowExecutor) deletePluginNode(ctx context.Context, manifestApplier
 
 // CleanupDeletedNodes deletes Kubernetes resources for specific nodes that were removed from a workflow
 func (e *WorkflowExecutor) CleanupDeletedNodes(ctx context.Context, workflow *models.Workflow, deletedNodes []models.WorkflowNode, userID primitive.ObjectID) error {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return err
+	}
 	if len(deletedNodes) == 0 {
 		return nil
 	}
 
 	e.logger.WithFields(logrus.Fields{
-		"workflow_id":     workflow.ID.Hex(),
-		"workflow_name":   workflow.Name,
-		"deleted_count":   len(deletedNodes),
+		"workflow_id":   workflow.ID.Hex(),
+		"workflow_name": workflow.Name,
+		"deleted_count": len(deletedNodes),
 	}).Info("Starting cleanup of deleted workflow nodes")
 
 	// Get cluster for this workflow

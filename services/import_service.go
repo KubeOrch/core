@@ -10,6 +10,7 @@ import (
 
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
+	"github.com/KubeOrch/core/utils/config"
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -60,6 +61,9 @@ func SetImportService(svc *ImportService) {
 
 // AnalyzeImport analyzes the import source and returns suggested nodes
 func (s *ImportService) AnalyzeImport(ctx context.Context, req *models.ImportRequest) (*models.ImportAnalysis, error) {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return nil, err
+	}
 	var content []byte
 	var filename string
 	var repoPath string
@@ -419,6 +423,9 @@ type AnalyzeImportResult struct {
 
 // TryFastImport attempts a fast import (direct file fetch) and returns nil if clone is needed
 func (s *ImportService) TryFastImport(ctx context.Context, req *models.ImportRequest) (*models.ImportAnalysis, error) {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return nil, err
+	}
 	// File imports are always fast
 	if req.Source == models.ImportSourceFile {
 		return s.AnalyzeImport(ctx, req)
@@ -497,6 +504,9 @@ func (s *ImportService) processAnalysis(analysis *models.ImportAnalysis, req *mo
 
 // StartAsyncImport creates an import session and starts async analysis
 func (s *ImportService) StartAsyncImport(ctx context.Context, req *models.ImportRequest, userID primitive.ObjectID) (*models.ImportSession, error) {
+	if err := config.RequireCommunityExecution(); err != nil {
+		return nil, err
+	}
 	session := &models.ImportSession{
 		UserID:    userID,
 		Source:    req.Source,
@@ -521,6 +531,9 @@ func (s *ImportService) StartAsyncImport(ctx context.Context, req *models.Import
 
 // ExecuteAsyncImport runs the import analysis in the background with streaming logs
 func (s *ImportService) ExecuteAsyncImport(sessionID primitive.ObjectID, req *models.ImportRequest) {
+	if config.RequireCommunityExecution() != nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 

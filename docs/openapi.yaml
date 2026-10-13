@@ -1,4 +1,6 @@
 openapi: 3.0.3
+x-kubeorch-deployment-modes: [community, hosted]
+x-kubeorch-hosted-unavailable-route-families: [workflows, clusters, resources, builds, import, dashboard, search, registries, admin/registries, alerts, notifications, user-notifications, metrics]
 info:
   title: KubeOrch Core API
   description: REST API for the KubeOrch Kubernetes workflow orchestration platform.
@@ -50,6 +52,31 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/runtime-capabilities:
+    get:
+      tags: [Auth]
+      summary: Read deployment availability for the authenticated session
+      description: Session JWT only; API tokens are not accepted. Captured at process startup and returned with Cache-Control no-store. Hosted mode closes all legacy route families listed here before authentication or WebSocket upgrade; scoped workspace APIs keep their own authorization and execution gates. See docs/HOSTED_SAFETY.md.
+      operationId: getRuntimeCapabilities
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-required-scopes: [session:identity]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Deployment availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deploymentMode, unavailableLegacySurfaces]
+                properties:
+                  deploymentMode: { type: string, enum: [community, hosted] }
+                  unavailableLegacySurfaces:
+                    type: array
+                    items: { type: string }
+        "401": { $ref: "#/components/responses/APIError" }
   /api/workspaces/{workspaceId}/audit-events:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -1488,7 +1515,7 @@ paths:
     post:
       tags: [Resources]
       summary: Exchange a bearer JWT for a single-use terminal WebSocket ticket
-      description: Returns an opaque ticket valid for two minutes. The ticket is bound to the authenticated user, resource, terminal audience, and exec method, and is consumed exactly once during WebSocket upgrade. JWTs in query parameters are rejected.
+      description: Community only; hosted returns 403 hosted_surface_unavailable. Returns an opaque ticket valid for two minutes. Only its SHA-256 hash and user/resource/audience/exec bindings are stored in shared MongoDB. An atomic compare-and-set permits exactly one use across replicas; expiry is enforced in the predicate independent of TTL cleanup. A ticket authenticates only GET /api/resources/{id}/exec/terminal with WebSocket upgrade headers; resource access is rechecked before upgrading. JWT query parameters and ambiguous ticket/bearer combinations are rejected. Database failures return no credentials and never use local fallback storage.
       operationId: createTerminalSessionTicket
       x-stability-level: beta
       x-kubeorch-workspace-boundary: identity
@@ -1525,6 +1552,10 @@ paths:
                   expiresAt: { type: string, format: date-time }
         "401": { $ref: "#/components/responses/APIError" }
         "404": { $ref: "#/components/responses/APIError" }
+
+        "400": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
 
   /api/builds/start:
     post:

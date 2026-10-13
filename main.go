@@ -63,6 +63,12 @@ func main() {
 	if err := database.Connect(); err != nil {
 		logrus.Fatalf("Failed to connect to MongoDB: %v", err)
 	}
+	ticketIndexCtx, ticketIndexCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := repositories.NewTerminalTicketRepository(database.Database).EnsureIndexes(ticketIndexCtx); err != nil {
+		ticketIndexCancel()
+		logrus.Fatalf("Failed to create terminal ticket indexes: %v", err)
+	}
+	ticketIndexCancel()
 	costTasks := repositories.NewAgentCostTaskRepository(database.Database)
 	indexCtx, indexCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	if err := costTasks.EnsureIndexes(indexCtx); err != nil {
@@ -98,11 +104,14 @@ func main() {
 
 	// Start cluster health monitor with 60 second interval
 	healthMonitor := services.NewClusterHealthMonitor(60 * time.Second)
-	healthMonitor.Start()
 
 	// Start alert evaluator with 60 second interval
 	alertEvaluator := services.NewAlertEvaluator(60 * time.Second)
-	alertEvaluator.Start()
+	mode, _ := config.GetDeploymentMode() // Validated by Load and SetupRouter.
+	if mode == config.DeploymentCommunity {
+		healthMonitor.Start()
+		alertEvaluator.Start()
+	}
 
 	// Resource sync monitor disabled - real-time watchers now handle status updates
 	// resourceSyncMonitor := services.NewResourceSyncMonitor(5 * time.Minute)
@@ -144,7 +153,7 @@ func main() {
 	go func() {
 		logrus.Infof("Starting KubeOrch server on port %s in %s mode...", port, ginMode)
 		logrus.Info("MongoDB connection established")
-		logrus.Info("Cluster health monitor started (60s interval)")
+		logrus.Infof("Deployment mode: %s", mode)
 		logrus.Info("First user to register will automatically become admin")
 
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

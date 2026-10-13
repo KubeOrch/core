@@ -7,14 +7,31 @@ import (
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 func AuthMiddleware() gin.HandlerFunc {
+	return AuthMiddlewareWithTerminalTickets(services.GetTerminalTicketService())
+}
+
+// Injecting the ticket service permits route-level validation without global
+// credential-store mutation. Production always uses the Mongo-backed service.
+func AuthMiddlewareWithTerminalTickets(tickets *services.TerminalTicketService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var tokenString string
-		if ticket := c.Query("ticket"); ticket != "" {
+		query := c.Request.URL.Query()
+		if _, present := query["token"]; present {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Bearer tokens must be supplied in the Authorization header"})
+			return
+		}
+		if values, present := query["ticket"]; present {
+			if c.FullPath() != "/v1/api/resources/:id/exec/terminal" || c.Request.Method != http.MethodGet || !websocket.IsWebSocketUpgrade(c.Request) || len(values) != 1 || values[0] == "" || c.GetHeader("Authorization") != "" {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid terminal session"})
+				return
+			}
+			ticket := values[0]
 			// WebSocket browsers cannot set Authorization headers. Consume an opaque
 			// ticket bound to this resource before allowing the upgrade.
 			resourceID, err := primitive.ObjectIDFromHex(c.Param("id"))
@@ -23,7 +40,7 @@ func AuthMiddleware() gin.HandlerFunc {
 				c.Abort()
 				return
 			}
-			claimsUser, err := services.GetTerminalTicketService().ConsumeForResource(ticket, resourceID, services.TerminalTicketAudience, "exec")
+			claimsUser, err := tickets.ConsumeForResourceContext(c.Request.Context(), ticket, resourceID, services.TerminalTicketAudience, "exec")
 			if err != nil {
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired terminal session"})
 				c.Abort()
@@ -34,9 +51,8 @@ func AuthMiddleware() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		if c.Query("token") != "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Bearer tokens must be supplied in the Authorization header"})
-			c.Abort()
+		if c.FullPath() == "/v1/api/resources/:id/exec/terminal" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "A terminal session ticket is required"})
 			return
 		}
 
