@@ -1,10 +1,25 @@
 package models
 
 import (
+	"encoding/json"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
+
+// ObjectID is a fixed-length array, so encoding/json does not honor omitempty
+// for its zero value. Preserve Community JSON and expose only real assignment.
+func (w Workflow) MarshalJSON() ([]byte, error) {
+	type workflowAlias Workflow
+	var workspace *primitive.ObjectID
+	if !w.WorkspaceID.IsZero() {
+		workspace = &w.WorkspaceID
+	}
+	return json.Marshal(struct {
+		workflowAlias
+		WorkspaceID *primitive.ObjectID `json:"workspace_id,omitempty"`
+	}{workflowAlias: workflowAlias(w), WorkspaceID: workspace})
+}
 
 // WorkflowStatus represents the status of a workflow
 type WorkflowStatus string
