@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
@@ -244,6 +243,6 @@ func TestBuildSnapshotRejectsAmbiguousUnsupportedAndSpoofedComponents(t *testing
 	store, _, _ := publicationFixture()
 	_, _, err := buildDesiredSnapshot(&store.application, "absent", "registry.example.com/web@sha256:"+strings.Repeat("b", 64))
 	require.ErrorIs(t, err, ErrBuildPublicationUnavailable)
-	archived := time.Now()
-	store.application.ArchivedAt = &archived
+	_, _, _, _, err = validateReleaseRequest(models.CreateReleaseRequest{ApplicationRevision: "r-test", ArtifactIDs: []string{primitive.NewObjectID().Hex()}, Source: models.ReleaseSource("managed-build")})
+	require.ErrorIs(t, err, ErrInvalidReleaseData)
 }

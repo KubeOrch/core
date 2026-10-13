@@ -328,7 +328,7 @@ func validateReleaseRequest(request models.CreateReleaseRequest) (string, []prim
 		return artifactIDs[i].Hex() < artifactIDs[j].Hex()
 	})
 	source := models.ReleaseSource(strings.ToLower(strings.TrimSpace(string(request.Source))))
-	if !source.IsValid() {
+	if source != models.ReleaseSourceExternalCI && source != models.ReleaseSourceManual {
 		return "", nil, "", "", fmt.Errorf("%w: source must be external-ci or manual", ErrInvalidReleaseData)
 	}
 	sourceReference, err := validateSafeHTTPSReference(request.SourceReference, "sourceReference", source == models.ReleaseSourceExternalCI, ErrInvalidReleaseData)

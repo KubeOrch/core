@@ -157,11 +157,14 @@ func (s *BuildPublicationService) PublishBuild(parent context.Context, p models.
 		if err := s.store.PutDesiredRevision(ctx, desiredRevision); err != nil {
 			return fail(err)
 		}
-		hash, err := releaseRequestHash(p.ApplicationID, receipt.DesiredRevision, []primitive.ObjectID{receipt.ArtifactID}, models.ReleaseSourceManagedBuild, "")
+		hash, err := releaseRequestHash(p.ApplicationID, receipt.DesiredRevision, []primitive.ObjectID{receipt.ArtifactID}, models.ReleaseSourceManual, "")
 		if err != nil {
 			return fail(err)
 		}
-		release := &models.Release{ID: receipt.ReleaseID, WorkspaceID: p.WorkspaceID, ApplicationID: p.ApplicationID, ApplicationRevision: receipt.DesiredRevision, ArtifactIDs: []primitive.ObjectID{receipt.ArtifactID}, Source: models.ReleaseSourceManagedBuild, CreatedBy: p.InitiatedByUserID, CreationKey: "build-" + p.BuildID.Hex(), CreationHash: hash, CreatedAt: receipt.CreatedAt}
+		// The human initiated this registration; the existing Beta Release source
+		// remains manual. The Plan's existing managed-build source identifies the
+		// automated handoff without expanding the Beta Release enum.
+		release := &models.Release{ID: receipt.ReleaseID, WorkspaceID: p.WorkspaceID, ApplicationID: p.ApplicationID, ApplicationRevision: receipt.DesiredRevision, ArtifactIDs: []primitive.ObjectID{receipt.ArtifactID}, Source: models.ReleaseSourceManual, CreatedBy: p.InitiatedByUserID, CreationKey: "build-" + p.BuildID.Hex(), CreationHash: hash, CreatedAt: receipt.CreatedAt}
 		if err := audit("release.created", "attempted", release.ID); err != nil {
 			return fail(err)
 		}

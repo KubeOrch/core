@@ -4999,7 +4999,7 @@ components:
 
     ReleaseSource:
       type: string
-      enum: [external-ci, manual, managed-build]
+      enum: [external-ci, manual]
 
     Release:
       type: object
@@ -5011,7 +5011,7 @@ components:
           required: [sourceReference]
         - properties:
             source:
-              enum: [manual, managed-build]
+              enum: [manual]
       properties:
         id:
           $ref: "#/components/schemas/ResourceId"
@@ -5053,7 +5053,7 @@ components:
           required: [sourceReference]
         - properties:
             source:
-              enum: [manual, managed-build]
+              enum: [manual]
       properties:
         applicationRevision:
           type: string
