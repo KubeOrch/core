@@ -292,54 +292,17 @@ func (s *RegistryService) testConnection(ctx context.Context, registry *models.R
 }
 
 func (s *RegistryService) testDockerHubConnection(ctx context.Context, registry *models.Registry) error {
-	// Docker Hub uses a token-based auth flow
-	// Try the v2 API with basic auth
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://registry-1.docker.io/v2/", nil)
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	auth := base64.StdEncoding.EncodeToString([]byte(registry.Credentials.Username + ":" + registry.Credentials.Password))
-	req.Header.Set("Authorization", "Basic "+auth)
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("connection failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	// 200 or 401 with Www-Authenticate header is expected
-	// Docker Hub returns 401 initially with a Www-Authenticate header to get a token
-	if resp.StatusCode == 200 || resp.StatusCode == 401 {
-		// For a proper test, we'd need to follow the OAuth flow
-		// For now, if we can reach the endpoint, consider it a success
-		return nil
-	}
-
-	return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	return s.testRegistryBearerConnection(ctx, registry, registryBearerProvider{
+		name: "Docker Hub", probe: "https://registry-1.docker.io/v2/",
+		realm: "https://auth.docker.io/token", service: "registry.docker.io",
+	})
 }
 
 func (s *RegistryService) testGHCRConnection(ctx context.Context, registry *models.Registry) error {
-	// GHCR uses basic auth with username and PAT
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://ghcr.io/v2/", nil)
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	auth := base64.StdEncoding.EncodeToString([]byte(registry.Credentials.Username + ":" + registry.Credentials.Password))
-	req.Header.Set("Authorization", "Basic "+auth)
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("connection failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == 200 || resp.StatusCode == 401 {
-		return nil
-	}
-
-	return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	return s.testRegistryBearerConnection(ctx, registry, registryBearerProvider{
+		name: "GHCR", probe: "https://ghcr.io/v2/",
+		realm: "https://ghcr.io/token", service: "ghcr.io",
+	})
 }
 
 func (s *RegistryService) testECRConnection(ctx context.Context, registry *models.Registry) error {
