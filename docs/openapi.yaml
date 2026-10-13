@@ -3937,6 +3937,265 @@ paths:
         "502": { $ref: "#/components/responses/APIError" }
         "503": { $ref: "#/components/responses/APIError" }
 
+  /api/workspaces/{workspaceId}/registries:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [Registries]
+      operationId: listWorkspaceRegistries
+      summary: listWorkspaceRegistries
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryList" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+    post:
+      tags: [Registries]
+      operationId: createWorkspaceRegistry
+      summary: createWorkspaceRegistry
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      x-kubeorch-idempotency: required
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceRegistryRequest" }
+      responses:
+        "201":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryResult" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+
+  /api/workspaces/{workspaceId}/registries/legacy:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [Registries]
+      operationId: listOriginalOwnerRegistries
+      summary: listOriginalOwnerRegistries
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryList" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+
+  /api/workspaces/{workspaceId}/registries/migrate:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    post:
+      tags: [Registries]
+      operationId: migrateWorkspaceRegistry
+      x-kubeorch-idempotency: inherent
+      summary: migrateWorkspaceRegistry
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RegistryRevision"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceRegistryMigrationRequest" }
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryResult" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+
+  /api/workspaces/{workspaceId}/registries/{id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{24}$" }
+    get:
+      tags: [Registries]
+      operationId: getWorkspaceRegistry
+      summary: getWorkspaceRegistry
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistry" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+    put:
+      tags: [Registries]
+      operationId: replaceWorkspaceRegistry
+      x-kubeorch-idempotency: inherent
+      summary: replaceWorkspaceRegistry
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RegistryRevision"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceRegistryRequest" }
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryResult" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+    delete:
+      tags: [Registries]
+      operationId: revokeWorkspaceRegistry
+      x-kubeorch-idempotency: inherent
+      summary: revokeWorkspaceRegistry
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RegistryRevision"
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryMessage" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+
+  /api/workspaces/{workspaceId}/registries/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{24}$" }
+    post:
+      tags: [Registries]
+      operationId: testWorkspaceRegistry
+      summary: testWorkspaceRegistry
+      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes: [registries:manage]
+      security:
+        - bearerAuth: []
+      x-kubeorch-idempotency: required
+      parameters:
+        - $ref: "#/components/parameters/RegistryRevision"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRegistryMessage" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "428": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "502": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+
 components:
   securitySchemes:
     apiTokenAuth:
@@ -3951,6 +4210,12 @@ components:
       description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
+    RegistryRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Exact current registry revision. Zero is accepted only for original-owner legacy replacement or migration.
+      schema: { type: integer, format: int64, minimum: 0 }
     NotificationChannelRevision:
       name: If-Match
       in: header
@@ -4047,6 +4312,82 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    BuildCredentialReference:
+      type: object
+      additionalProperties: false
+      required: [kind, id, revision]
+      properties:
+        kind: { type: string, enum: [registry] }
+        id: { type: string, pattern: "^[0-9a-f]{24}$" }
+        revision: { type: integer, format: int64, minimum: 1 }
+    WorkspaceRegistryRequest:
+      type: object
+      additionalProperties: false
+      required: [name, registryType, credentials]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        registryType: { type: string, enum: [dockerhub, ghcr, custom] }
+        registryUrl: { type: string, description: "Operator-approved custom origin without path, query, fragment or userinfo." }
+        credentials:
+          type: object
+          additionalProperties: false
+          writeOnly: true
+          required: [username, password]
+          properties:
+            username: { type: string, minLength: 1, maxLength: 256, writeOnly: true }
+            password: { type: string, minLength: 1, maxLength: 8192, writeOnly: true }
+    WorkspaceRegistryMigrationRequest:
+      type: object
+      additionalProperties: false
+      required: [id, name, registryType, credentials]
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{24}$" }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        registryType: { type: string, enum: [dockerhub, ghcr, custom] }
+        registryUrl: { type: string }
+        credentials:
+          type: object
+          additionalProperties: false
+          writeOnly: true
+          required: [username, password]
+          properties:
+            username: { type: string, minLength: 1, maxLength: 256, writeOnly: true }
+            password: { type: string, minLength: 1, maxLength: 8192, writeOnly: true }
+    WorkspaceRegistry:
+      type: object
+      additionalProperties: false
+      required: [id, name, registryType, registryUrl, revision, status, isDefault, credentialsConfigured, requiresCredentialReplacement, createdAt, updatedAt]
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{24}$" }
+        workspaceId: { type: string, pattern: "^[0-9a-f]{24}$" }
+        name: { type: string }
+        registryType: { type: string, enum: [dockerhub, ghcr, custom, ecr, gcr, acr] }
+        registryUrl: { type: string }
+        revision: { type: integer, format: int64, minimum: 0 }
+        status: { type: string, enum: [unknown, connected, disconnected, error] }
+        isDefault: { type: boolean, description: Legacy display metadata. Builds require explicit stored references. }
+        credentialsConfigured: { type: boolean }
+        requiresCredentialReplacement: { type: boolean }
+        lastCheck: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WorkspaceRegistryList:
+      type: object
+      additionalProperties: false
+      required: [registries]
+      properties:
+        registries: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/WorkspaceRegistry' } }
+    WorkspaceRegistryResult:
+      type: object
+      additionalProperties: false
+      required: [registry]
+      properties:
+        registry: { $ref: '#/components/schemas/WorkspaceRegistry' }
+    WorkspaceRegistryMessage:
+      type: object
+      properties:
+        status: { type: string }
+        message: { type: string }
     ContextUntrustedText:
       type: object
       required: [value, trust]

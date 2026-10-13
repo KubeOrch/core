@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/KubeOrch/core/models"
@@ -64,6 +63,7 @@ type WorkspaceRegistryService struct {
 	decrypt   CredentialDecryptor
 	authorize func(context.Context, models.RegistryScope) error
 	probe     func(context.Context, models.WorkspaceRegistry, map[string]string) error
+	policy    func(context.Context, models.RegistryScope) (func(), error)
 }
 
 func NewWorkspaceRegistryService(store WorkspaceRegistryStore, cipher CredentialCipher) *WorkspaceRegistryService {
@@ -95,15 +95,49 @@ func configuredWorkspaceRegistries() *WorkspaceRegistryService {
 		}
 		return nil
 	}
+	s.policy = func(ctx context.Context, scope models.RegistryScope) (func(), error) {
+		if scope.WorkspaceID.IsZero() {
+			return func() {}, nil
+		}
+		claim := primitive.NewObjectID()
+		repo := repositories.NewWorkspaceRepository()
+		if err := repo.AcquireBuildPublicationPolicy(ctx, scope.WorkspaceID, scope.UserID, claim); err != nil {
+			if errors.Is(err, repositories.ErrBuildPublicationConflict) {
+				return nil, models.ErrRegistryConflict
+			}
+			return nil, err
+		}
+		return func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = repo.ReleaseBuildPublicationPolicy(cleanup, scope.WorkspaceID, claim)
+		}, nil
+	}
 	return s
 }
 
-var workspaceRegistryOnce sync.Once
-var workspaceRegistryInstance *WorkspaceRegistryService
+// Every management mutation and test is a bounded current-policy critical
+// section. A concurrent membership demotion cannot authorize a stale write.
+func (s *WorkspaceRegistryService) begin(ctx context.Context, scope models.RegistryScope) (context.Context, func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	if err := s.authorize(ctx, scope); err != nil {
+		cancel()
+		return ctx, nil, err
+	}
+	release := func() {}
+	if s.policy != nil {
+		var err error
+		release, err = s.policy(ctx, scope)
+		if err != nil {
+			cancel()
+			return ctx, nil, err
+		}
+	}
+	return ctx, func() { defer cancel(); release() }, nil
+}
 
 func GetWorkspaceRegistryService() *WorkspaceRegistryService {
-	workspaceRegistryOnce.Do(func() { workspaceRegistryInstance = configuredWorkspaceRegistries() })
-	return workspaceRegistryInstance
+	return configuredWorkspaceRegistries()
 }
 func registryBinding(row models.WorkspaceRegistry) string {
 	return "registry:v1:" + row.ID.Hex() + ":" + row.CreatedBy.Hex() + ":" + row.WorkspaceID.Hex() + ":" + string(row.RegistryType) + ":" + row.RegistryURL
@@ -202,9 +236,11 @@ func (s *WorkspaceRegistryService) Get(ctx context.Context, scope models.Registr
 	return workspaceRegistryDTO(row), err
 }
 func (s *WorkspaceRegistryService) Create(ctx context.Context, scope models.RegistryScope, key string, req WorkspaceRegistryRequest) (WorkspaceRegistryResponse, error) {
-	if err := s.authorize(ctx, scope); err != nil {
-		return WorkspaceRegistryResponse{}, err
+	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
+	if policyErr != nil {
+		return WorkspaceRegistryResponse{}, policyErr
 	}
+	defer releasePolicy()
 	if len(key) < 8 || len(key) > 128 {
 		return WorkspaceRegistryResponse{}, ErrRegistryInvalid
 	}
@@ -247,9 +283,11 @@ func (s *WorkspaceRegistryService) Create(ctx context.Context, scope models.Regi
 	return workspaceRegistryDTO(row), nil
 }
 func (s *WorkspaceRegistryService) Update(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64, req WorkspaceRegistryRequest) (WorkspaceRegistryResponse, error) {
-	if err := s.authorize(ctx, scope); err != nil {
-		return WorkspaceRegistryResponse{}, err
+	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
+	if policyErr != nil {
+		return WorkspaceRegistryResponse{}, policyErr
 	}
+	defer releasePolicy()
 	req, err := normalizeRegistryRequest(req)
 	if err != nil {
 		return WorkspaceRegistryResponse{}, err
@@ -281,9 +319,11 @@ func (s *WorkspaceRegistryService) Migrate(ctx context.Context, scope models.Reg
 	if scope.WorkspaceID.IsZero() {
 		return WorkspaceRegistryResponse{}, ErrRegistryInvalid
 	}
-	if err := s.authorize(ctx, scope); err != nil {
-		return WorkspaceRegistryResponse{}, err
+	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
+	if policyErr != nil {
+		return WorkspaceRegistryResponse{}, policyErr
 	}
+	defer releasePolicy()
 	req, err := normalizeRegistryRequest(req)
 	if err != nil {
 		return WorkspaceRegistryResponse{}, err
@@ -316,9 +356,11 @@ func (s *WorkspaceRegistryService) Migrate(ctx context.Context, scope models.Reg
 	return workspaceRegistryDTO(row), nil
 }
 func (s *WorkspaceRegistryService) Revoke(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64) error {
-	if err := s.authorize(ctx, scope); err != nil {
-		return err
+	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
+	if policyErr != nil {
+		return policyErr
 	}
+	defer releasePolicy()
 	row, err := s.store.Find(ctx, scope, id)
 	if err != nil {
 		return err
@@ -338,9 +380,11 @@ func (s *WorkspaceRegistryService) Revoke(ctx context.Context, scope models.Regi
 	return s.store.Swap(ctx, scope, revision, row)
 }
 func (s *WorkspaceRegistryService) Test(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64, key string) error {
-	if err := s.authorize(ctx, scope); err != nil {
-		return err
+	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
+	if policyErr != nil {
+		return policyErr
 	}
+	defer releasePolicy()
 	if len(key) < 8 || len(key) > 128 {
 		return ErrRegistryInvalid
 	}
