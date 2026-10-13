@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type WorkspaceBuildHandler struct {
@@ -190,18 +191,31 @@ func (h *WorkspaceBuildHandler) Cancel(c *gin.Context) {
 	if !ok {
 		return
 	}
+	revision, ok := buildActionRevision(c)
+	if !ok {
+		return
+	}
 	id, err := primitive.ObjectIDFromHex(c.Param("buildId"))
 	if err == nil {
-		err = h.Service.Cancel(c.Request.Context(), auth, app, id)
+		err = h.Service.Cancel(c.Request.Context(), auth, app, id, revision)
 	}
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
-	c.Status(202)
+	job, err := h.Service.Get(c.Request.Context(), auth, app, id)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(202, job)
 }
 func (h *WorkspaceBuildHandler) Publish(c *gin.Context) {
 	auth, app, ok := domainResourceAuthorization(c, "applicationId")
+	if !ok {
+		return
+	}
+	revision, ok := buildActionRevision(c)
 	if !ok {
 		return
 	}
@@ -210,12 +224,29 @@ func (h *WorkspaceBuildHandler) Publish(c *gin.Context) {
 		h.fail(c, mongo.ErrNoDocuments)
 		return
 	}
-	job, err := h.Service.RetryPublication(c.Request.Context(), auth, app, id)
+	job, err := h.Service.RetryPublication(c.Request.Context(), auth, app, id, revision)
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
 	c.JSON(200, job)
+}
+
+func buildActionRevision(c *gin.Context) (int64, bool) {
+	if c.Request.Body != nil {
+		raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 2))
+		if err != nil || len(raw) != 0 {
+			api.WriteProblem(c, 400, "invalid_build_request", "Invalid build request", "This action accepts an empty body only.")
+			return 0, false
+		}
+	}
+	raw := strings.Trim(c.GetHeader("If-Match"), "\"")
+	revision, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || revision < 1 {
+		api.WriteProblem(c, 428, "build_revision_required", "Build revision required", "Provide the current build revision in If-Match.")
+		return 0, false
+	}
+	return revision, true
 }
 func (h *WorkspaceBuildHandler) fail(c *gin.Context, err error) {
 	switch {

@@ -140,11 +140,14 @@ func (s *WorkspaceBuildService) Start(ctx context.Context, a BuildAccess, id pri
 	}
 	found := false
 	for _, n := range nodes {
-		if n.ID == req.ComponentID && n.Type == "deployment" {
+		if n.ID == req.ComponentID && (n.Type == "deployment" || n.Type == "statefulset" || n.Type == "daemonset" || n.Type == "job" || n.Type == "cronjob") {
 			found = true
 		}
 	}
 	if !found {
+		return nil, false, ErrInvalidBuildRequest
+	}
+	if _, _, err = buildDesiredSnapshot(app, req.ComponentID, "registry.example/kubeorch/placeholder@sha256:"+strings.Repeat("0", 64)); err != nil {
 		return nil, false, ErrInvalidBuildRequest
 	}
 	encoded, _ := json.Marshal(struct {
@@ -186,18 +189,34 @@ func (s *WorkspaceBuildService) Start(ctx context.Context, a BuildAccess, id pri
 	return job, false, nil
 }
 func (s *WorkspaceBuildService) Get(ctx context.Context, a BuildAccess, app, id primitive.ObjectID) (*models.WorkspaceBuildJob, error) {
-	if _, err := s.authorizedApplication(ctx, a, app); err != nil {
+	snapshot, err := s.authorizedApplication(ctx, a, app)
+	if err != nil {
 		return nil, err
 	}
-	return s.Jobs.Get(ctx, a.WorkspaceID(), app, id)
+	job, err := s.Jobs.Get(ctx, a.WorkspaceID(), app, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = s.authorizedApplication(models.WithApplicationAuthorization(ctx, *snapshot), a, app); err != nil {
+		return nil, err
+	}
+	return job, nil
 }
 func (s *WorkspaceBuildService) List(ctx context.Context, a BuildAccess, app primitive.ObjectID, limit int, before primitive.ObjectID) ([]models.WorkspaceBuildJob, error) {
-	if _, err := s.authorizedApplication(ctx, a, app); err != nil {
+	snapshot, err := s.authorizedApplication(ctx, a, app)
+	if err != nil {
 		return nil, err
 	}
-	return s.Jobs.List(ctx, a.WorkspaceID(), app, limit, before)
+	jobs, err := s.Jobs.List(ctx, a.WorkspaceID(), app, limit, before)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = s.authorizedApplication(models.WithApplicationAuthorization(ctx, *snapshot), a, app); err != nil {
+		return nil, err
+	}
+	return jobs, nil
 }
-func (s *WorkspaceBuildService) Cancel(ctx context.Context, a BuildAccess, app, id primitive.ObjectID) error {
+func (s *WorkspaceBuildService) Cancel(ctx context.Context, a BuildAccess, app, id primitive.ObjectID, expectedRevision int64) error {
 	if err := s.available(); err != nil {
 		return err
 	}
@@ -207,7 +226,7 @@ func (s *WorkspaceBuildService) Cancel(ctx context.Context, a BuildAccess, app, 
 	if _, err := s.authorizedApplication(ctx, a, app); err != nil {
 		return err
 	}
-	return s.Jobs.Cancel(ctx, a.WorkspaceID(), app, id)
+	return s.Jobs.Cancel(ctx, a.WorkspaceID(), app, id, expectedRevision)
 }
 func (s *WorkspaceBuildService) check(ctx context.Context, j *models.WorkspaceBuildJob) error {
 	if err := s.available(); err != nil {
@@ -307,7 +326,7 @@ func (s *WorkspaceBuildService) run(j *models.WorkspaceBuildJob) {
 	}
 	if err == nil {
 		cancel()
-		s.publish(j, false)
+		_ = s.publish(j, false, 0)
 		return
 	}
 	finish, c := context.WithTimeout(context.Background(), 5*time.Second)
@@ -318,21 +337,21 @@ func (s *WorkspaceBuildService) run(j *models.WorkspaceBuildJob) {
 	}
 	_ = s.Jobs.Finish(finish, j.ID, j.LeaseToken, status, nil, code)
 }
-func (s *WorkspaceBuildService) publish(j *models.WorkspaceBuildJob, retry bool) {
+func (s *WorkspaceBuildService) publish(j *models.WorkspaceBuildJob, retry bool, expectedRevision int64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if s.check(ctx, j) != nil {
-		return
+		return ErrBuildAuthorization
 	}
 	if !buildDigest.MatchString(j.ImageDigest) || !strings.HasSuffix(j.Image, "@"+j.ImageDigest) {
-		return
+		return ErrInvalidBuildRequest
 	}
 	if retry {
 		j.LeaseToken = buildToken()
 	}
-	claimed, err := s.Jobs.ClaimPublication(ctx, j.WorkspaceID, j.ApplicationID, j.ID, j.LeaseToken, retry)
+	claimed, err := s.Jobs.ClaimPublication(ctx, j.WorkspaceID, j.ApplicationID, j.ID, j.LeaseToken, retry, expectedRevision)
 	if err != nil {
-		return
+		return err
 	}
 	j = claimed
 	code := "publication_unavailable"
@@ -350,9 +369,9 @@ func (s *WorkspaceBuildService) publish(j *models.WorkspaceBuildJob, retry bool)
 	}
 	finish, c := context.WithTimeout(context.Background(), 5*time.Second)
 	defer c()
-	_ = s.Jobs.Finish(finish, j.ID, j.LeaseToken, status, &result, code)
+	return s.Jobs.Finish(finish, j.ID, j.LeaseToken, status, &result, code)
 }
-func (s *WorkspaceBuildService) RetryPublication(ctx context.Context, a BuildAccess, app, id primitive.ObjectID) (*models.WorkspaceBuildJob, error) {
+func (s *WorkspaceBuildService) RetryPublication(ctx context.Context, a BuildAccess, app, id primitive.ObjectID, expectedRevision int64) (*models.WorkspaceBuildJob, error) {
 	if s.available() != nil {
 		return nil, ErrBuildUnavailable
 	}
@@ -363,12 +382,17 @@ func (s *WorkspaceBuildService) RetryPublication(ctx context.Context, a BuildAcc
 	if err != nil {
 		return nil, err
 	}
+	if j.Revision != expectedRevision {
+		return nil, repositories.ErrBuildConflict
+	}
 	if j.Status == "completed" {
 		return j, nil
 	}
 	if j.Status != "failed" || j.ImageDigest == "" || j.CancelRequested || s.check(ctx, j) != nil {
 		return nil, repositories.ErrBuildConflict
 	}
-	s.publish(j, true)
+	if err = s.publish(j, true, expectedRevision); err != nil {
+		return nil, err
+	}
 	return s.Get(ctx, a, app, id)
 }

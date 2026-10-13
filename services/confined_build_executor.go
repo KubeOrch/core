@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	dockerparser "github.com/moby/buildkit/frontend/dockerfile/parser"
 	"io"
 	"net/url"
@@ -40,7 +41,7 @@ func safeBuildPath(value string, root bool) bool {
 		return false
 	}
 	for _, part := range strings.Split(value, "/") {
-		if part == ".." || part == "." || part == "" || strings.HasPrefix(part, "-") {
+		if part == ".." || part == "." || part == "" || strings.HasPrefix(part, "-") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
 			return false
 		}
 		upper := strings.ToUpper(strings.SplitN(part, ".", 2)[0])
@@ -55,7 +56,7 @@ func validateBuildSource(value string) error {
 		return ErrInvalidBuildRequest
 	}
 	u, err := url.Parse(value)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || !strings.HasSuffix(u.Path, ".git") || !safeBuildPath(strings.TrimPrefix(u.Path, "/"), false) {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || !strings.HasSuffix(u.Path, ".git") || !safeBuildPath(strings.TrimPrefix(u.Path, "/"), false) {
 		return ErrInvalidBuildRequest
 	}
 	origin := u.Scheme + "://" + u.Host
@@ -107,7 +108,7 @@ func (e *ConfinedBuildExecutor) DriverAvailable(ctx context.Context) bool {
 // never reach child processes.
 func buildSystemEnv() []string {
 	env := []string{}
-	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"} {
+	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "ProgramFiles", "ProgramData"} {
 		if value := os.Getenv(key); value != "" {
 			env = append(env, key+"="+value)
 		}
@@ -148,6 +149,7 @@ func runBuildCommand(ctx context.Context, binary string, args, env []string, dir
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(work, binary, args...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = env
 	cmd.Dir = dir
 	bounded := &discardBounded{limit: 8 << 20, cancel: cancel}
@@ -186,7 +188,10 @@ func (b *boundedBuildBuffer) Write(p []byte) (int, error) {
 func buildGitArgs(ca string) []string {
 	args := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false", "-c", "http.proxy=", "-c", "credential.helper=", "-c", "core.hooksPath=none", "-c", "init.templateDir=", "-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "-c", "http.sslVerify=true"}
 	if ca != "" {
-		args = append(args, "-c", "http.sslCAInfo="+ca)
+		args = append(args, "-c", "http.sslCAInfo="+ca, "-c", "http.schannelUseSSLCAInfo=true")
+		if runtime.GOOS == "windows" {
+			args = append(args, "-c", "http.sslBackend=openssl")
+		}
 	}
 	return args
 }
@@ -201,18 +206,33 @@ func ownedBuildPath(root, relative string) (string, error) {
 	}
 	return target, nil
 }
-func extractBuildArchive(reader io.Reader, snapshot string) error {
-	tr := tar.NewReader(io.LimitReader(reader, maxBuildSourceBytes+(8<<20)+1))
+func extractBuildArchive(reader io.Reader, snapshot, expectedCommit string) error {
+	return extractBuildArchiveBudget(reader, snapshot, expectedCommit, maxBuildSourceBytes+(16<<20))
+}
+func extractBuildArchiveBudget(reader io.Reader, snapshot, expectedCommit string, maxArchiveBytes int64) error {
+	bounded := &io.LimitedReader{R: reader, N: maxArchiveBytes}
+	tr := tar.NewReader(bounded)
 	var bytes int64
 	files := 0
 	seen := map[string]bool{}
+	globalSeen := false
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
+			if bounded.N <= 0 {
+				return errConfinedBuild
+			}
 			return nil
 		}
 		if err != nil {
 			return errConfinedBuild
+		}
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			if globalSeen || files != 0 || h.Name != "pax_global_header" || len(h.PAXRecords) != 1 || h.PAXRecords["comment"] != expectedCommit || !buildCommit.MatchString(expectedCommit) {
+				return errConfinedBuild
+			}
+			globalSeen = true
+			continue
 		}
 		name := strings.TrimSuffix(h.Name, "/")
 		if !safeBuildPath(name, false) || strings.EqualFold(strings.Split(name, "/")[0], ".git") || h.Linkname != "" {
@@ -246,7 +266,11 @@ func extractBuildArchive(reader io.Reader, snapshot string) error {
 			if os.MkdirAll(filepath.Dir(target), 0700) != nil {
 				return errConfinedBuild
 			}
-			f, e := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			mode := os.FileMode(0644)
+			if h.Mode&0111 != 0 {
+				mode = 0755
+			}
+			f, e := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 			if e != nil {
 				return errConfinedBuild
 			}
@@ -347,6 +371,9 @@ func validateBuildDockerfile(filename string) error {
 			}
 			fromStage := false
 			for _, flag := range node.Flags {
+				if flag == "--chmod=0755" || flag == "--chmod=755" || flag == "--chmod=0644" || flag == "--chmod=644" {
+					continue
+				}
 				if !strings.HasPrefix(flag, "--from=") || !stages[strings.TrimPrefix(flag, "--from=")] || fromStage {
 					return errConfinedBuild
 				}
@@ -374,6 +401,9 @@ func checkBuildDisk(root string, max int64) error {
 	files := 0
 	return filepath.WalkDir(root, func(_ string, e os.DirEntry, err error) error {
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if e.Type()&os.ModeSymlink != 0 {
@@ -382,6 +412,9 @@ func checkBuildDisk(root string, max int64) error {
 		if !e.IsDir() {
 			info, err := e.Info()
 			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
 				return err
 			}
 			total += info.Size()
@@ -436,26 +469,41 @@ func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.Workspace
 			case <-work.Done():
 				return
 			case <-ticker.C:
-				if checkBuildDisk(root, maxBuildGitBytes+maxBuildSourceBytes) != nil {
+				if checkBuildDisk(bare, maxBuildGitBytes) != nil || checkBuildDisk(root, maxBuildGitBytes+maxBuildSourceBytes) != nil {
 					cancel()
 					return
 				}
 			}
 		}
 	}()
-	if stage("clone") != nil || runBuildCommand(work, e.GitBinary, append(append([]string{}, gitArgs...), "init", "--bare", bare), gitEnv, root, nil) != nil {
-		return "", "", errConfinedBuild
+	initArgs := append(append([]string{}, gitArgs...), "init", "--bare")
+	if len(j.SourceCommit) == 64 {
+		initArgs = append(initArgs, "--object-format=sha256")
+	}
+	initArgs = append(initArgs, bare)
+	if stage("clone") != nil || runBuildCommand(work, e.GitBinary, initArgs, gitEnv, root, nil) != nil {
+		return "", "", fmt.Errorf("%w: clone_init", errConfinedBuild)
 	}
 	args := append(append([]string{}, gitArgs...), "-C", bare, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", j.SourceURL, j.SourceCommit)
 	if runBuildCommand(work, e.GitBinary, args, gitEnv, root, nil) != nil || checkBuildDisk(bare, maxBuildGitBytes) != nil {
-		return "", "", errConfinedBuild
+		return "", "", fmt.Errorf("%w: clone_fetch", errConfinedBuild)
 	}
 	commit, err := limitedBuildOutput(work, e.GitBinary, append(append([]string{}, gitArgs...), "-C", bare, "rev-parse", "FETCH_HEAD^{commit}"), gitEnv, root, 256)
 	if err != nil || strings.TrimSpace(string(commit)) != j.SourceCommit {
+		return "", "", fmt.Errorf("%w: clone_commit", errConfinedBuild)
+	}
+	tree, err := limitedBuildOutput(work, e.GitBinary, append(append([]string{}, gitArgs...), "-C", bare, "ls-tree", "-r", j.SourceCommit), gitEnv, root, 4<<20)
+	if err != nil {
 		return "", "", errConfinedBuild
+	}
+	for _, line := range strings.Split(string(tree), "\n") {
+		if strings.HasPrefix(line, "160000 ") {
+			return "", "", errConfinedBuild
+		}
 	}
 	archiveCtx, archiveCancel := context.WithCancel(work)
 	cmd := exec.CommandContext(archiveCtx, e.GitBinary, append(append([]string{}, gitArgs...), "-C", bare, "archive", "--format=tar", j.SourceCommit)...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = gitEnv
 	cmd.Dir = root
 	pipe, err := cmd.StdoutPipe()
@@ -467,14 +515,14 @@ func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.Workspace
 		archiveCancel()
 		return "", "", errConfinedBuild
 	}
-	err = extractBuildArchive(pipe, snapshot)
+	err = extractBuildArchive(pipe, snapshot, j.SourceCommit)
 	if err != nil {
 		archiveCancel()
 	}
 	waitErr := cmd.Wait()
 	archiveCancel()
 	if err != nil || waitErr != nil {
-		return "", "", errConfinedBuild
+		return "", "", fmt.Errorf("%w: clone_archive", errConfinedBuild)
 	}
 	buildContext, err := snapshotFile(snapshot, j.ContextPath, true)
 	if err != nil {
@@ -482,7 +530,7 @@ func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.Workspace
 	}
 	dockerfile, err := snapshotFile(snapshot, j.DockerfilePath, false)
 	if err != nil || validateBuildDockerfile(dockerfile) != nil {
-		return "", "", errConfinedBuild
+		return "", "", fmt.Errorf("%w: clone_dockerfile", errConfinedBuild)
 	}
 	if stage("build") != nil {
 		return "", "", errConfinedBuild

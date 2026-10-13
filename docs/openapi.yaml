@@ -52,6 +52,159 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/applications/{applicationId}/builds:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      operationId: listApplicationBuilds
+      tags: [Applications]
+      summary: Read authorized application build provenance and structured stages
+      description: Interactive session only. Current application namespace and environment grants apply. No credentials or raw process output are returned.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['builds:read']
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+        - in: query
+          name: cursor
+          schema: {type: string, pattern: '^[0-9a-f]{24}$'}
+      responses:
+        '200':
+          description: Current authorized application jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/WorkspaceBuildJob'}}
+                  nextCursor: {type: string, nullable: true}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+    post:
+      operationId: startApplicationBuild
+      tags: [Applications]
+      summary: Queue one confined Community build at an exact application and source revision
+      description: Current unrestricted owner/admin session only. Requires explicitly enabled local Community driver and approved HTTPS Git origin. Branches, raw credentials, build arguments, Nixpacks and workflow updates are unavailable. A successful push publishes immutable evidence and a Plan for review without applying it.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['builds:write']
+      x-kubeorch-idempotency: required
+      x-kubeorch-hosted-unavailable: true
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, minLength: 8, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StartWorkspaceBuildRequest'}
+      responses:
+        '201':
+          description: Durable accepted job or identical idempotent replay
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceBuildJob'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/applications/{applicationId}/builds/{buildId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ApplicationId'
+      - in: path
+        name: buildId
+        required: true
+        schema: {type: string, pattern: '^[0-9a-f]{24}$'}
+    get:
+      operationId: getApplicationBuild
+      tags: [Applications]
+      summary: Read one current authorized application build
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['builds:read']
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Redacted structured job and immutable publication receipt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceBuildJob'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/applications/{applicationId}/builds/{buildId}/cancel:
+    parameters: &workspaceBuildActionParameters
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ApplicationId'
+      - in: path
+        name: buildId
+        required: true
+        schema: {type: string, pattern: '^[0-9a-f]{24}$'}
+      - in: header
+        name: If-Match
+        required: true
+        description: Current numeric job revision; quoted revisions are accepted.
+        schema: {type: string, pattern: '^"?[0-9]+"?$'}
+    post:
+      operationId: cancelApplicationBuild
+      x-kubeorch-idempotency: not-applicable
+      tags: [Applications]
+      summary: Request cancellation at the current job revision
+      description: Empty body required. Cancellation persists across Core instances. Publication already in progress conflicts. Current unrestricted owner/admin session and Community driver required.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['builds:write']
+      x-kubeorch-hosted-unavailable: true
+      security: [{bearerAuth: []}]
+      responses:
+        '202':
+          description: Current job after durable cancellation request; running work stops at its next bounded authority check
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceBuildJob'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/applications/{applicationId}/builds/{buildId}/publish:
+    parameters: *workspaceBuildActionParameters
+    post:
+      operationId: retryApplicationBuildPublication
+      x-kubeorch-idempotency: inherent
+      tags: [Applications]
+      summary: Retry immutable publication without rebuilding or pushing
+      description: Empty body and current job revision required. Only an already recorded verified digest can be retried; current initiating actor and application authority are rechecked. Existing completed evidence is returned unchanged. No apply or desired application mutation occurs.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['builds:write']
+      x-kubeorch-hosted-unavailable: true
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Current job and durable publication result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceBuildJob'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
   /api/workspaces/{workspaceId}/applications/{applicationId}/context:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -4388,6 +4541,72 @@ components:
       properties:
         status: { type: string }
         message: { type: string }
+    StartWorkspaceBuildRequest:
+      type: object
+      additionalProperties: false
+      required: [componentId, sourceUrl, sourceCommit, registryCredential, imageRepository, expectedApplicationRevision]
+      properties:
+        componentId: {type: string, minLength: 1, maxLength: 1024}
+        sourceUrl: {type: string, maxLength: 2048, pattern: '^https://'}
+        sourceCommit: {type: string, pattern: '^([0-9a-f]{40}|[0-9a-f]{64})$'}
+        contextPath: {type: string, maxLength: 512, default: '.'}
+        dockerfilePath: {type: string, maxLength: 512, default: Dockerfile}
+        imageRepository: {type: string, maxLength: 200, description: Relative registry repository path; tags and digests are generated by Core.}
+        expectedApplicationRevision: {type: integer, format: int64, minimum: 0}
+        registryCredential:
+          type: object
+          additionalProperties: false
+          required: [kind, id, revision]
+          properties:
+            kind: {type: string, enum: [registry]}
+            id: {type: string, pattern: '^[0-9a-f]{24}$'}
+            revision: {type: integer, format: int64, minimum: 1}
+    WorkspaceBuildJob:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, applicationId, environmentId, componentId, applicationRevision, sourceUrl, sourceCommit, contextPath, dockerfilePath, registryId, registryRevision, imageRepository, status, stage, revision, events, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        workspaceId: {type: string}
+        applicationId: {type: string}
+        environmentId: {type: string}
+        componentId: {type: string}
+        applicationRevision: {type: integer, format: int64}
+        sourceUrl: {type: string}
+        sourceCommit: {type: string}
+        contextPath: {type: string}
+        dockerfilePath: {type: string}
+        registryId: {type: string}
+        registryRevision: {type: integer, format: int64}
+        imageRepository: {type: string}
+        status: {type: string, enum: [queued, running, publishing, completed, failed, cancelled]}
+        stage: {type: string}
+        revision: {type: integer, format: int64}
+        events:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [stage, code, at]
+            properties:
+              stage: {type: string}
+              code: {type: string}
+              at: {type: string, format: date-time}
+        image: {type: string}
+        imageDigest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+        failureCode: {type: string}
+        publication:
+          type: object
+          required: [status]
+          properties:
+            artifactId: {type: string}
+            releaseId: {type: string}
+            planId: {type: string}
+            desiredRevision: {type: string}
+            status: {type: string}
+            reason: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
     ContextUntrustedText:
       type: object
       required: [value, trust]
@@ -5798,3 +6017,4 @@ components:
       description: "`true` when the response was replayed from an earlier idempotent request."
       schema:
         type: boolean
+

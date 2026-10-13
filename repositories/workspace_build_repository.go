@@ -89,11 +89,12 @@ func (r *WorkspaceBuildRepository) ImageReady(ctx context.Context, id primitive.
 	}
 	return err
 }
-func (r *WorkspaceBuildRepository) ClaimPublication(ctx context.Context, w, a, id primitive.ObjectID, token string, retry bool) (*models.WorkspaceBuildJob, error) {
+func (r *WorkspaceBuildRepository) ClaimPublication(ctx context.Context, w, a, id primitive.ObjectID, token string, retry bool, expectedRevision int64) (*models.WorkspaceBuildJob, error) {
 	filter := bson.M{"workspace_id": w, "application_id": a, "_id": id, "image_digest": bson.M{"$ne": ""}, "cancel_requested": false}
 	if retry {
 		filter["status"] = "failed"
 		filter["active"] = false
+		filter["revision"] = expectedRevision
 	} else {
 		filter = buildLiveLease(id, token, "running")
 		filter["image_digest"] = bson.M{"$ne": ""}
@@ -120,8 +121,8 @@ func (r *WorkspaceBuildRepository) Finish(ctx context.Context, id primitive.Obje
 	}
 	return err
 }
-func (r *WorkspaceBuildRepository) Cancel(ctx context.Context, w, a, id primitive.ObjectID) error {
-	filter := bson.M{"workspace_id": w, "application_id": a, "_id": id, "status": bson.M{"$in": []string{"queued", "running"}}}
+func (r *WorkspaceBuildRepository) Cancel(ctx context.Context, w, a, id primitive.ObjectID, expectedRevision int64) error {
+	filter := bson.M{"workspace_id": w, "application_id": a, "_id": id, "revision": expectedRevision, "cancel_requested": false, "status": bson.M{"$in": []string{"queued", "running"}}}
 	result, err := r.Collection.UpdateOne(ctx, filter, mongo.Pipeline{{{Key: "$set", Value: bson.M{"cancel_requested": true, "status": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$status", "queued"}}, "cancelled", "$status"}}, "active": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$status", "queued"}}, false, "$active"}}, "updated_at": "$$NOW", "revision": bson.M{"$add": bson.A{"$revision", 1}}}}}})
 	if err == nil && result.MatchedCount != 1 {
 		return ErrBuildConflict

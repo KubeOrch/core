@@ -194,6 +194,17 @@ func SetupRouter() *gin.Engine {
 		agentHandler.Environments = environmentApplicationRepository
 		clusterInventoryHandler := &handlers.ClusterInventoryHandler{Service: services.NewClusterInventoryService(agentRepository, environmentApplicationRepository, services.NewAgentObservationService(agentRepository, repositories.NewAgentObservationRepository(database.Database))), Agents: agentService}
 		contextHandler := &handlers.ReadOnlyContextHandler{Service: services.NewReadOnlyContextService(environmentApplicationRepository, clusterInventoryHandler.Service), Audit: auditService}
+		buildJobs := repositories.NewWorkspaceBuildRepository(database.Database)
+		buildDriver := services.NewConfinedBuildExecutor()
+		buildDriver.VerifyManifest = services.VerifyBuildManifest
+		buildService := &services.WorkspaceBuildService{Jobs: buildJobs, Applications: environmentApplicationRepository, Memberships: workspaceRepository, Registry: services.GetWorkspaceRegistryService(), Executor: buildDriver, Publisher: services.NewBuildPublicationService(repositories.NewBuildPublicationRepository(), auditService)}
+		if viper.GetBool("BUILD_ENABLED") && config.RequireCommunityExecution() == nil {
+			setup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			buildService.Enabled = buildDriver.DriverAvailable(setup) && buildJobs.EnsureIndexes(setup) == nil
+			cancel()
+			buildService.StartWorker()
+		}
+		buildHandler := &handlers.WorkspaceBuildHandler{Service: buildService}
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
 		{
@@ -283,6 +294,12 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.POST("/applications", handlers.AuditedMutation(auditService, "application.created", environmentApplicationHandler.CreateApplication))
 				workspaceScoped.GET("/applications/:applicationId", environmentApplicationHandler.GetApplication)
 				workspaceScoped.GET("/applications/:applicationId/context", contextHandler.Context)
+				applicationBuilds := workspaceScoped.Group("/applications/:applicationId/builds", middleware.SessionIdentityOnly())
+				applicationBuilds.GET("", buildHandler.List)
+				applicationBuilds.GET("/:buildId", buildHandler.Get)
+				applicationBuilds.POST("", handlers.AuditedMutation(auditService, "build.created", buildHandler.Start))
+				applicationBuilds.POST("/:buildId/cancel", handlers.AuditedMutation(auditService, "build.cancelled", buildHandler.Cancel))
+				applicationBuilds.POST("/:buildId/publish", handlers.AuditedMutation(auditService, "build.publication_retried", buildHandler.Publish))
 				workspaceScoped.GET("/applications/:applicationId/explain", contextHandler.Explain)
 				workspaceScoped.GET("/applications/:applicationId/diagnose", contextHandler.Diagnose)
 				workspaceScoped.GET("/applications/:applicationId/manifests", applicationDeliveryHandler.Manifests)

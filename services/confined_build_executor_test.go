@@ -32,7 +32,7 @@ func TestConfinedArchiveRejectsTraversalLinksSpecialAndDuplicateFiles(t *testing
 			writer := tar.NewWriter(&archive)
 			require.NoError(t, writer.WriteHeader(&header))
 			_ = writer.Close()
-			require.Error(t, extractBuildArchive(bytes.NewReader(archive.Bytes()), t.TempDir()))
+			require.Error(t, extractBuildArchive(bytes.NewReader(archive.Bytes()), t.TempDir(), strings.Repeat("a", 40)))
 		})
 	}
 	var archive bytes.Buffer
@@ -43,7 +43,7 @@ func TestConfinedArchiveRejectsTraversalLinksSpecialAndDuplicateFiles(t *testing
 		require.NoError(t, err)
 	}
 	require.NoError(t, writer.Close())
-	require.Error(t, extractBuildArchive(&archive, t.TempDir()))
+	require.Error(t, extractBuildArchive(&archive, t.TempDir(), strings.Repeat("a", 40)))
 }
 func TestConfinedArchiveCreatesOnlyOwnedSnapshotAndChecksDockerfile(t *testing.T) {
 	root := t.TempDir()
@@ -55,7 +55,7 @@ func TestConfinedArchiveCreatesOnlyOwnedSnapshotAndChecksDockerfile(t *testing.T
 		require.NoError(t, err)
 	}
 	require.NoError(t, writer.Close())
-	require.NoError(t, extractBuildArchive(&archive, root))
+	require.NoError(t, extractBuildArchive(&archive, root, strings.Repeat("a", 40)))
 	file, err := snapshotFile(root, "app/Dockerfile", false)
 	require.NoError(t, err)
 	require.NoError(t, validateBuildDockerfile(file))
@@ -87,4 +87,19 @@ func TestBuildChildEnvironmentsOmitHostSecretsCredentialsAndProxies(t *testing.T
 	for _, marker := range []string{"GIT_CONFIG_COUNT", "malicious", "DOCKER_AUTH_CONFIG", "HTTP_PROXY", "GITHUB_TOKEN"} {
 		require.NotContains(t, combined, marker)
 	}
+}
+
+func TestConfinedArchiveBudgetExhaustionAndMetadataFailClosed(t *testing.T) {
+	var archive bytes.Buffer
+	writer := tar.NewWriter(&archive)
+	for _, name := range []string{"one", "two", "three"} {
+		require.NoError(t, writer.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0644}))
+	}
+	require.NoError(t, writer.Close())
+	require.Error(t, extractBuildArchiveBudget(bytes.NewReader(archive.Bytes()), t.TempDir(), strings.Repeat("a", 40), 1024))
+	var metadata bytes.Buffer
+	writer = tar.NewWriter(&metadata)
+	require.NoError(t, writer.WriteHeader(&tar.Header{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": strings.Repeat("b", 40)}}))
+	require.NoError(t, writer.Close())
+	require.Error(t, extractBuildArchive(&metadata, t.TempDir(), strings.Repeat("a", 40)))
 }
