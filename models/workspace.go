@@ -24,13 +24,14 @@ const (
 )
 
 type Membership struct {
-	ID          primitive.ObjectID `bson:"_id" json:"-"`
-	WorkspaceID primitive.ObjectID `bson:"workspace_id" json:"-"`
-	UserID      primitive.ObjectID `bson:"user_id" json:"-"`
-	Role        MembershipRole     `bson:"role" json:"-"`
-	Status      MembershipStatus   `bson:"status" json:"-"`
-	CreatedAt   time.Time          `bson:"created_at" json:"-"`
-	UpdatedAt   time.Time          `bson:"updated_at" json:"-"`
+	AccessScope *ResourceAccessScope `bson:"access_scope,omitempty" json:"-"`
+	ID          primitive.ObjectID   `bson:"_id" json:"-"`
+	WorkspaceID primitive.ObjectID   `bson:"workspace_id" json:"-"`
+	UserID      primitive.ObjectID   `bson:"user_id" json:"-"`
+	Role        MembershipRole       `bson:"role" json:"-"`
+	Status      MembershipStatus     `bson:"status" json:"-"`
+	CreatedAt   time.Time            `bson:"created_at" json:"-"`
+	UpdatedAt   time.Time            `bson:"updated_at" json:"-"`
 }
 
 type Workspace struct {
@@ -66,22 +67,24 @@ type UpdateMembershipRequest struct {
 }
 
 type WorkspaceResponse struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitempty"`
-	Role        MembershipRole `json:"role"`
-	CreatedAt   time.Time      `json:"createdAt"`
-	UpdatedAt   time.Time      `json:"updatedAt"`
+	AccessScope *ResourceAccessScope `json:"accessScope,omitempty"`
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Description string               `json:"description,omitempty"`
+	Role        MembershipRole       `json:"role"`
+	CreatedAt   time.Time            `json:"createdAt"`
+	UpdatedAt   time.Time            `json:"updatedAt"`
 }
 
 type MembershipResponse struct {
-	ID          string           `json:"id"`
-	WorkspaceID string           `json:"workspaceId"`
-	UserID      string           `json:"userId"`
-	Role        MembershipRole   `json:"role"`
-	Status      MembershipStatus `json:"status"`
-	CreatedAt   time.Time        `json:"createdAt"`
-	UpdatedAt   time.Time        `json:"updatedAt"`
+	AccessScope *ResourceAccessScope `json:"accessScope,omitempty"`
+	ID          string               `json:"id"`
+	WorkspaceID string               `json:"workspaceId"`
+	UserID      string               `json:"userId"`
+	Role        MembershipRole       `json:"role"`
+	Status      MembershipStatus     `json:"status"`
+	CreatedAt   time.Time            `json:"createdAt"`
+	UpdatedAt   time.Time            `json:"updatedAt"`
 }
 
 type PageInfo struct {
@@ -120,9 +123,9 @@ func (r MembershipRole) AllowsScope(scope string) bool {
 		return false
 	}
 	switch scope {
-	case "workspaces:read", "memberships:read", "environments:read", "applications:read", "artifacts:read", "releases:read", "plans:read", "integrations:read", "costs:read", "agents:read", "tokens:manage-self", "workflows:read":
+	case "workspaces:read", "memberships:read", "environments:read", "applications:read", "artifacts:read", "releases:read", "plans:read", "integrations:read", "costs:read", "agents:read", "clusters:read", "resources:read", "tokens:manage-self", "workflows:read":
 		return true
-	case "workspaces:write", "memberships:write", "plans:approve", "audit:read", "agents:write":
+	case "workspaces:write", "memberships:write", "plans:approve", "audit:read", "agents:write", "clusters:write":
 		return r.CanManageMembers()
 	case "environments:write":
 		return r.CanManageMembers() || r == MembershipRoleMember

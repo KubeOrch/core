@@ -26,6 +26,8 @@ type WorkspaceAuthorization struct {
 	membershipID primitive.ObjectID
 	userID       primitive.ObjectID
 	role         models.MembershipRole
+	accessScope  *models.ResourceAccessScope
+	token        *models.APIToken
 }
 
 func (a WorkspaceAuthorization) WorkspaceID() primitive.ObjectID {
@@ -111,6 +113,12 @@ func WorkspaceAuthorizationMiddleware(resolver WorkspaceMembershipResolver) gin.
 			membershipID: membership.ID,
 			userID:       userID,
 			role:         role,
+			accessScope:  membership.AccessScope,
+		}
+		if value, exists := c.Get("apiTokenIdentity"); exists {
+			if identity, valid := value.(models.APIToken); valid {
+				authorization.token = &identity
+			}
 		}
 		requestContext := context.WithValue(c.Request.Context(), workspaceAuthorizationContextKey{}, authorization)
 		c.Request = c.Request.WithContext(requestContext)

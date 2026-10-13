@@ -64,7 +64,7 @@ func APITokenAuthorizationMiddlewareWithResolver(resolver APITokenResourceResolv
 		}
 		// An environment-restricted credential is allowed only when the route proves
 		// attribution through a canonical environment or workspace-scoped resolver.
-		if len(identity.EnvironmentIDs) > 0 {
+		if len(identity.EnvironmentIDs) > 0 && !scopeAttributedByHandler(c) {
 			environment, resolved := resolveTokenEnvironment(c, resolver)
 			allowed = resolved && tokenEnvironmentAllowed(identity, environment)
 			if !allowed {
@@ -179,6 +179,7 @@ func APITokenRouteScope(path, method string) string {
 		"GET /applications/:applicationId/releases": "releases:read", "POST /applications/:applicationId/releases": "releases:write", "GET /applications/:applicationId/releases/:releaseId": "releases:read",
 		"GET /plans": "plans:read", "POST /plans": "plans:write", "GET /plans/:planId": "plans:read", "POST /plans/:planId/approval-requests": "plans:write", "POST /plans/:planId/decisions": "plans:approve",
 		"GET /audit-events": "audit:read",
+		"GET /clusters":     "clusters:read", "GET /clusters/:clusterId": "clusters:read", "GET /clusters/:clusterId/resources": "resources:read", "GET /clusters/:clusterId/resources/:resourceId": "resources:read", "POST /clusters/:clusterId/disconnect": "clusters:write", "POST /clusters/migrate": "clusters:write",
 		"GET /integrations": "integrations:read", "GET /integrations/:integrationId": "integrations:read", "POST /integrations": "integrations:write",
 		"PATCH /integrations/:integrationId": "integrations:write", "POST /integrations/:integrationId/test": "integrations:write", "DELETE /integrations/:integrationId": "integrations:write",
 		"GET /integrations/:integrationId/opencost": "integrations:read", "GET /integrations/:integrationId/costs": "costs:read",
@@ -197,4 +198,12 @@ func SessionIdentityOnly() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+func scopeAttributedByHandler(c *gin.Context) bool {
+	if !c.GetBool("resourceScopeEnforced") {
+		return false
+	}
+	suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
+	return suffix == "/environments" && c.Request.Method == "GET" || suffix == "/applications" || suffix == "/clusters" || strings.HasPrefix(suffix, "/clusters/")
 }
