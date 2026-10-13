@@ -51,11 +51,22 @@ func GetNodeDiagnosticsHandler(c *gin.Context) {
 	defer cancel()
 
 	var workflow models.Workflow
-	err = database.WorkflowColl.FindOne(ctx, bson.M{"_id": objID}).Decode(&workflow)
+	err = database.WorkflowColl.FindOne(ctx, services.LegacyWorkflowFilter(bson.M{"_id": objID})).Decode(&workflow)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
 		return
 	}
+
+	if workflow.OwnerID != userID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
+		return
+	}
+	release, leaseErr := services.AcquireLegacyWorkflowRead(ctx, objID, userID)
+	if leaseErr != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "Workflow operation or migration in progress"})
+		return
+	}
+	defer release()
 
 	// Find the node
 	var node *models.WorkflowNode
@@ -139,11 +150,22 @@ func GetFixTemplateHandler(c *gin.Context) {
 	defer cancel()
 
 	var workflow models.Workflow
-	err = database.WorkflowColl.FindOne(ctx, bson.M{"_id": objID}).Decode(&workflow)
+	err = database.WorkflowColl.FindOne(ctx, services.LegacyWorkflowFilter(bson.M{"_id": objID})).Decode(&workflow)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
 		return
 	}
+
+	if workflow.OwnerID != userID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
+		return
+	}
+	release, leaseErr := services.AcquireLegacyWorkflowRead(ctx, objID, userID)
+	if leaseErr != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "Workflow operation or migration in progress"})
+		return
+	}
+	defer release()
 
 	// Find the node
 	var node *models.WorkflowNode
@@ -239,13 +261,24 @@ func ApplyNodeFixHandler(c *gin.Context) {
 	defer cancel()
 
 	var workflow models.Workflow
-	err = database.WorkflowColl.FindOne(ctx, bson.M{"_id": objID}).Decode(&workflow)
+	err = database.WorkflowColl.FindOne(ctx, services.LegacyWorkflowFilter(bson.M{"_id": objID})).Decode(&workflow)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
 		return
 	}
 
 	// Get Kubernetes config
+	if workflow.OwnerID != userID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
+		return
+	}
+	release, leaseErr := services.AcquireLegacyWorkflowOperation(ctx, objID, userID)
+	if leaseErr != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "Workflow operation or migration in progress"})
+		return
+	}
+	defer release()
+
 	config, err := getKubernetesConfig(ctx, workflow.ClusterID, userID)
 	if err != nil {
 		logger.WithError(err).Error("Failed to get Kubernetes config")

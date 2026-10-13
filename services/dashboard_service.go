@@ -25,7 +25,7 @@ func computeStats() (models.StatsSnapshot, error) {
 	defer cancel()
 
 	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: bson.M{"deleted_at": nil}}},
+		{{Key: "$match", Value: LegacyWorkflowFilter(bson.M{"deleted_at": nil})}},
 		{{Key: "$group", Value: bson.M{
 			"_id":                 nil,
 			"total_workflows":     bson.M{"$sum": 1},
@@ -112,7 +112,7 @@ func GetDashboardStats() (*models.DashboardStatsResponse, error) {
 		// Same month — update current stats
 		update := bson.M{
 			"$set": bson.M{
-				"current_stats":   stats,
+				"current_stats":    stats,
 				"last_computed_at": time.Now(),
 			},
 		}

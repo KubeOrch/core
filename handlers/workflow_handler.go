@@ -298,7 +298,7 @@ func SaveWorkflowHandler(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message": "Workflow saved successfully",
+		"message":  "Workflow saved successfully",
 		"workflow": updatedWorkflow,
 	})
 }
@@ -698,6 +698,13 @@ func StreamWorkflowStatusHandler(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 		return
 	}
+
+	release, leaseErr := services.AcquireLegacyWorkflowRead(reqCtx, workflowID, userID)
+	if leaseErr != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "Workflow operation or migration in progress"})
+		return
+	}
+	defer release()
 
 	// Set SSE headers
 	c.Header("Content-Type", "text/event-stream")

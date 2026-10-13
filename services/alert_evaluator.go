@@ -41,7 +41,7 @@ func NewAlertEvaluator(interval time.Duration) *AlertEvaluator {
 // Singleton
 var (
 	alertEvaluatorInstance *AlertEvaluator
-	alertEvaluatorOnce    sync.Once
+	alertEvaluatorOnce     sync.Once
 )
 
 func GetAlertEvaluator() *AlertEvaluator {
@@ -255,7 +255,7 @@ func (e *AlertEvaluator) checkWorkflowRunStatus(ctx context.Context, rule *model
 	}
 
 	opts := options.Find().SetLimit(10).SetSort(bson.D{{Key: "completed_at", Value: -1}})
-	cursor, err := database.WorkflowRunColl.Find(ctx, filter, opts)
+	cursor, err := database.WorkflowRunColl.Find(ctx, LegacyWorkflowFilter(filter), opts)
 	if err != nil {
 		return
 	}
@@ -296,7 +296,7 @@ func (e *AlertEvaluator) checkConsecutiveFailures(ctx context.Context, rule *mod
 
 	// Get the most recent runs per workflow and check for consecutive failures
 	opts := options.Find().SetSort(bson.D{{Key: "completed_at", Value: -1}}).SetLimit(int64(threshold) + 1)
-	cursor, err := database.WorkflowRunColl.Find(ctx, filter, opts)
+	cursor, err := database.WorkflowRunColl.Find(ctx, LegacyWorkflowFilter(filter), opts)
 	if err != nil {
 		return
 	}

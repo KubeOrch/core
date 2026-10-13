@@ -45,6 +45,10 @@ func (m *ResourceWatcherManager) StartWatcher(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if _, err := GetWorkflowByID(workflowID); err != nil {
+		return err
+	}
+
 	key := m.makeKey(workflowID, nodeID)
 
 	// Check if already watching

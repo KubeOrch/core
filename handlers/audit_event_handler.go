@@ -119,6 +119,17 @@ const maxAuditResponseBytes = 1 << 20
 // The operation and audit writes are not a Mongo transaction; a completion
 // failure is explicitly ambiguous and must be reconciled by clients.
 func AuditedMutation(recorder services.AuditRecorder, action string, handler gin.HandlerFunc) gin.HandlerFunc {
+	return auditedMutationWithLimit(recorder, action, handler, maxAuditResponseBytes)
+}
+
+// Scoped workflows have a 12 MiB aggregate BSON budget. Restore returns both
+// definition and snapshot graphs; retain a bounded response budget that can
+// accommodate both, including JSON encoding overhead, before recording success.
+func AuditedWorkflowMutation(recorder services.AuditRecorder, action string, handler gin.HandlerFunc) gin.HandlerFunc {
+	return auditedMutationWithLimit(recorder, action, handler, 32<<20)
+}
+
+func auditedMutationWithLimit(recorder services.AuditRecorder, action string, handler gin.HandlerFunc, responseLimit int) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		actor, ok := authenticatedUserID(c)
 		if !ok {
@@ -133,7 +144,7 @@ func AuditedMutation(recorder services.AuditRecorder, action string, handler gin
 				event.TokenID, _ = primitive.ObjectIDFromHex(value)
 			}
 		}
-		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId"} {
+		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId", "id"} {
 			if raw := c.Param(key); raw != "" {
 				event.ResourceID, _ = primitive.ObjectIDFromHex(raw)
 				break
@@ -144,7 +155,7 @@ func AuditedMutation(recorder services.AuditRecorder, action string, handler gin
 			return
 		}
 		original := c.Writer
-		buffered := &auditResponseWriter{ResponseWriter: original, headers: original.Header().Clone(), status: 200, size: -1}
+		buffered := &auditResponseWriter{ResponseWriter: original, headers: original.Header().Clone(), status: 200, size: -1, limit: responseLimit}
 		c.Writer = buffered
 		defer func() { c.Writer = original }()
 		handler(c)
@@ -203,6 +214,7 @@ type auditResponseWriter struct {
 	status   int
 	size     int
 	overflow bool
+	limit    int
 }
 
 func (w *auditResponseWriter) Header() http.Header { return w.headers }
@@ -218,7 +230,11 @@ func (w *auditResponseWriter) WriteHeaderNow() {
 }
 func (w *auditResponseWriter) Write(data []byte) (int, error) {
 	w.WriteHeaderNow()
-	if w.overflow || w.body.Len()+len(data) > maxAuditResponseBytes {
+	limit := w.limit
+	if limit <= 0 {
+		limit = maxAuditResponseBytes
+	}
+	if w.overflow || w.body.Len()+len(data) > limit {
 		w.overflow = true
 		return 0, errors.New("audit response exceeded limit")
 	}
