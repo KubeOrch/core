@@ -170,6 +170,7 @@ func APITokenRouteScope(path, method string) string {
 	}
 	suffix := strings.TrimPrefix(path, "/v1/api/workspaces/:workspaceId")
 	scopes := map[string]string{
+		"GET /applications/:applicationId/context": "context:read", "GET /applications/:applicationId/explain": "insights:read", "GET /applications/:applicationId/diagnose": "insights:read",
 		"GET ": "workspaces:read", "PATCH ": "workspaces:write",
 		"GET /members": "memberships:read", "POST /members": "memberships:write", "PATCH /members/:memberId": "memberships:write", "DELETE /members/:memberId": "memberships:write",
 		"GET /environments": "environments:read", "POST /environments": "environments:write", "GET /environments/:environmentId": "environments:read", "PATCH /environments/:environmentId": "environments:write",
@@ -206,5 +207,5 @@ func scopeAttributedByHandler(c *gin.Context) bool {
 		return false
 	}
 	suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
-	return suffix == "/environments" && c.Request.Method == "GET" || suffix == "/applications" || suffix == "/clusters" || strings.HasPrefix(suffix, "/clusters/")
+	return suffix == "/environments" && c.Request.Method == "GET" || suffix == "/applications" || suffix == "/clusters" || strings.HasPrefix(suffix, "/clusters/") || c.Request.Method == "GET" && (suffix == "/applications/:applicationId/context" || suffix == "/applications/:applicationId/explain" || suffix == "/applications/:applicationId/diagnose")
 }

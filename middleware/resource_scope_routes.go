@@ -95,7 +95,7 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 				deny()
 				return
 			}
-		case suffix == "/applications/:applicationId" && (c.Request.Method == "GET" || c.Request.Method == "PATCH" || c.Request.Method == "DELETE") || suffix == "/applications/:applicationId/manifests" && c.Request.Method == "GET":
+		case suffix == "/applications/:applicationId" && (c.Request.Method == "GET" || c.Request.Method == "PATCH" || c.Request.Method == "DELETE") || (suffix == "/applications/:applicationId/manifests" || suffix == "/applications/:applicationId/context" || suffix == "/applications/:applicationId/explain" || suffix == "/applications/:applicationId/diagnose") && c.Request.Method == "GET":
 			// Cost attribution currently aggregates across namespaces: no partial totals.
 			if strings.HasSuffix(suffix, "/costs") {
 				deny()

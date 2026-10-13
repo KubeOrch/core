@@ -42,6 +42,8 @@ type AuditEventListResponse struct {
 
 func ValidAuditAction(action string) bool {
 	switch action {
+	case "application.context_read", "application.explained", "application.diagnosed":
+		return true
 	case "notification_channel.created", "notification_channel.updated", "notification_channel.revoked", "notification_channel.tested", "notification_channel.migrated":
 		return true
 	case "workflow.created", "workflow.updated", "workflow.saved", "workflow.deleted", "workflow.cloned", "workflow.status_updated", "workflow.migrated", "workflow.version_created", "workflow.version_updated", "workflow.version_restored":

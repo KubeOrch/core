@@ -193,6 +193,7 @@ func SetupRouter() *gin.Engine {
 		agentHandler := handlers.NewAgentRegistrationHandler(agentService)
 		agentHandler.Environments = environmentApplicationRepository
 		clusterInventoryHandler := &handlers.ClusterInventoryHandler{Service: services.NewClusterInventoryService(agentRepository, environmentApplicationRepository, services.NewAgentObservationService(agentRepository, repositories.NewAgentObservationRepository(database.Database))), Agents: agentService}
+		contextHandler := &handlers.ReadOnlyContextHandler{Service: services.NewReadOnlyContextService(environmentApplicationRepository, clusterInventoryHandler.Service), Audit: auditService}
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
 		{
@@ -271,6 +272,9 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.GET("/applications", environmentApplicationHandler.ListApplications)
 				workspaceScoped.POST("/applications", handlers.AuditedMutation(auditService, "application.created", environmentApplicationHandler.CreateApplication))
 				workspaceScoped.GET("/applications/:applicationId", environmentApplicationHandler.GetApplication)
+				workspaceScoped.GET("/applications/:applicationId/context", contextHandler.Context)
+				workspaceScoped.GET("/applications/:applicationId/explain", contextHandler.Explain)
+				workspaceScoped.GET("/applications/:applicationId/diagnose", contextHandler.Diagnose)
 				workspaceScoped.GET("/applications/:applicationId/manifests", applicationDeliveryHandler.Manifests)
 				workspaceScoped.GET("/applications/:applicationId/costs", applicationDeliveryHandler.Costs)
 				workspaceScoped.PATCH("/applications/:applicationId", handlers.AuditedMutation(auditService, "application.updated", environmentApplicationHandler.UpdateApplication))
