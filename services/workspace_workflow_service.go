@@ -269,6 +269,9 @@ func (s *WorkspaceWorkflowService) VersionMetadata(ctx context.Context, workspac
 	filter := workflowRevisionFilter(workspace, id, w)
 	filter["workspace_versions"] = bson.M{"$elemMatch": bson.M{"version": number, "workspace_id": workspace, "workflow_id": id}}
 	err = s.Workflows.FindOneAndUpdate(ctx, filter, bson.M{"$set": set, "$inc": bson.M{"storage_revision": 1}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(w)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, ErrWorkflowConflict
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -307,13 +310,16 @@ func (s *WorkspaceWorkflowService) Migrate(ctx context.Context, workspace, id, u
 		}
 		// Check the complete prospective BSON before claiming ownership. A too
 		// large legacy history stays Community data instead of becoming pending.
-		cur, err := s.Versions.Find(ctx, bson.M{"workflow_id": id})
+		cur, err := s.Versions.Find(ctx, bson.M{"workflow_id": id}, options.Find().SetLimit(101))
 		if err != nil {
 			return nil, err
 		}
 		var oldVersions []models.WorkflowVersionDoc
 		err = cur.All(ctx, &oldVersions)
 		_ = cur.Close(ctx)
+		if len(oldVersions) > 100 {
+			return nil, ErrWorkflowSizeLimit
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -354,7 +360,7 @@ func (s *WorkspaceWorkflowService) Migrate(ctx context.Context, workspace, id, u
 	for _, old := range w.Versions {
 		versions[old.Version] = models.WorkflowVersionDoc{ID: primitive.NewObjectID(), WorkspaceID: workspace, WorkflowID: id, Version: old.Version, Nodes: old.Nodes, Edges: old.Edges, Description: old.Description, CreatedBy: old.CreatedBy, CreatedAt: old.CreatedAt, IsAutomatic: true}
 	}
-	cur, err := s.Versions.Find(ctx, bson.M{"workflow_id": id, "workspace_id": workspace})
+	cur, err := s.Versions.Find(ctx, bson.M{"workflow_id": id, "workspace_id": workspace}, options.Find().SetLimit(101))
 	if err != nil {
 		return nil, err
 	}
@@ -362,6 +368,9 @@ func (s *WorkspaceWorkflowService) Migrate(ctx context.Context, workspace, id, u
 	var separate []models.WorkflowVersionDoc
 	if err := cur.All(ctx, &separate); err != nil {
 		return nil, err
+	}
+	if len(separate) > 100 {
+		return nil, ErrWorkflowSizeLimit
 	}
 	for _, v := range separate {
 		versions[v.Version] = v
