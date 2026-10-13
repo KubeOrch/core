@@ -42,6 +42,8 @@ type AuditEventListResponse struct {
 
 func ValidAuditAction(action string) bool {
 	switch action {
+	case "build.created", "build.cancelled", "build.publication_retried":
+		return true
 	case "application.context_read", "application.explained", "application.diagnosed":
 		return true
 	case "registry.created", "registry.updated", "registry.revoked", "registry.tested", "registry.migrated":
@@ -64,7 +66,7 @@ func ValidAuditActorType(value string) bool {
 }
 func ValidAuditResourceType(value string) bool {
 	switch value {
-	case "registry":
+	case "registry", "build":
 		return true
 	case "notification_channel":
 		return true

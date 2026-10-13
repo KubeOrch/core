@@ -22,12 +22,13 @@ type WorkspaceMembershipResolver interface {
 // WorkspaceAuthorization is an immutable value describing the authenticated
 // caller's validated workspace boundary. Its fields are intentionally private.
 type WorkspaceAuthorization struct {
-	workspaceID  primitive.ObjectID
-	membershipID primitive.ObjectID
-	userID       primitive.ObjectID
-	role         models.MembershipRole
-	accessScope  *models.ResourceAccessScope
-	token        *models.APIToken
+	workspaceID   primitive.ObjectID
+	membershipID  primitive.ObjectID
+	userID        primitive.ObjectID
+	role          models.MembershipRole
+	accessScope   *models.ResourceAccessScope
+	scopeRevision int64
+	token         *models.APIToken
 }
 
 func (a WorkspaceAuthorization) WorkspaceID() primitive.ObjectID {
@@ -45,6 +46,8 @@ func (a WorkspaceAuthorization) UserID() primitive.ObjectID {
 func (a WorkspaceAuthorization) Role() models.MembershipRole {
 	return a.role
 }
+
+func (a WorkspaceAuthorization) AccessScopeRevision() int64 { return a.scopeRevision }
 
 type workspaceAuthorizationContextKey struct{}
 
@@ -110,11 +113,12 @@ func WorkspaceAuthorizationMiddleware(resolver WorkspaceMembershipResolver) gin.
 		}
 
 		authorization := WorkspaceAuthorization{
-			workspaceID:  workspaceID,
-			membershipID: membership.ID,
-			userID:       userID,
-			role:         role,
-			accessScope:  membership.AccessScope,
+			workspaceID:   workspaceID,
+			membershipID:  membership.ID,
+			userID:        userID,
+			role:          role,
+			accessScope:   membership.AccessScope,
+			scopeRevision: membership.AccessScopeRevision,
 		}
 		if value, exists := c.Get("apiTokenIdentity"); exists {
 			if identity, valid := value.(models.APIToken); valid {

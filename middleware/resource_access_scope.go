@@ -59,6 +59,7 @@ func RefreshWorkspaceAuthorization(ctx context.Context, resolver WorkspaceMember
 	}
 	a.role = m.Role
 	a.accessScope = m.AccessScope
+	a.scopeRevision = m.AccessScopeRevision
 	return a, nil
 }
 

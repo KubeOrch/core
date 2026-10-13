@@ -73,6 +73,11 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 			return true
 		}
 		switch {
+		case (suffix == "/applications/:applicationId/builds" || suffix == "/applications/:applicationId/builds/:buildId") && c.Request.Method == "GET":
+			if !allowedApplication(parse(c.Param("applicationId"))) {
+				deny()
+				return
+			}
 		case suffix == "/environments/:environmentId" && (c.Request.Method == "GET" || c.Request.Method == "PATCH"):
 			id := parse(c.Param("environmentId"))
 			if !a.AllowsEnvironment(id) {
