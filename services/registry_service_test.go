@@ -3,9 +3,9 @@ package services
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -193,13 +193,13 @@ func TestRegistryHTTPConnection_SuccessAndTransportError(t *testing.T) {
 
 // --- Preserved unique tests ---
 
-func TestTestDockerHubConnection_401IsSuccess(t *testing.T) {
+func TestTestDockerHubConnection_401WithoutChallengeIsFailure(t *testing.T) {
 	fake := newFakeHTTPClient(func(req *http.Request) (*http.Response, error) {
 		return httpResponse(401, `{"errors":[{"code":"UNAUTHORIZED"}]}`), nil
 	})
 	svc := newTestRegistryService(fake)
 	registry := &models.Registry{RegistryType: models.RegistryTypeDockerHub, Credentials: models.RegistryCredentials{Username: "u", Password: "p"}}
-	require.NoError(t, svc.testDockerHubConnection(context.Background(), registry))
+	require.Error(t, svc.testDockerHubConnection(context.Background(), registry))
 }
 
 func TestTestDockerHubConnection_UnexpectedStatus(t *testing.T) {
@@ -210,7 +210,7 @@ func TestTestDockerHubConnection_UnexpectedStatus(t *testing.T) {
 	registry := &models.Registry{RegistryType: models.RegistryTypeDockerHub, Credentials: models.RegistryCredentials{Username: "u", Password: "p"}}
 	err := svc.testDockerHubConnection(context.Background(), registry)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unexpected status code: 500")
+	assert.Contains(t, err.Error(), "authentication rejected (HTTP 500)")
 }
 
 func TestTestCustomRegistryConnection_CredentialsRejectedOn401(t *testing.T) {
