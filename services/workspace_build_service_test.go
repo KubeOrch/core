@@ -5,8 +5,35 @@ import (
 	"github.com/KubeOrch/core/models"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"strings"
 	"testing"
 )
+
+type unusedBuildRegistry struct{}
+
+func (unusedBuildRegistry) WithBuildRegistry(context.Context, primitive.ObjectID, primitive.ObjectID, models.BuildCredentialReference, func(context.Context, RegistryBuildCredential) error) error {
+	panic("registry must not be reached before revision validation")
+}
+
+type unusedBuildExecutor struct{}
+
+func (unusedBuildExecutor) Execute(context.Context, *models.WorkspaceBuildJob, RegistryBuildCredential, func(string) error) (string, string, error) {
+	panic("executor must not be reached before revision validation")
+}
+func TestStaleBuildApplicationRevisionConflictsBeforeCredentialOrJobAccess(t *testing.T) {
+	t.Setenv("KUBEORCH_DEPLOYMENT_MODE", "community")
+	w, u, a, e := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
+	member := &buildMembershipStub{m: models.Membership{WorkspaceID: w, UserID: u, Role: models.MembershipRoleAdmin, Status: models.MembershipStatusActive}}
+	store := &buildApplicationStub{app: models.Application{ID: a, WorkspaceID: w, EnvironmentID: e, AuthorizationRevision: 2, DesiredState: map[string]any{}}, env: models.Environment{ID: e, WorkspaceID: w}}
+	s := &WorkspaceBuildService{Enabled: true, Applications: store, Memberships: member, Registry: unusedBuildRegistry{}, Executor: unusedBuildExecutor{}}
+	access := buildAccessStub{w: w, u: u, role: models.MembershipRoleAdmin, allowed: true}
+	req := models.StartWorkspaceBuildRequest{ComponentID: "app", SourceCommit: strings.Repeat("a", 40), ImageRepository: "team/app", ExpectedApplicationRevision: 1}
+	_, _, err := s.Start(context.Background(), access, a, req, "request-one")
+	require.ErrorIs(t, err, ErrBuildStateChanged)
+	req.ExpectedApplicationRevision = -1
+	_, _, err = s.Start(context.Background(), access, a, req, "request-two")
+	require.ErrorIs(t, err, ErrInvalidBuildRequest)
+}
 
 type buildMembershipStub struct{ m models.Membership }
 

@@ -21,6 +21,7 @@ import (
 
 var ErrBuildUnavailable = errors.New("confined builds unavailable")
 var ErrInvalidBuildRequest = errors.New("invalid confined build request")
+var ErrBuildStateChanged = errors.New("build authority revision changed")
 var ErrBuildAuthorization = errors.New("build authorization changed")
 
 type BuildPublisher interface {
@@ -118,8 +119,11 @@ func (s *WorkspaceBuildService) Start(ctx context.Context, a BuildAccess, id pri
 	if err != nil {
 		return nil, false, err
 	}
-	if !buildSafeKey.MatchString(key) || req.ComponentID == "" || len(req.ComponentID) > 1024 || !buildCommit.MatchString(req.SourceCommit) || req.ExpectedApplicationRevision != app.AuthorizationRevision || !buildRepository.MatchString(req.ImageRepository) || len(req.ImageRepository) > 200 {
+	if !buildSafeKey.MatchString(key) || req.ComponentID == "" || len(req.ComponentID) > 1024 || !buildCommit.MatchString(req.SourceCommit) || req.ExpectedApplicationRevision < 0 || !buildRepository.MatchString(req.ImageRepository) || len(req.ImageRepository) > 200 {
 		return nil, false, ErrInvalidBuildRequest
+	}
+	if req.ExpectedApplicationRevision != app.AuthorizationRevision {
+		return nil, false, ErrBuildStateChanged
 	}
 	registryID, valid := req.RegistryCredential.RegistryID()
 	if !valid {
