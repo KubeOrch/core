@@ -17,6 +17,11 @@ func WorkspaceOperationScope(method, path string) (string, bool) {
 }
 
 var workspaceOperationScopes = map[string]string{
+	"GET /v1/api/workspaces/:workspaceId/extensions":                                           "extensions:read",
+	"GET /v1/api/workspaces/:workspaceId/extensions/legacy":                                    "extensions:manage",
+	"PUT /v1/api/workspaces/:workspaceId/extensions/:pluginId":                                 "extensions:manage",
+	"POST /v1/api/workspaces/:workspaceId/extensions/migrate":                                  "extensions:manage",
+	"GET /v1/api/workspaces/:workspaceId/templates":                                            "extensions:read",
 	"GET /v1/api/workspaces/:workspaceId/registries":                                           "registries:manage",
 	"POST /v1/api/workspaces/:workspaceId/registries":                                          "registries:manage",
 	"GET /v1/api/workspaces/:workspaceId/registries/legacy":                                    "registries:manage",

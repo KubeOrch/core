@@ -171,6 +171,9 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 				Channel struct {
 					ID string `json:"id"`
 				} `json:"channel"`
+				Extension struct {
+					PreferenceID string `json:"preferenceId"`
+				} `json:"extension"`
 				Registry struct {
 					ID string `json:"id"`
 				} `json:"registry"`
@@ -187,6 +190,9 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 				}
 				if response.ID == "" && strings.HasPrefix(action, "registry.") {
 					response.ID = response.Registry.ID
+				}
+				if response.ID == "" && strings.HasPrefix(action, "extension.") {
+					response.ID = response.Extension.PreferenceID
 				}
 				if id, err := primitive.ObjectIDFromHex(response.ID); err == nil {
 					event.ResourceID = id

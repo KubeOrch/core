@@ -52,6 +52,167 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/extensions:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceExtensions
+      tags: [Plugins]
+      summary: Read this workspace's editor extension preferences
+      description: Interactive unrestricted current workspace members only. Shared catalogue definitions plus workspace-owned status and revision; no operator installation, cluster capability detection or deployment authority is implied.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['extensions:read']
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Shared catalogue with this workspace's preferences
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaceId, extensions]
+                properties:
+                  workspaceId: {type: string, pattern: '^[0-9a-f]{24}$'}
+                  extensions: {type: array, maxItems: 512, items: {$ref: '#/components/schemas/WorkspaceExtension'}}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/extensions/legacy:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listLegacyWorkspaceExtensions
+      tags: [Plugins]
+      summary: List only the current original user's unassigned preferences
+      description: Interactive unrestricted owner/admin session only. Includes disabled preferences and unknown catalogue IDs; unknown IDs cannot be migrated. An assigned record never reappears here.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['extensions:manage']
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Original-owner unassigned preferences
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaceId, extensions]
+                properties:
+                  workspaceId: {type: string, pattern: '^[0-9a-f]{24}$'}
+                  extensions: {type: array, maxItems: 512, items: {$ref: '#/components/schemas/LegacyExtension'}}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/extensions/{pluginId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: pluginId
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    put:
+      operationId: setWorkspaceExtension
+      tags: [Plugins]
+      summary: Set editor availability for one workspace extension
+      description: Interactive unrestricted current owner/admin only. If-Match is the current preference revision, or 0 when absent. Each operation key is permanently bound to actor, workspace, plugin, expected revision and payload. Exact replay returns its original result. No receipt eviction; new operations after 128 retained status operations fail with extension_history_full. This operation never installs or applies cluster resources.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['extensions:manage']
+      x-kubeorch-idempotency: required
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/ExtensionOperationKey'
+        - $ref: '#/components/parameters/ExtensionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: {type: boolean}
+      responses:
+        '200': {$ref: '#/components/responses/WorkspaceExtensionMutation'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/extensions/migrate:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: migrateWorkspaceExtension
+      tags: [Plugins]
+      summary: Explicitly assign one original-user preference to this workspace
+      description: Interactive unrestricted current owner/admin original user only. Atomically assigns the original record once and preserves its enabled/disabled choice and original user attribution. If-Match is its legacy revision (0 for older records). Occupied target preference, stale revision and differing replays fail closed. Permanent migration receipt permits reconciliation after subsequent status changes. No implicit copying across workspaces or legacy fallback.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['extensions:manage']
+      x-kubeorch-idempotency: required
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/ExtensionOperationKey'
+        - $ref: '#/components/parameters/ExtensionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [legacyId, pluginId]
+              properties:
+                legacyId: {type: string, pattern: '^[0-9a-f]{24}$'}
+                pluginId: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200': {$ref: '#/components/responses/WorkspaceExtensionMutation'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/templates:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceEditorTemplates
+      tags: [Plugins]
+      summary: Read static built-ins plus this workspace's enabled editor extensions
+      description: Interactive unrestricted current workspace members only. Template metadata is editor assistance and does not authorize execution or install operators. Legacy templates expose only built-in static metadata.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['extensions:read']
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Workspace-specific editor template metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaceId, templates]
+                properties:
+                  workspaceId: {type: string, pattern: '^[0-9a-f]{24}$'}
+                  templates: {type: array, items: {type: object}}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
   /api/workspaces/{workspaceId}/applications/{applicationId}/builds:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -156,7 +317,7 @@ paths:
         name: If-Match
         required: true
         description: Current numeric job revision; quoted revisions are accepted.
-        schema: {type: string, pattern: '^"?[0-9]+"?$'}
+        schema: {type: string, pattern: '^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$'}
     post:
       operationId: cancelApplicationBuild
       x-kubeorch-idempotency: not-applicable
@@ -2013,7 +2174,12 @@ paths:
   /api/plugins:
     get:
       tags: [Plugins]
-      summary: List all plugins
+      summary: Deprecated static extension catalogue alias
+      deprecated: true
+      x-kubeorch-deprecated-at: "2026-10-14"
+      x-kubeorch-sunset-at: "2027-01-14"
+      x-kubeorch-deprecation-reason: Personal preference joins are retired; use workspace extensions for workspace-owned editor availability.
+      description: Returns only the shared static built-in catalogue, with no enabled status, revision, ownership or personal preference joins. Use workspace extensions for workspace-owned editor availability. Other legacy personal preference routes return410 in all deployment modes.
       operationId: listPlugins
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
@@ -2022,7 +2188,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: List of plugins
+          description: List of static catalogue plugins without personal preference fields
 
   /api/dashboard/stats:
     get:
@@ -4366,6 +4532,18 @@ components:
       description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
+    ExtensionOperationKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Canonical lowercase nonzero UUID. Retained operation keys cannot be reused for another payload or actor.
+      schema: {type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
+    ExtensionRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Current nonnegative decimal preference revision; 0 for absent preferences or older legacy records.
+      schema: {type: string, pattern: '^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$'}
     RegistryRevision:
       name: If-Match
       in: header
@@ -4468,6 +4646,35 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    WorkspaceExtension:
+      type: object
+      required: [id, name, displayName, description, category, version, crdGroup, crdKinds, nodeTypes, enabled, revision]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        displayName: {type: string}
+        description: {type: string}
+        category: {type: string}
+        version: {type: string, description: Static catalogue example version; not an installed version.}
+        crdGroup: {type: string}
+        crdKinds: {type: array, items: {type: string}}
+        nodeTypes: {type: array, items: {type: object}}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        preferenceId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        enabled: {type: boolean}
+        revision: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        enabledAt: {type: string, format: date-time}
+    LegacyExtension:
+      type: object
+      required: [id, userId, pluginId, status, revision, updatedAt]
+      properties:
+        id: {type: string, pattern: '^[0-9a-f]{24}$'}
+        userId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        pluginId: {type: string, minLength: 1, maxLength: 128}
+        status: {type: string, enum: [enabled, disabled]}
+        revision: {type: integer, format: int64, minimum: 0}
+        updatedAt: {type: string, format: date-time}
     BuildCredentialReference:
       type: object
       additionalProperties: false
@@ -5987,6 +6194,19 @@ components:
           type: string
 
   responses:
+    WorkspaceExtensionMutation:
+      description: Workspace-owned preference or exact original operation result
+      headers:
+        Idempotency-Replayed:
+          schema: {type: string, enum: ['true']}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [workspaceId, extension]
+            properties:
+              workspaceId: {type: string, pattern: '^[0-9a-f]{24}$'}
+              extension: {$ref: '#/components/schemas/WorkspaceExtension'}
     BadRequest:
       description: Invalid request
       content:
