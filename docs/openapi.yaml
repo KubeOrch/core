@@ -24,6 +24,8 @@ servers:
     description: Production
 
 tags:
+  - name: Imports
+    description: Finite uploaded Compose preview jobs and reviewed Application drafts; no Git, Nixpacks, build or deployment.
   - name: Auth
     description: Authentication and authorization
   - name: Workspaces
@@ -52,6 +54,260 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/imports:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceImports
+      tags: [Imports]
+      summary: Read import jobs within current environment and namespace grants
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:read']
+      x-kubeorch-idempotency: not-applicable
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 50, default: 25}
+        - in: query
+          name: cursor
+          schema: {type: string, maxLength: 128}
+          description: Opaque continuation bound to workspace, caller and current grant revision.
+      responses:
+        '200':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportList'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+    post:
+      operationId: startWorkspaceImport
+      tags: [Imports]
+      summary: Analyze fresh bounded Compose input as a durable job
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:manage']
+      x-kubeorch-idempotency: required
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/ImportOperationKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StartWorkspaceImportRequest'}
+      responses:
+        '202':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportEnvelope'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/imports/legacy:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listLegacyWorkspaceImports
+      tags: [Imports]
+      summary: List only original-owner unassigned session identifiers; no source or old analysis
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:manage']
+      x-kubeorch-idempotency: not-applicable
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegacyWorkspaceImportList'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/imports/migrate:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: migrateWorkspaceImport
+      tags: [Imports]
+      summary: Atomically replace an original-owned unassigned session with fresh input; old raw fields are erased
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:manage']
+      x-kubeorch-idempotency: required
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/ImportOperationKey'
+        - $ref: '#/components/parameters/ImportRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MigrateWorkspaceImportRequest'}
+      responses:
+        '202':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportEnvelope'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/imports/{importId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      operationId: getWorkspaceImport
+      tags: [Imports]
+      summary: Read an immutable positive analysis after current environment and namespace proof
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:read']
+      x-kubeorch-idempotency: not-applicable
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportEnvelope'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/imports/{importId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      operationId: cancelWorkspaceImport
+      tags: [Imports]
+      summary: Cancel a queued or running job using its current revision
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:manage']
+      x-kubeorch-idempotency: required
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/ImportOperationKey'
+        - $ref: '#/components/parameters/ImportRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyImportRequest'}
+      responses:
+        '200':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportEnvelope'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/workspaces/{workspaceId}/imports/{importId}/draft:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      operationId: createWorkspaceImportDraft
+      tags: [Imports]
+      summary: After explicit review create one new canonical Application draft from stored manifests
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: ['imports:manage']
+      x-kubeorch-idempotency: required
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/ImportOperationKey'
+        - $ref: '#/components/parameters/ImportRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkspaceImportDraftRequest'}
+      responses:
+        '201':
+          description: Bounded workspace import result
+          headers:
+            Idempotency-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportDraftEnvelope'}
+        '200':
+          description: Exact operation replay with the same canonical Application
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceImportDraftEnvelope'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '404': {$ref: '#/components/responses/APIError'}
+        '409': {$ref: '#/components/responses/APIError'}
+        '413': {$ref: '#/components/responses/APIError'}
+        '428': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
   /api/workspaces/{workspaceId}/extensions:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -4532,6 +4788,23 @@ components:
       description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
+    ImportId:
+      in: path
+      name: importId
+      required: true
+      schema: {type: string, pattern: '^[0-9a-f]{24}$'}
+    ImportOperationKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: {type: string, format: uuid}
+      description: Canonical nonzero lowercase UUID, permanently bound to this operation and actor.
+    ImportRevision:
+      in: header
+      name: If-Match
+      required: true
+      schema: {type: string, pattern: '^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$'}
+      description: Current job revision, or legacy revision zero. Exact replay must retain the original reviewed revision.
     ExtensionOperationKey:
       name: Idempotency-Key
       in: header
@@ -4646,6 +4919,147 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    StartWorkspaceImportRequest:
+      type: object
+      additionalProperties: false
+      required: [environmentId, namespace, fileName, fileContent]
+      properties:
+        environmentId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        namespace: {type: string, minLength: 1, maxLength: 63}
+        fileName: {type: string, minLength: 1, maxLength: 128}
+        fileContent: {type: string, minLength: 1, maxLength: 262144}
+      description: Raw UTF-8 YAML bounded to 256 KiB bytes and 512 KiB JSON request. Only services/version/name roots, image, container ports, depends_on and deploy.replicas are supported. Unsupported Compose semantics fail explicitly. Input is encrypted and never returned.
+    MigrateWorkspaceImportRequest:
+      type: object
+      additionalProperties: false
+      required: [legacyId, environmentId, namespace, fileName, fileContent]
+      properties:
+        legacyId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        environmentId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        namespace: {type: string, minLength: 1, maxLength: 63}
+        fileName: {type: string, minLength: 1, maxLength: 128}
+        fileContent: {type: string, minLength: 1, maxLength: 262144}
+      description: Atomically replaces this same session ID once with fresh bounded source. Old URL, branch, raw analysis and error fields are discarded.
+    WorkspaceImportDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [name, analysisDigest]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string, maxLength: 1000}
+        analysisDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+      description: No client analysis, manifest or desired-state input is accepted. One Application per job with a stable server creation identity; different operation keys conflict.
+    EmptyImportRequest:
+      type: object
+      additionalProperties: false
+    WorkspaceImportAnalysis:
+      type: object
+      additionalProperties: false
+      required: [digest, sourceSHA256, detectedType, namespace, services, warnings, draftManifests]
+      properties:
+        digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        sourceSHA256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        detectedType: {type: string, enum: [bounded-compose-v1]}
+        namespace: {type: string, maxLength: 63}
+        warnings:
+          type: array
+          maxItems: 5
+          items: {type: string, enum: [DRAFT_ONLY_REVIEW_REQUIRED, IMAGE_CONTENT_NOT_VERIFIED, COMPOSE_PROJECT_NAME_NOT_APPLIED, IMAGE_TAG_MUTABLE, DEPENDENCY_ORDER_NOT_ENFORCED]}
+        services:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, image, immutableImage, replicas, ports, dependsOn]
+            properties:
+              name: {type: string, maxLength: 63, pattern: '^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$'}
+              image: {type: string, maxLength: 512}
+              immutableImage: {type: boolean}
+              replicas: {type: integer, minimum: 1, maximum: 10}
+              ports:
+                type: array
+                maxItems: 16
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [containerPort, protocol]
+                  properties:
+                    containerPort: {type: integer, minimum: 1, maximum: 65535}
+                    protocol: {type: string, enum: [TCP, UDP]}
+              dependsOn: {type: array, maxItems: 16, items: {type: string, maxLength: 63}}
+        draftManifests:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [serviceName, kind, manifest]
+            properties:
+              serviceName: {type: string, maxLength: 63}
+              kind: {type: string, enum: [Deployment, Service]}
+              manifest: {type: object}
+      description: Server regenerates every positive manifest and verifies the canonical digest before returning or publishing it. Tagged images remain mutable and no registry/image-content verification is claimed.
+    WorkspaceImportJob:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, environmentId, createdBy, namespace, fileName, sourceSHA256, status, stage, revision, cancelRequested, createdAt, updatedAt]
+      properties:
+        id: {type: string, pattern: '^[0-9a-f]{24}$'}
+        workspaceId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        environmentId: {type: string, pattern: '^[0-9a-f]{24}$'}
+        createdBy: {type: string, pattern: '^[0-9a-f]{24}$'}
+        namespace: {type: string, maxLength: 63}
+        fileName: {type: string, maxLength: 128}
+        sourceSHA256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        status: {type: string, enum: [queued, running, completed, failed, cancelled]}
+        stage: {type: string, enum: [queued, analysis, completed, failed, cancelled]}
+        failureCode: {type: string, maxLength: 64}
+        revision: {type: integer, minimum: 1, maximum: 9007199254740991}
+        cancelRequested: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        completedAt: {type: string, format: date-time}
+        analysis: {$ref: '#/components/schemas/WorkspaceImportAnalysis'}
+        draftApplicationId: {type: string, pattern: '^[0-9a-f]{24}$'}
+    WorkspaceImportEnvelope:
+      type: object
+      required: [workspaceId, import]
+      properties:
+        workspaceId: {type: string}
+        import: {$ref: '#/components/schemas/WorkspaceImportJob'}
+    WorkspaceImportDraftEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/WorkspaceImportEnvelope'
+        - type: object
+          required: [application]
+          properties:
+            application: {$ref: '#/components/schemas/Application'}
+    WorkspaceImportList:
+      type: object
+      required: [workspaceId, items, pageInfo]
+      properties:
+        workspaceId: {type: string}
+        items: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/WorkspaceImportJob'}}
+        pageInfo: {$ref: '#/components/schemas/PageInfo'}
+    LegacyWorkspaceImportList:
+      type: object
+      required: [workspaceId, items]
+      properties:
+        workspaceId: {type: string}
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, revision, createdAt]
+            properties:
+              id: {type: string, pattern: '^[0-9a-f]{24}$'}
+              revision: {type: integer, minimum: 0}
+              createdAt: {type: string, format: date-time}
     WorkspaceExtension:
       type: object
       required: [id, name, displayName, description, category, version, crdGroup, crdKinds, nodeTypes, enabled, revision]

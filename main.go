@@ -169,6 +169,11 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	logrus.Info("Shutting down server...")
+	importStop, importStopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := services.ShutdownWorkspaceImportWorkers(importStop); err != nil {
+		logrus.Warn("Import workers did not stop before shutdown deadline")
+	}
+	importStopCancel()
 
 	// Stop all resource watchers
 	watcherManager := services.GetResourceWatcherManager()

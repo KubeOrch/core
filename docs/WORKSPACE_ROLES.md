@@ -26,3 +26,9 @@ effect on the next request. Unknown scoped Beta routes fail closed. API-token
 scope grants and rotations must be a subset of the caller's current role policy;
 a role cannot be escalated by a token. This policy is scoped to current Beta
 workspace routes and is not namespace-level authorization (P11).
+
+Uploaded Compose import jobs add `imports:read` for current members and
+`imports:manage` for owner/admin sessions. Reads additionally prove current
+Environment and namespace grants; management requires unrestricted membership.
+API tokens are excluded. See [WORKSPACE_IMPORTS.md](WORKSPACE_IMPORTS.md) for the
+closed subset, durable lifecycle and reviewed Application draft handoff.
