@@ -18,15 +18,16 @@ func validWorkspaceAlertEvent(row models.WorkspaceAlertEvent) bool {
 	if err != nil || uid == uuid.Nil || uid.String() != row.ObjectUID || row.ID.IsZero() || row.RuleID.IsZero() || row.WorkspaceID.IsZero() || row.EnvironmentID.IsZero() || row.RegistrationID.IsZero() || row.UserID.IsZero() || row.Revision < 1 || row.Revision > 1<<53-1 || row.RuleRevision < 1 || row.RuleRevision > 1<<53-1 || len(validation.IsDNS1123Label(row.Namespace)) > 0 || len(validation.IsDNS1123Subdomain(row.ObjectName)) > 0 || row.ObservedAt.IsZero() || row.ReceivedAt.IsZero() || row.FiredAt.IsZero() || row.ObservedAt.After(row.ReceivedAt) || !validAlertMetadata(row.RuleName, "", row.Severity, nil) || len(row.Deliveries) > 2 || row.Receipts == nil || len(row.Receipts) > 128 {
 		return false
 	}
-	if row.Condition == "pod_failed" {
+	switch row.Condition {
+	case "pod_failed":
 		if row.GroupVersion != "v1" || row.Resource != "pods" || row.Phase != "Failed" || row.FailedCount != 0 {
 			return false
 		}
-	} else if row.Condition == "job_failed" {
+	case "job_failed":
 		if row.GroupVersion != "batch/v1" || row.Resource != "jobs" || row.Phase != "" || row.FailedCount <= 0 || row.FailedCount > math.MaxInt32 {
 			return false
 		}
-	} else {
+	default:
 		return false
 	}
 	if row.Status != models.AlertEventFiring && row.Status != models.AlertEventAcknowledged && row.Status != models.AlertEventResolved {

@@ -199,7 +199,7 @@ func (r *WorkspaceAlertRepository) ListRules(ctx context.Context, q WorkspaceAle
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close(ctx)
+	defer closeMongoCursor(ctx, c, "workspace_alert_rules")
 	rows := []models.WorkspaceAlertRule{}
 	err = c.All(ctx, &rows)
 	return rows, err
@@ -225,7 +225,7 @@ func (r *WorkspaceAlertRepository) ListEvents(ctx context.Context, q WorkspaceAl
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close(ctx)
+	defer closeMongoCursor(ctx, c, "workspace_alert_events")
 	rows := []models.WorkspaceAlertEvent{}
 	err = c.All(ctx, &rows)
 	return rows, err
