@@ -13,7 +13,7 @@ func (r *AgentRegistrationRepository) SwapActiveSessionContext(ctx context.Conte
 	if r.registrations == nil {
 		return false, errors.New("agent registration collection unavailable")
 	}
-	filter := bson.M{"_id": id, "status": models.AgentActive, "current_session_id": expected}
+	filter := bson.M{"_id": id, "status": models.AgentActive, "current_session_id": expected, "$expr": alertSourceAvailable()}
 	if expected == primitive.NilObjectID {
 		delete(filter, "current_session_id")
 		filter["$or"] = bson.A{bson.M{"current_session_id": bson.M{"$exists": false}}, bson.M{"current_session_id": expected}}

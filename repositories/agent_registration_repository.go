@@ -141,7 +141,7 @@ func (r *AgentRegistrationRepository) RevokeRegistrationContext(ctx context.Cont
 	if r.registrations == nil || r.sessions == nil {
 		return false, errors.New("agent persistence unavailable")
 	}
-	res, err := r.registrations.UpdateOne(ctx, bson.M{"_id": id, "workspace_id": workspace}, bson.M{"$set": bson.M{"status": models.AgentRevoked, "revoked_at": now, "updated_at": now}})
+	res, err := r.registrations.UpdateOne(ctx, bson.M{"_id": id, "workspace_id": workspace, "$expr": alertSourceAvailable()}, bson.M{"$set": bson.M{"status": models.AgentRevoked, "revoked_at": now, "updated_at": now}})
 	if err != nil {
 		return false, err
 	}
