@@ -343,3 +343,52 @@ func (s *NotificationChannelService) deliverLegacy(ctx context.Context, owner pr
 	defer release()
 	return s.deliver(ctx, scope, id, ch.Revision, fmt.Sprintf("event:%s", event.ID.Hex()), event)
 }
+
+type automaticNotificationChannelStore interface {
+	ClaimAutomaticDelivery(context.Context, NotificationChannelScope, primitive.ObjectID, int64, string) (models.NotificationChannel, error)
+}
+
+// deliverAutomatic is only called after the scoped alert outbox permanently
+// consumes one event/channel/revision attempt. It intentionally has no retry,
+// and leaves configuration revision unchanged for later distinct source UIDs.
+func (s *NotificationChannelService) deliverAutomatic(parent context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, event *models.AlertEvent) error {
+	store, ok := s.store.(automaticNotificationChannelStore)
+	if !ok || scope.WorkspaceID.IsZero() || event == nil || event.ID.IsZero() {
+		return ErrChannelDelivery
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	token := uuid.NewString()
+	started := time.Now()
+	ch, err := store.ClaimAutomaticDelivery(ctx, scope, id, revision, token)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// A cancelled send may still be finishing at the provider. Keep the
+		// Mongo fence through expiry rather than permit an early credential swap.
+		if ctx.Err() != nil {
+			return
+		}
+		cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+		defer done()
+		_ = s.store.Release(cleanup, id, token)
+	}()
+	values, err := s.open(ch)
+	if err != nil {
+		return err
+	}
+	ch.Config = values
+	if err = validateNotificationConfig(ch.Type, values); err != nil {
+		return err
+	}
+	// The elapsed bound is independent of Core/Mongo wall-clock skew and keeps
+	// a delayed goroutine from beginning an HTTP send after its source deadline.
+	if ctx.Err() != nil || time.Since(started) >= 10*time.Second {
+		return ErrChannelConflict
+	}
+	if err = s.sender.dispatchToChannel(ctx, &ch, event); err != nil {
+		return ErrChannelDelivery
+	}
+	return nil
+}

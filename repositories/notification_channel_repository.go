@@ -116,6 +116,35 @@ func (r *NotificationChannelRepository) Claim(ctx context.Context, scope models.
 func notificationClaimExpired() bson.M {
 	return bson.M{"$lte": bson.A{bson.M{"$ifNull": bson.A{"$delivery_until", time.Unix(0, 0)}}, "$$NOW"}}
 }
+
+// ClaimAutomaticDelivery preserves the configured revision. Its caller owns a
+// permanent event/channel/revision attempt receipt before entering this method;
+// the bounded receipt list used by manual Test is not automatic-send dedup.
+// Both claim paths share the same transient fence, so configuration mutation,
+// migration and any other sender cannot pass an active automatic delivery.
+func (r *NotificationChannelRepository) ClaimAutomaticDelivery(ctx context.Context, scope models.NotificationChannelScope, id primitive.ObjectID, revision int64, token string) (models.NotificationChannel, error) {
+	if scope.WorkspaceID.IsZero() || id.IsZero() || revision < 1 || token == "" {
+		return models.NotificationChannel{}, models.ErrNotificationChannelConflict
+	}
+	filter := notificationChannelFilter(scope)
+	filter["_id"] = id
+	filter["revision"] = revision
+	filter["enabled"] = true
+	filter["encrypted_config"] = bson.M{"$type": "string", "$ne": ""}
+	filter["config"] = bson.M{"$exists": false}
+	filter["$expr"] = notificationClaimExpired()
+	update := mongo.Pipeline{{{Key: "$set", Value: bson.M{
+		"delivery_token": token,
+		"delivery_until": bson.M{"$dateAdd": bson.M{"startDate": "$$NOW", "unit": "second", "amount": 30}},
+	}}}}
+	var ch models.NotificationChannel
+	err := r.coll.FindOneAndUpdate(ctx, filter, update, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&ch)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		err = models.ErrNotificationChannelConflict
+	}
+	return ch, err
+}
+
 func (r *NotificationChannelRepository) Release(ctx context.Context, id primitive.ObjectID, token string) error {
 	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "delivery_token": token}, bson.M{"$unset": bson.M{"delivery_token": "", "delivery_until": ""}})
 	return err
