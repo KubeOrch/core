@@ -63,7 +63,7 @@ func workspaceAlertFailureFact(rule models.WorkspaceAlertRule, object models.Age
 	digest := sha256.Sum256([]byte("workspace-alert:v1:" + rule.ID.Hex() + ":" + object.UID))
 	var id primitive.ObjectID
 	copy(id[:], digest[:12])
-	out = models.WorkspaceAlertEvent{ID: id, WorkspaceID: rule.WorkspaceID, EnvironmentID: rule.EnvironmentID, RegistrationID: rule.RegistrationID, RuleID: rule.ID, RuleRevision: rule.Revision, UserID: rule.UserID, Namespace: rule.Namespace, Condition: rule.Condition, RuleName: rule.Name, Severity: rule.Severity, ObjectUID: object.UID, ObjectName: object.Name, GroupVersion: object.GroupVersion, Resource: object.Resource, Phase: phase, FailedCount: failed, ObservedAt: object.ObservedAt, ReceivedAt: receivedAt, Status: models.AlertEventFiring, Revision: 1, Deliveries: []models.WorkspaceAlertDelivery{}}
+	out = models.WorkspaceAlertEvent{ID: id, WorkspaceID: rule.WorkspaceID, EnvironmentID: rule.EnvironmentID, RegistrationID: rule.RegistrationID, RuleID: rule.ID, RuleRevision: rule.Revision, UserID: rule.UserID, Namespace: rule.Namespace, Condition: rule.Condition, RuleName: rule.Name, Severity: rule.Severity, ObjectUID: object.UID, ObjectName: object.Name, GroupVersion: object.GroupVersion, Resource: object.Resource, Phase: phase, FailedCount: failed, ObservedAt: object.ObservedAt, ReceivedAt: receivedAt, Status: models.AlertEventFiring, Revision: 1, Receipts: []models.WorkspaceAlertReceipt{}, Deliveries: []models.WorkspaceAlertDelivery{}}
 	for _, channel := range rule.Channels {
 		out.Deliveries = append(out.Deliveries, models.WorkspaceAlertDelivery{ChannelID: channel.ID, ChannelRevision: channel.Revision, Status: "pending"})
 	}

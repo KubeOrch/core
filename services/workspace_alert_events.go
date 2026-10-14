@@ -14,7 +14,7 @@ import (
 
 func validWorkspaceAlertEvent(row models.WorkspaceAlertEvent) bool {
 	uid, err := uuid.Parse(row.ObjectUID)
-	if err != nil || uid == uuid.Nil || uid.String() != row.ObjectUID || row.ID.IsZero() || row.RuleID.IsZero() || row.WorkspaceID.IsZero() || row.EnvironmentID.IsZero() || row.RegistrationID.IsZero() || row.UserID.IsZero() || row.Revision < 1 || row.Revision > 1<<53-1 || row.RuleRevision < 1 || row.RuleRevision > 1<<53-1 || len(validation.IsDNS1123Label(row.Namespace)) > 0 || len(validation.IsDNS1123Subdomain(row.ObjectName)) > 0 || row.ObservedAt.IsZero() || row.ReceivedAt.IsZero() || row.FiredAt.IsZero() || row.ObservedAt.After(row.ReceivedAt) || !validAlertMetadata(row.RuleName, "", row.Severity, nil) || len(row.Deliveries) > 2 || len(row.Receipts) > 128 {
+	if err != nil || uid == uuid.Nil || uid.String() != row.ObjectUID || row.ID.IsZero() || row.RuleID.IsZero() || row.WorkspaceID.IsZero() || row.EnvironmentID.IsZero() || row.RegistrationID.IsZero() || row.UserID.IsZero() || row.Revision < 1 || row.Revision > 1<<53-1 || row.RuleRevision < 1 || row.RuleRevision > 1<<53-1 || len(validation.IsDNS1123Label(row.Namespace)) > 0 || len(validation.IsDNS1123Subdomain(row.ObjectName)) > 0 || row.ObservedAt.IsZero() || row.ReceivedAt.IsZero() || row.FiredAt.IsZero() || row.ObservedAt.After(row.ReceivedAt) || !validAlertMetadata(row.RuleName, "", row.Severity, nil) || len(row.Deliveries) > 2 || row.Receipts == nil || len(row.Receipts) > 128 {
 		return false
 	}
 	if row.Condition == "pod_failed" {
