@@ -110,7 +110,7 @@ func (r *WorkspaceImportRepository) List(ctx context.Context, w primitive.Object
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
+	defer func() { _ = cur.Close(ctx) }()
 	rows := []models.WorkspaceImportJob{}
 	err = cur.All(ctx, &rows)
 	return rows, err
@@ -124,7 +124,7 @@ func (r *WorkspaceImportRepository) Legacy(ctx context.Context, u primitive.Obje
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
+	defer func() { _ = cur.Close(ctx) }()
 	var rows []struct {
 		ID        primitive.ObjectID `bson:"_id"`
 		Revision  int64              `bson:"revision"`

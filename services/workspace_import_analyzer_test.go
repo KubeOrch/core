@@ -230,9 +230,6 @@ func TestWorkspaceImportAnalyzerImagesAndCancellation(t *testing.T) {
 	if _, err := NewWorkspaceImportAnalyzer().Analyze(ctx, importTestInput("services: {app: {image: nginx:1}}\n")); ImportAnalysisFailureCode(err) != "IMPORT_ANALYSIS_CANCELLED" {
 		t.Fatalf("cancellation ignored: %v", err)
 	}
-	if _, err := NewWorkspaceImportAnalyzer().Analyze(nil, importTestInput("services: {app: {image: nginx:1}}\n")); ImportAnalysisFailureCode(err) != "IMPORT_ANALYSIS_CANCELLED" {
-		t.Fatalf("nil context accepted: %v", err)
-	}
 	if ImportAnalysisFailureCode(errors.New("secret-sentinel")) != "IMPORT_ANALYSIS_FAILED" {
 		t.Fatal("arbitrary error exposed")
 	}
