@@ -42,6 +42,8 @@ type AuditEventListResponse struct {
 
 func ValidAuditAction(action string) bool {
 	switch action {
+	case "inbox.follow_changed", "inbox.read", "inbox.mark_all_read", "inbox.paused", "inbox.legacy_archived":
+		return true
 	case "alert_rule.created", "alert_rule.updated", "alert_rule.archived", "alert_rule.migrated", "alert_event.fired", "alert_event.acknowledged", "alert_event.resolved", "alert_event.delivery_attempted", "alert_event.delivery_completed":
 		return true
 	case "import.created", "import.migrated", "import.cancelled", "import.draft_created":
@@ -72,6 +74,8 @@ func ValidAuditActorType(value string) bool {
 }
 func ValidAuditResourceType(value string) bool {
 	switch value {
+	case "inbox":
+		return true
 	case "alert_rule", "alert_event":
 		return true
 	case "import", "extension", "registry", "build":

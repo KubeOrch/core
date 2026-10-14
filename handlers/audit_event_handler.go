@@ -145,7 +145,7 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 				event.TokenID, _ = primitive.ObjectIDFromHex(value)
 			}
 		}
-		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId", "clusterId", "importId", "ruleId", "eventId", "id"} {
+		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId", "clusterId", "importId", "ruleId", "eventId", "legacyId", "id"} {
 			if raw := c.Param(key); raw != "" {
 				event.ResourceID, _ = primitive.ObjectIDFromHex(raw)
 				break

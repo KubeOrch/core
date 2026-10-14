@@ -17,6 +17,14 @@ func WorkspaceOperationScope(method, path string) (string, bool) {
 }
 
 var workspaceOperationScopes = map[string]string{
+	"GET /v1/api/workspaces/:workspaceId/inbox/items":                         "inbox:self",
+	"GET /v1/api/workspaces/:workspaceId/inbox/follows":                       "inbox:self",
+	"PUT /v1/api/workspaces/:workspaceId/inbox/follows/:ruleId":               "inbox:self",
+	"POST /v1/api/workspaces/:workspaceId/inbox/items/:eventId/read":          "inbox:self",
+	"POST /v1/api/workspaces/:workspaceId/inbox/mark-all-read":                "inbox:self",
+	"POST /v1/api/workspaces/:workspaceId/inbox/pause":                        "inbox:self",
+	"GET /v1/api/workspaces/:workspaceId/inbox/legacy":                        "inbox:self",
+	"POST /v1/api/workspaces/:workspaceId/inbox/legacy/:legacyId/archive":     "inbox:self",
 	"GET /v1/api/workspaces/:workspaceId/alerts/rules":                        "alerts:read",
 	"POST /v1/api/workspaces/:workspaceId/alerts/rules":                       "alerts:manage",
 	"GET /v1/api/workspaces/:workspaceId/alerts/rules/legacy":                 "alerts:manage",

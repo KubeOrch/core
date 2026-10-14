@@ -39,6 +39,7 @@ func TestRuntimeBuildCapabilityRequiresConfigurationAndActualStartupPreflight(t 
 	}
 	available, unavailable := read(config.DeploymentCommunity, true)
 	require.True(t, available)
+	require.Contains(t, unavailable, "user-notifications", "retired personal global contracts must not be advertised as available")
 	require.NotContains(t, unavailable, "builds")
 	available, unavailable = read(config.DeploymentCommunity, false)
 	require.False(t, available)
@@ -56,4 +57,5 @@ func TestRuntimeBuildCapabilityRequiresConfigurationAndActualStartupPreflight(t 
 	available, unavailable = read(config.DeploymentHosted, true)
 	require.False(t, available)
 	require.Contains(t, unavailable, "builds")
+	require.Contains(t, unavailable, "user-notifications")
 }
