@@ -73,18 +73,18 @@ func workspaceAlertFailureFact(rule models.WorkspaceAlertRule, object models.Age
 func workspaceAlertCounter(value any) (int64, bool) {
 	switch n := value.(type) {
 	case int:
-		return int64(n), n >= 0
+		return int64(n), n >= 0 && int64(n) <= math.MaxInt32
 	case int32:
-		return int64(n), n >= 0
+		return int64(n), n >= 0 && int64(n) <= math.MaxInt32
 	case int64:
-		return n, n >= 0
+		return n, n >= 0 && n <= math.MaxInt32
 	case float64:
-		if n >= 0 && n < float64(math.MaxInt64) && n == math.Trunc(n) {
+		if n >= 0 && n <= float64(math.MaxInt32) && n == math.Trunc(n) {
 			return int64(n), true
 		}
 	case json.Number:
 		number, err := n.Int64()
-		return number, err == nil && number >= 0
+		return number, err == nil && number >= 0 && number <= math.MaxInt32
 	}
 	return 0, false
 }

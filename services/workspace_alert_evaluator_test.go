@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -278,4 +279,22 @@ func TestWorkspaceAlertMongoExistingUIDsDoNotStarveLaterFailures(t *testing.T) {
 	f.due(t)
 	require.NoError(t, f.service.EvaluateNext(t.Context()))
 	require.Len(t, f.events(t), 20, "previously persisted first-page UIDs must not consume the new-event budget")
+}
+
+func TestWorkspaceAlertMongoOversizedJobCounterDoesNotPoisonHistory(t *testing.T) {
+	f := workspaceAlertWorkerFixture(t)
+	f.rule.Condition = "job_failed"
+	_, err := f.database.Collection("alert_rules").UpdateOne(t.Context(), bson.M{"_id": f.rule.ID}, bson.M{"$set": bson.M{"condition": "job_failed"}})
+	require.NoError(t, err)
+	object := f.object
+	object.GroupVersion = "batch/v1"
+	object.Resource = "jobs"
+	object.Fields = map[string]any{"failed": int64(math.MaxInt32) + 1}
+	f.project(t, []models.AgentObservedObject{object}, time.Now().UTC())
+	require.NoError(t, f.service.EvaluateNext(t.Context()))
+	require.Empty(t, f.events(t))
+	current, err := f.service.Jobs.GetRule(t.Context(), f.rule.WorkspaceID, f.rule.ID)
+	require.NoError(t, err)
+	require.Equal(t, "unavailable", current.EvaluationStatus)
+	require.Equal(t, "invalid_observation", current.EvaluationReason)
 }

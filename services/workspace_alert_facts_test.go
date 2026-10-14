@@ -87,14 +87,14 @@ func TestWorkspaceAlertJobCounterIsFiniteAndResourceSpecific(t *testing.T) {
 	rule.Condition = "job_failed"
 	object.GroupVersion = "batch/v1"
 	object.Resource = "jobs"
-	for _, value := range []any{int(1), int32(2), int64(3), float64(4), json.Number("5")} {
+	for _, value := range []any{int(1), int32(2), int64(3), float64(4), json.Number("5"), int64(math.MaxInt32), float64(math.MaxInt32)} {
 		object.Fields = map[string]any{"failed": value}
 		fact, match, err := workspaceAlertFailureFact(rule, object, at)
 		require.NoError(t, err)
 		require.True(t, match)
 		require.Positive(t, fact.FailedCount)
 	}
-	for _, value := range []any{nil, "3", int64(-1), float64(-1), float64(0.5), math.NaN(), math.Inf(1), float64(math.MaxInt64)} {
+	for _, value := range []any{nil, "3", int64(-1), float64(-1), float64(0.5), math.NaN(), math.Inf(1), float64(math.MaxInt64), int64(math.MaxInt32) + 1, float64(math.MaxInt32) + 1, json.Number("2147483648")} {
 		object.Fields = map[string]any{"failed": value}
 		_, match, err := workspaceAlertFailureFact(rule, object, at)
 		require.ErrorIs(t, err, errWorkspaceAlertObservation)

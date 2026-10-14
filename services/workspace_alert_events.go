@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"math"
 	"strconv"
 	"time"
 )
@@ -22,7 +23,7 @@ func validWorkspaceAlertEvent(row models.WorkspaceAlertEvent) bool {
 			return false
 		}
 	} else if row.Condition == "job_failed" {
-		if row.GroupVersion != "batch/v1" || row.Resource != "jobs" || row.Phase != "" || row.FailedCount <= 0 {
+		if row.GroupVersion != "batch/v1" || row.Resource != "jobs" || row.Phase != "" || row.FailedCount <= 0 || row.FailedCount > math.MaxInt32 {
 			return false
 		}
 	} else {
