@@ -160,7 +160,7 @@ func (s *WorkspaceInboxService) Item(ctx context.Context, access AlertAccess, id
 	}
 	items, err := s.eligibleItems(ctx, access, state, cutoff, WorkspaceInboxSelection{})
 	if err != nil {
-		return models.WorkspaceInboxItem{}, err
+		return models.WorkspaceInboxItem{}, inboxProjectionError(err)
 	}
 	if err = s.currentRead(ctx, access, state); err != nil {
 		return models.WorkspaceInboxItem{}, err

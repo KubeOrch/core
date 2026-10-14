@@ -103,6 +103,12 @@ func TestWorkspaceInboxMongoCrossCoreSnapshotsNoBackfillAndLateInsert(t *testing
 	require.ElementsMatch(t, []primitive.ObjectID{first.ID, second.ID}, ids)
 	_, err = other.Item(t.Context(), f.access, before.ID)
 	require.ErrorIs(t, err, models.ErrWorkspaceInboxNotFound)
+	claim, err := decodeInboxSnapshot(page.MarkAllToken, "all", time.Now().Add(time.Second))
+	require.NoError(t, err)
+	postCutoff := f.event(t, time.UnixMilli(claim.Cutoff).Add(time.Millisecond))
+	ids, err = other.MarkAllIDs(t.Context(), f.access, f.state, page.MarkAllToken)
+	require.NoError(t, err)
+	require.NotContains(t, ids, postCutoff.ID, "a post-cutoff occurrence must remain unread")
 	late := f.event(t, f.at.Add(-15*time.Second))
 	_, err = other.MarkAllIDs(t.Context(), f.access, f.state, page.MarkAllToken)
 	require.ErrorIs(t, err, models.ErrWorkspaceInboxConflict, "new pre-cutoff occurrence was not in the original population")
@@ -111,8 +117,32 @@ func TestWorkspaceInboxMongoCrossCoreSnapshotsNoBackfillAndLateInsert(t *testing
 	selection.Cursor = ""
 	fresh, err := other.Snapshot(t.Context(), f.access, selection)
 	require.NoError(t, err)
-	require.Equal(t, 3, fresh.Total)
+	require.Equal(t, 4, fresh.Total)
 	require.NotEqual(t, late.ID, before.ID)
+}
+
+func TestWorkspaceInboxMongoPermanentOccurrenceBoundsFailClosed(t *testing.T) {
+	f := workspaceInboxLiveFixture(t)
+	for range 128 {
+		f.event(t, f.at.Add(-time.Second))
+	}
+	page, err := f.service.Snapshot(t.Context(), f.access, WorkspaceInboxSelection{Limit: 100})
+	require.NoError(t, err)
+	require.Equal(t, 128, page.Total)
+	require.Equal(t, 128, page.UnreadCount)
+	f.event(t, f.at.Add(-time.Second))
+	_, err = f.service.Snapshot(t.Context(), f.access, WorkspaceInboxSelection{Limit: 100})
+	require.ErrorIs(t, err, models.ErrWorkspaceInboxUnavailable, "overflow must never look like an empty/healthy inbox")
+	_, err = f.db.Collection("workspace_alert_events").DeleteMany(t.Context(), bson.M{})
+	require.NoError(t, err)
+	rows := make([]any, 0, models.WorkspaceInboxReadLimit+1)
+	for range models.WorkspaceInboxReadLimit + 1 {
+		rows = append(rows, bson.M{"_id": primitive.NewObjectID(), "workspace_id": f.access.w, "rule_id": f.rule.ID, "object_uid": uuid.NewString(), "fired_at": f.at.Add(-time.Second)})
+	}
+	_, err = f.db.Collection("workspace_alert_events").InsertMany(t.Context(), rows)
+	require.NoError(t, err)
+	_, err = f.service.Alerts.Jobs.InboxEvents(t.Context(), f.access.w, f.state.Follows, f.at)
+	require.ErrorIs(t, err, models.ErrWorkspaceInboxUnavailable, "repository scan stops at4096 plus one overflow sentinel")
 }
 
 func TestWorkspaceInboxMongoPersonalStateCurrentGrantsAndHistoricalSource(t *testing.T) {
