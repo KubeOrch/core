@@ -46,6 +46,11 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 			api.AbortProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "This operation is outside the current environment and namespace grants.")
 		}
 		suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
+		// Import reads perform current environment and namespace proof in the handler.
+		if c.Request.Method == "GET" && (suffix == "/imports" || suffix == "/imports/:importId") {
+			c.Next()
+			return
+		}
 		// Inventory handlers prove registration and each resource's namespace.
 		if c.Request.Method == "GET" && (suffix == "/clusters" || suffix == "/clusters/:clusterId" || suffix == "/clusters/:clusterId/resources" || suffix == "/clusters/:clusterId/resources/:resourceId") {
 			c.Next()
