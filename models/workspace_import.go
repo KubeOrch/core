@@ -58,49 +58,49 @@ type WorkspaceImportDraftRequest struct {
 // WorkspaceImportJob is a replacement schema for the old import_sessions row.
 // Persisted request, claims and operation hashes have no direct JSON exposure.
 type WorkspaceImportJob struct {
-	ID                 primitive.ObjectID       `bson:"_id"`
-	SchemaVersion      int                      `bson:"schema_version"`
-	WorkspaceID        primitive.ObjectID       `bson:"workspace_id"`
-	EnvironmentID      primitive.ObjectID       `bson:"environment_id"`
-	UserID             primitive.ObjectID       `bson:"user_id"`
-	MembershipRevision int64                    `bson:"membership_revision"`
-	Namespace          string                   `bson:"namespace"`
-	FileName           string                   `bson:"file_name"`
-	SourceSHA256       string                   `bson:"source_sha256"`
-	EncryptedInput     string                   `bson:"encrypted_input,omitempty"`
-	Status             string                   `bson:"status"`
-	Stage              string                   `bson:"stage"`
-	FailureCode        string                   `bson:"failure_code,omitempty"`
-	Revision           int64                    `bson:"revision"`
-	Active             bool                     `bson:"active"`
-	CancelRequested    bool                     `bson:"cancel_requested"`
-	LeaseToken         string                   `bson:"lease_token,omitempty"`
-	LeaseUntil         time.Time                `bson:"lease_until,omitempty"`
-	CreatedAt          time.Time                `bson:"created_at"`
-	UpdatedAt          time.Time                `bson:"updated_at"`
-	CompletedAt        *time.Time               `bson:"completed_at,omitempty"`
-	Analysis           *WorkspaceImportAnalysis `bson:"scoped_analysis,omitempty"`
-	CreationKey        string                   `bson:"creation_key"`
-	CreationHash       string                   `bson:"creation_hash"`
-	Migration          bool                     `bson:"migration,omitempty"`
-	CancelReceipt      *ImportCancelReceipt     `bson:"cancel_receipt,omitempty"`
-	Draft              *ImportDraftReceipt      `bson:"draft_receipt,omitempty"`
+	ID                 primitive.ObjectID       `bson:"_id" json:"-"`
+	SchemaVersion      int                      `bson:"schema_version" json:"-"`
+	WorkspaceID        primitive.ObjectID       `bson:"workspace_id" json:"-"`
+	EnvironmentID      primitive.ObjectID       `bson:"environment_id" json:"-"`
+	UserID             primitive.ObjectID       `bson:"user_id" json:"-"`
+	MembershipRevision int64                    `bson:"membership_revision" json:"-"`
+	Namespace          string                   `bson:"namespace" json:"-"`
+	FileName           string                   `bson:"file_name" json:"-"`
+	SourceSHA256       string                   `bson:"source_sha256" json:"-"`
+	EncryptedInput     string                   `bson:"encrypted_input,omitempty" json:"-"`
+	Status             string                   `bson:"status" json:"-"`
+	Stage              string                   `bson:"stage" json:"-"`
+	FailureCode        string                   `bson:"failure_code,omitempty" json:"-"`
+	Revision           int64                    `bson:"revision" json:"-"`
+	Active             bool                     `bson:"active" json:"-"`
+	CancelRequested    bool                     `bson:"cancel_requested" json:"-"`
+	LeaseToken         string                   `bson:"lease_token,omitempty" json:"-"`
+	LeaseUntil         time.Time                `bson:"lease_until,omitempty" json:"-"`
+	CreatedAt          time.Time                `bson:"created_at" json:"-"`
+	UpdatedAt          time.Time                `bson:"updated_at" json:"-"`
+	CompletedAt        *time.Time               `bson:"completed_at,omitempty" json:"-"`
+	Analysis           *WorkspaceImportAnalysis `bson:"scoped_analysis,omitempty" json:"-"`
+	CreationKey        string                   `bson:"creation_key" json:"-"`
+	CreationHash       string                   `bson:"creation_hash" json:"-"`
+	Migration          bool                     `bson:"migration,omitempty" json:"-"`
+	CancelReceipt      *ImportCancelReceipt     `bson:"cancel_receipt,omitempty" json:"-"`
+	Draft              *ImportDraftReceipt      `bson:"draft_receipt,omitempty" json:"-"`
 }
 type ImportCancelReceipt struct {
-	Key              string             `bson:"key"`
-	ActorID          primitive.ObjectID `bson:"actor_id"`
-	ExpectedRevision int64              `bson:"expected_revision"`
+	Key              string             `bson:"key" json:"-"`
+	ActorID          primitive.ObjectID `bson:"actor_id" json:"-"`
+	ExpectedRevision int64              `bson:"expected_revision" json:"-"`
 }
 type ImportDraftReceipt struct {
-	Key              string             `bson:"key"`
-	ActorID          primitive.ObjectID `bson:"actor_id"`
-	ExpectedRevision int64              `bson:"expected_revision"`
-	Name             string             `bson:"name"`
-	Description      string             `bson:"description"`
-	AnalysisDigest   string             `bson:"analysis_digest"`
-	ClaimID          primitive.ObjectID `bson:"claim_id,omitempty"`
-	ClaimUntil       time.Time          `bson:"claim_until,omitempty"`
-	ApplicationID    primitive.ObjectID `bson:"application_id,omitempty"`
+	Key              string             `bson:"key" json:"-"`
+	ActorID          primitive.ObjectID `bson:"actor_id" json:"-"`
+	ExpectedRevision int64              `bson:"expected_revision" json:"-"`
+	Name             string             `bson:"name" json:"-"`
+	Description      string             `bson:"description" json:"-"`
+	AnalysisDigest   string             `bson:"analysis_digest" json:"-"`
+	ClaimID          primitive.ObjectID `bson:"claim_id,omitempty" json:"-"`
+	ClaimUntil       time.Time          `bson:"claim_until,omitempty" json:"-"`
+	ApplicationID    primitive.ObjectID `bson:"application_id,omitempty" json:"-"`
 }
 type WorkspaceImportResponse struct {
 	ID                 string                   `json:"id"`

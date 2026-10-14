@@ -354,3 +354,11 @@ func TestMongoImportDraftFirstPublicationActorIsApplicationCreator(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), count)
 }
+
+func TestImportPersistenceCannotLeakThroughGenericJSON(t *testing.T) {
+	job := models.WorkspaceImportJob{EncryptedInput: "PRIVATE_ENCRYPTED_INPUT", LeaseToken: "PRIVATE_LEASE", CreationKey: "PRIVATE_OPERATION_KEY", Draft: &models.ImportDraftReceipt{Name: "PRIVATE_PUBLICATION_RESERVATION", Key: "PRIVATE_RECEIPT_KEY"}}
+	raw, err := json.Marshal(job)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "PRIVATE_")
+	require.JSONEq(t, `{}`, string(raw))
+}
