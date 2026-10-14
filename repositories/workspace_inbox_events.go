@@ -18,13 +18,26 @@ func (r *WorkspaceAlertRepository) InboxEvents(ctx context.Context, workspace pr
 		return nil, models.ErrWorkspaceInboxUnavailable
 	}
 	clauses := bson.A{}
+	ruleIDs := bson.A{}
 	for _, follow := range follows {
 		if follow.Enabled && follow.StartedAt.Before(cutoff) {
+			ruleIDs = append(ruleIDs, follow.RuleID)
 			clauses = append(clauses, bson.M{"rule_id": follow.RuleID, "fired_at": bson.M{"$gt": follow.StartedAt, "$lte": cutoff}})
 		}
 	}
 	if len(clauses) == 0 {
 		return []models.WorkspaceAlertEvent{}, nil
+	}
+	// An occurrence with no trustworthy time cannot be classified as before or
+	// after the recipient's follow boundary. Do not silently turn that unknown
+	// attribution into an empty inbox through the subsequent range predicate.
+	invalidTime := bson.M{"workspace_id": workspace, "rule_id": bson.M{"$in": ruleIDs}, "$or": bson.A{bson.M{"fired_at": bson.M{"$not": bson.M{"$type": "date"}}}, bson.M{"fired_at": bson.M{"$lte": time.UnixMilli(0)}}, bson.M{"fired_at": bson.M{"$gt": time.UnixMilli(253402300799999)}}}}
+	bad, err := r.events.CountDocuments(ctx, invalidTime, options.Count().SetLimit(1))
+	if err != nil {
+		return nil, err
+	}
+	if bad != 0 {
+		return nil, models.ErrWorkspaceInboxUnavailable
 	}
 	filter := bson.M{"workspace_id": workspace, "$or": clauses}
 	if err := r.oversized(ctx, r.events, filter); err != nil {
