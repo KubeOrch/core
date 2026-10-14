@@ -2,283 +2,67 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/KubeOrch/core/models"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"sync"
 	"time"
-
-	"github.com/KubeOrch/core/models"
-	"github.com/KubeOrch/core/repositories"
-	"github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-type AlertService struct {
-	repo     *repositories.AlertRepository
-	logger   *logrus.Logger
-	channels *NotificationChannelService
-}
+var ErrLegacyAlertRetired = errors.New("global alert execution retired; use workspace Observe alerts")
+
+type AlertService struct{ channels *NotificationChannelService }
+
+var alertServiceInstance *AlertService
+var alertServiceOnce sync.Once
 
 func NewAlertService() *AlertService {
-	return &AlertService{
-		repo:     repositories.NewAlertRepository(),
-		logger:   logrus.New(),
-		channels: newConfiguredNotificationChannels(),
-	}
+	return &AlertService{channels: newConfiguredNotificationChannels()}
 }
-
-// Singleton
-var (
-	alertServiceInstance *AlertService
-	alertServiceOnce     sync.Once
-)
-
 func GetAlertService() *AlertService {
-	alertServiceOnce.Do(func() {
-		alertServiceInstance = NewAlertService()
-	})
+	alertServiceOnce.Do(func() { alertServiceInstance = NewAlertService() })
 	return alertServiceInstance
 }
-
-// --- Rules ---
-
-func (s *AlertService) CreateRule(ctx context.Context, rule *models.AlertRule) error {
-	if rule.EvaluationInterval == 0 {
-		rule.EvaluationInterval = 60
-	}
-	if rule.CooldownPeriod == 0 {
-		rule.CooldownPeriod = 300
-	}
-	return s.repo.CreateRule(ctx, rule)
-}
-
-func (s *AlertService) GetRule(ctx context.Context, id primitive.ObjectID) (*models.AlertRule, error) {
-	return s.repo.GetRuleByID(ctx, id)
-}
-
-func (s *AlertService) ListRules(ctx context.Context, userID primitive.ObjectID, ruleType string, severity string, enabled *bool) ([]models.AlertRule, error) {
-	return s.repo.ListRulesByUser(ctx, userID, ruleType, severity, enabled)
-}
-
-func (s *AlertService) UpdateRule(ctx context.Context, rule *models.AlertRule) error {
-	return s.repo.UpdateRule(ctx, rule)
-}
-
-func (s *AlertService) DeleteRule(ctx context.Context, id primitive.ObjectID) error {
-	return s.repo.DeleteRule(ctx, id)
-}
-
-func (s *AlertService) ToggleRule(ctx context.Context, id primitive.ObjectID, enabled bool) error {
-	return s.repo.ToggleRule(ctx, id, enabled)
-}
-
-// EnableTemplate creates an AlertRule from a predefined template
-func (s *AlertService) EnableTemplate(ctx context.Context, userID primitive.ObjectID, templateID string, clusterIDs []string, workflowIDs []string, namespaces []string) (*models.AlertRule, error) {
-	tmpl := GetTemplateByID(templateID)
-	if tmpl == nil {
-		return nil, fmt.Errorf("template not found: %s", templateID)
-	}
-
-	rule := &models.AlertRule{
-		UserID:             userID,
-		Name:               tmpl.Name,
-		Description:        tmpl.Description,
-		Type:               tmpl.Category,
-		Severity:           tmpl.Severity,
-		Enabled:            true,
-		Conditions:         tmpl.Conditions,
-		ClusterIDs:         clusterIDs,
-		WorkflowIDs:        workflowIDs,
-		Namespaces:         namespaces,
-		TemplateID:         tmpl.ID,
-		IsPredefined:       true,
-		EvaluationInterval: tmpl.EvaluationInterval,
-		CooldownPeriod:     tmpl.CooldownPeriod,
-	}
-
-	if err := s.repo.CreateRule(ctx, rule); err != nil {
-		return nil, err
-	}
-	return rule, nil
-}
-
-// GetOverviewStats returns alert overview statistics
-func (s *AlertService) GetOverviewStats(ctx context.Context, userID primitive.ObjectID) (map[string]interface{}, error) {
-	activeCount, err := s.repo.CountActiveEventsByUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	allRules, err := s.repo.ListRulesByUser(ctx, userID, "", "", nil)
-	if err != nil {
-		return nil, err
-	}
-
-	enabledCount := 0
-	for _, r := range allRules {
-		if r.Enabled {
-			enabledCount++
-		}
-	}
-
-	severityBreakdown, err := s.repo.CountEventsBySeverity(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]interface{}{
-		"activeAlerts":      activeCount,
-		"totalRules":        len(allRules),
-		"enabledRules":      enabledCount,
-		"severityBreakdown": severityBreakdown,
-	}, nil
-}
-
-// --- Events ---
-
-func (s *AlertService) ListEvents(ctx context.Context, userID primitive.ObjectID, severity string, status string, ruleType string, page int, limit int) ([]models.AlertEvent, int64, error) {
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 || limit > 100 {
-		limit = 20
-	}
-	return s.repo.ListEventsByUser(ctx, userID, severity, status, ruleType, page, limit)
-}
-
-func (s *AlertService) AcknowledgeEvent(ctx context.Context, eventID primitive.ObjectID, userID primitive.ObjectID) error {
-	return s.repo.UpdateEventStatus(ctx, eventID, models.AlertEventAcknowledged, &userID)
-}
-
-func (s *AlertService) ResolveEvent(ctx context.Context, eventID primitive.ObjectID, userID primitive.ObjectID) error {
-	return s.repo.UpdateEventStatus(ctx, eventID, models.AlertEventResolved, &userID)
-}
-
-// FireAlert creates an alert event, publishes via SSE, and dispatches webhooks
-func (s *AlertService) FireAlert(ctx context.Context, rule *models.AlertRule, message string, details map[string]interface{}) error {
-	// Legacy evaluator callbacks do not carry a tenant authorization context.
-	// Prove canonical resource ancestry before persistence/SSE or queued delivery.
-	release, err := acquireLegacyAlertSource(ctx, rule.UserID, rule.Type, details)
-	if err != nil {
-		return err
-	}
-	defer release()
-	// Check cooldown
-	if rule.LastTriggeredAt != nil {
-		cooldown := time.Duration(rule.CooldownPeriod) * time.Second
-		if time.Since(*rule.LastTriggeredAt) < cooldown {
-			return nil // still in cooldown
-		}
-	}
-
-	event := &models.AlertEvent{
-		RuleID:   rule.ID,
-		UserID:   rule.UserID,
-		Status:   models.AlertEventFiring,
-		Severity: rule.Severity,
-		RuleName: rule.Name,
-		RuleType: rule.Type,
-		Message:  message,
-		Details:  details,
-		FiredAt:  time.Now(),
-	}
-
-	// Set context from details
-	if v, ok := details["cluster_id"]; ok {
-		event.ClusterID = fmt.Sprintf("%v", v)
-	}
-	if v, ok := details["cluster_name"]; ok {
-		event.ClusterName = fmt.Sprintf("%v", v)
-	}
-	if v, ok := details["workflow_id"]; ok {
-		event.WorkflowID = fmt.Sprintf("%v", v)
-	}
-	if v, ok := details["workflow_name"]; ok {
-		event.WorkflowName = fmt.Sprintf("%v", v)
-	}
-	if v, ok := details["resource_name"]; ok {
-		event.ResourceName = fmt.Sprintf("%v", v)
-	}
-	if v, ok := details["resource_type"]; ok {
-		event.ResourceType = fmt.Sprintf("%v", v)
-	}
-
-	if err := s.repo.CreateEvent(ctx, event); err != nil {
-		return err
-	}
-
-	// Update rule trigger time
-	if err := s.repo.UpdateRuleTrigger(ctx, rule.ID); err != nil {
-		s.logger.WithError(err).Warn("Failed to update rule trigger time")
-	}
-
-	// Publish SSE event
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "alerts",
-		StreamKey: fmt.Sprintf("alerts:%s", rule.UserID.Hex()),
-		EventType: "alert_fired",
-		Data: map[string]interface{}{
-			"event_id": event.ID.Hex(),
-			"rule_id":  rule.ID.Hex(),
-			"severity": string(event.Severity),
-			"message":  event.Message,
-			"type":     string(event.RuleType),
-		},
-	})
-
-	// Dispatch webhooks in background
-	if len(rule.NotificationChannelIDs) > 0 {
-		go s.dispatchWebhooks(rule, event)
-	}
-
-	return nil
-}
-
-// ResolveAlertsByRule resolves all firing events for a rule and publishes resolution
-func (s *AlertService) ResolveAlertsByRule(ctx context.Context, rule *models.AlertRule) error {
-	activeEvents, err := s.repo.GetActiveEventsByRule(ctx, rule.ID)
-	if err != nil {
-		return err
-	}
-	if len(activeEvents) == 0 {
-		return nil
-	}
-
-	if err := s.repo.ResolveEventsByRule(ctx, rule.ID); err != nil {
-		return err
-	}
-
-	// Publish resolution event via SSE
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "alerts",
-		StreamKey: fmt.Sprintf("alerts:%s", rule.UserID.Hex()),
-		EventType: "alert_resolved",
-		Data: map[string]interface{}{
-			"rule_id":  rule.ID.Hex(),
-			"severity": string(rule.Severity),
-			"message":  fmt.Sprintf("Alert '%s' has been resolved", rule.Name),
-		},
-	})
-
-	return nil
-}
-
-// --- Notification Channels ---
-
-// NotificationChannels shares encrypted management and dispatch fencing.
 func (s *AlertService) NotificationChannels() *NotificationChannelService { return s.channels }
-
-// Legacy rules have no workspace attribution. Only an enabled, unassigned
-// channel belonging to the same original user can be delivered to.
-func (s *AlertService) dispatchWebhooks(rule *models.AlertRule, event *models.AlertEvent) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	for _, id := range rule.NotificationChannelIDs {
-		if err := s.channels.deliverLegacy(ctx, rule.UserID, id, event); err != nil {
-			s.logger.WithField("channel_id", id.Hex()).Warn("Notification delivery did not complete")
-		}
-	}
+func (*AlertService) CreateRule(ctx context.Context, rule *models.AlertRule) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) GetRule(ctx context.Context, id primitive.ObjectID) (*models.AlertRule, error) {
+	return nil, ErrLegacyAlertRetired
+}
+func (*AlertService) ListRules(ctx context.Context, userID primitive.ObjectID, ruleType, severity string, enabled *bool) ([]models.AlertRule, error) {
+	return nil, ErrLegacyAlertRetired
+}
+func (*AlertService) UpdateRule(ctx context.Context, rule *models.AlertRule) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) DeleteRule(ctx context.Context, id primitive.ObjectID) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) ToggleRule(ctx context.Context, id primitive.ObjectID, enabled bool) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) EnableTemplate(ctx context.Context, userID primitive.ObjectID, templateID string, clusterIDs, workflowIDs, namespaces []string) (*models.AlertRule, error) {
+	return nil, ErrLegacyAlertRetired
+}
+func (*AlertService) GetOverviewStats(ctx context.Context, userID primitive.ObjectID) (map[string]interface{}, error) {
+	return nil, ErrLegacyAlertRetired
+}
+func (*AlertService) ListEvents(ctx context.Context, userID primitive.ObjectID, severity, status, ruleType string, page, limit int) ([]models.AlertEvent, int64, error) {
+	return nil, 0, ErrLegacyAlertRetired
+}
+func (*AlertService) AcknowledgeEvent(ctx context.Context, eventID, userID primitive.ObjectID) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) ResolveEvent(ctx context.Context, eventID, userID primitive.ObjectID) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) FireAlert(ctx context.Context, rule *models.AlertRule, message string, details map[string]interface{}) error {
+	return ErrLegacyAlertRetired
+}
+func (*AlertService) ResolveAlertsByRule(ctx context.Context, rule *models.AlertRule) error {
+	return ErrLegacyAlertRetired
 }
 func (s *AlertService) sendWebhook(ctx context.Context, channel *models.NotificationChannel, payload map[string]interface{}) error {
 	endpoint, _ := channel.Config["url"].(string)

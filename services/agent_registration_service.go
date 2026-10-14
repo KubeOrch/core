@@ -299,6 +299,9 @@ func (s *AgentRegistrationService) RevokeScopedContext(ctx context.Context, work
 		return err
 	}
 	ok, err := p.RevokeRegistrationContext(ctx, workspace, id, s.now())
+	if errors.Is(err, models.ErrAgentSourceBusy) {
+		return models.ErrAgentSourceBusy
+	}
 	if err != nil {
 		return ErrAgentPersistence
 	}

@@ -141,11 +141,18 @@ func (r *AgentRegistrationRepository) RevokeRegistrationContext(ctx context.Cont
 	if r.registrations == nil || r.sessions == nil {
 		return false, errors.New("agent persistence unavailable")
 	}
-	res, err := r.registrations.UpdateOne(ctx, bson.M{"_id": id, "workspace_id": workspace}, bson.M{"$set": bson.M{"status": models.AgentRevoked, "revoked_at": now, "updated_at": now}})
+	res, err := r.registrations.UpdateOne(ctx, bson.M{"_id": id, "workspace_id": workspace, "$expr": alertSourceAvailable()}, bson.M{"$set": bson.M{"status": models.AgentRevoked, "revoked_at": now, "updated_at": now}})
 	if err != nil {
 		return false, err
 	}
 	if res.MatchedCount != 1 {
+		blocked, lookupErr := r.registrations.CountDocuments(ctx, bson.M{"_id": id, "workspace_id": workspace, "$expr": bson.M{"$gt": bson.A{bson.M{"$ifNull": bson.A{"$alert_source.expires_at", time.Unix(0, 0)}}, "$$NOW"}}}, options.Count().SetLimit(1))
+		if lookupErr != nil {
+			return false, lookupErr
+		}
+		if blocked > 0 {
+			return false, models.ErrAgentSourceBusy
+		}
 		return false, nil
 	}
 	_, err = r.sessions.UpdateMany(ctx, bson.M{"registration_id": id}, bson.M{"$set": bson.M{"revoked_at": now}})

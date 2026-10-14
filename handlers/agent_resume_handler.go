@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/agenttransport"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,11 @@ func resumeRateAllowed(c *gin.Context) bool {
 	return false
 }
 func resumeProblem(c *gin.Context, err error) {
+	if errors.Is(err, models.ErrAgentSourceBusy) {
+		c.Header("Retry-After", "1")
+		writeAgentProblem(c, 409, "agent_source_busy", "Source is in a bounded alert operation; retry")
+		return
+	}
 	if errors.Is(err, services.ErrAgentPersistence) {
 		writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
 		return
