@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,9 @@ import (
 )
 
 func TestWorkspaceAlertAutomaticChannelRevisionAndSharedFence(t *testing.T) {
+	if os.Getenv("NOTIFICATION_TEST_MONGO_URI") == "" && os.Getenv("ALERT_TEST_MONGO_URI") != "" {
+		t.Setenv("NOTIFICATION_TEST_MONGO_URI", os.Getenv("ALERT_TEST_MONGO_URI"))
+	}
 	s, _ := notificationMongoFixture(t)
 	var calls atomic.Int64
 	entered := make(chan struct{}, 1)

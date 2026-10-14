@@ -353,7 +353,7 @@ type automaticNotificationChannelStore interface {
 // and leaves configuration revision unchanged for later distinct source UIDs.
 func (s *NotificationChannelService) deliverAutomatic(parent context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, event *models.AlertEvent) error {
 	store, ok := s.store.(automaticNotificationChannelStore)
-	if !ok || scope.WorkspaceID.IsZero() || event == nil || event.ID.IsZero() {
+	if !ok || scope.WorkspaceID.IsZero() || scope.UserID.IsZero() || event == nil || event.ID.IsZero() || s.sender == nil {
 		return ErrChannelDelivery
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
@@ -374,6 +374,9 @@ func (s *NotificationChannelService) deliverAutomatic(parent context.Context, sc
 		defer done()
 		_ = s.store.Release(cleanup, id, token)
 	}()
+	if ch.ID != id || ch.WorkspaceID != scope.WorkspaceID || ch.Revision != revision || !ch.Enabled || ch.RevokedAt != nil {
+		return ErrChannelConflict
+	}
 	values, err := s.open(ch)
 	if err != nil {
 		return err

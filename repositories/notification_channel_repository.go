@@ -123,7 +123,7 @@ func notificationClaimExpired() bson.M {
 // Both claim paths share the same transient fence, so configuration mutation,
 // migration and any other sender cannot pass an active automatic delivery.
 func (r *NotificationChannelRepository) ClaimAutomaticDelivery(ctx context.Context, scope models.NotificationChannelScope, id primitive.ObjectID, revision int64, token string) (models.NotificationChannel, error) {
-	if scope.WorkspaceID.IsZero() || id.IsZero() || revision < 1 || token == "" {
+	if r == nil || r.coll == nil || scope.WorkspaceID.IsZero() || scope.UserID.IsZero() || id.IsZero() || revision < 1 || token == "" {
 		return models.NotificationChannel{}, models.ErrNotificationChannelConflict
 	}
 	filter := notificationChannelFilter(scope)

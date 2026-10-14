@@ -207,7 +207,10 @@ func (s *WorkspaceAlertService) EvaluateNext(parent context.Context) (outcome er
 			continue
 		}
 		matched = true
-		if _, err := s.Jobs.GetEvent(operation, rule.WorkspaceID, event.ID); err == nil {
+		if old, err := s.Jobs.GetEvent(operation, rule.WorkspaceID, event.ID); err == nil {
+			if !validWorkspaceAlertEvent(old) || !workspaceAlertOccurrenceMatchesRule(old, *rule) || old.ID != event.ID || old.ObjectUID != event.ObjectUID {
+				return finish("unavailable", "persistence_unavailable")
+			}
 			continue
 		} else if !errors.Is(err, models.ErrWorkspaceAlertNotFound) {
 			return err
@@ -347,6 +350,12 @@ func (s *WorkspaceAlertService) DeliverNext(parent context.Context) (outcome err
 		status, code = "unavailable", "source_unavailable"
 	} else if err := s.Channels.deliverAutomatic(operation, NotificationChannelScope{WorkspaceID: rule.WorkspaceID, UserID: rule.UserID}, delivery.ChannelID, delivery.ChannelRevision, payload); err != nil {
 		status, code = workspaceAlertDeliveryError(err)
+		if errors.Is(err, ErrChannelConflict) && operation.Err() == nil {
+			current, lookupErr := s.Channels.Get(operation, NotificationChannelScope{WorkspaceID: rule.WorkspaceID, UserID: rule.UserID}, delivery.ChannelID)
+			if lookupErr == nil && current.Revision == delivery.ChannelRevision {
+				code = "channel_unavailable"
+			}
+		}
 	}
 	// If this operation timed out, its already-unknown persisted attempt stays
 	// unknown. A cleanup write must not manufacture a known delivery outcome.
@@ -364,7 +373,7 @@ func (s *WorkspaceAlertService) DeliverNext(parent context.Context) (outcome err
 }
 
 func workspaceAlertEventMatchesRule(event models.WorkspaceAlertEvent, rule models.WorkspaceAlertRule, index int) bool {
-	if event.RuleID != rule.ID || event.RuleRevision != rule.Revision || event.WorkspaceID != rule.WorkspaceID || event.EnvironmentID != rule.EnvironmentID || event.RegistrationID != rule.RegistrationID || event.UserID != rule.UserID || event.Namespace != rule.Namespace || event.Condition != rule.Condition || index < 0 || index >= len(event.Deliveries) {
+	if !workspaceAlertOccurrenceMatchesRule(event, rule) || event.RuleRevision != rule.Revision || index < 0 || index >= len(event.Deliveries) {
 		return false
 	}
 	delivery := event.Deliveries[index]
@@ -374,6 +383,10 @@ func workspaceAlertEventMatchesRule(event models.WorkspaceAlertEvent, rule model
 		}
 	}
 	return false
+}
+
+func workspaceAlertOccurrenceMatchesRule(event models.WorkspaceAlertEvent, rule models.WorkspaceAlertRule) bool {
+	return event.RuleID == rule.ID && event.WorkspaceID == rule.WorkspaceID && event.EnvironmentID == rule.EnvironmentID && event.RegistrationID == rule.RegistrationID && event.UserID == rule.UserID && event.Namespace == rule.Namespace && event.Condition == rule.Condition
 }
 
 func workspaceAlertCurrentlyMatches(rule models.WorkspaceAlertRule, event models.WorkspaceAlertEvent, state models.AgentObservedState) bool {

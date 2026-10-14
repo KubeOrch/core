@@ -52,13 +52,13 @@ type alertWorkerFixture struct {
 
 func workspaceAlertWorkerFixture(t *testing.T) alertWorkerFixture {
 	t.Helper()
-	uri := os.Getenv("WORKSPACE_ALERT_TEST_MONGO_URI")
+	uri := os.Getenv("ALERT_TEST_MONGO_URI")
 	if uri == "" {
-		t.Skip("set WORKSPACE_ALERT_TEST_MONGO_URI to disposable MongoDB")
+		t.Skip("set ALERT_TEST_MONGO_URI to disposable MongoDB")
 	}
 	client, err := mongo.Connect(t.Context(), options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	db := client.Database("workspace_alert_worker_test_" + primitive.NewObjectID().Hex())
+	db := client.Database("alert_evaluator_test_" + primitive.NewObjectID().Hex())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
