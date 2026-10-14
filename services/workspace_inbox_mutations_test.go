@@ -285,4 +285,15 @@ func TestWorkspaceInboxMongoLegacyMetadataOriginalOwnerAndPermanentArchive(t *te
 		}
 	}
 	require.Equal(t, 1, wins, "one original row has exactly one archive winner despite separate workspace policy leases")
+	malformed := primitive.NewObjectID()
+	_, err = f.db.Collection("notifications").InsertOne(t.Context(), bson.M{"_id": malformed, "user_id": f.a.u, "read": false, "updated_at": now, "message": "missing-created-date"})
+	require.NoError(t, err)
+	_, _, err = s.Legacy(t.Context(), f.a, 25, "")
+	require.ErrorIs(t, err, models.ErrWorkspaceInboxUnavailable)
+	_, _, err = s.ArchiveLegacy(t.Context(), f.a, malformed, uuid.NewString(), 0)
+	require.ErrorIs(t, err, models.ErrWorkspaceInboxUnavailable, "archive cannot legitimize unknown legacy creation time")
+	_, err = f.db.Collection("notifications").UpdateOne(t.Context(), bson.M{"_id": malformed}, bson.M{"$set": bson.M{"created_at": now.Add(time.Hour)}})
+	require.NoError(t, err)
+	_, _, err = s.Legacy(t.Context(), f.a, 25, "")
+	require.ErrorIs(t, err, models.ErrWorkspaceInboxUnavailable, "inverted legacy chronology is unavailable")
 }

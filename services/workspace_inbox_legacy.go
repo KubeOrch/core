@@ -4,10 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"strings"
+	"time"
 
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
+
+func validLegacyInboxMetadata(row models.LegacyWorkspaceInbox) bool {
+	validDate := func(at time.Time) bool { return at.UnixMilli() > 0 && at.UnixMilli() <= 253402300799999 }
+	return !row.ID.IsZero() && !row.UserID.IsZero() && row.Revision >= 0 && row.Revision <= 1 && validDate(row.CreatedAt) && validDate(row.UpdatedAt) && !row.UpdatedAt.Before(row.CreatedAt) && (row.ArchivedAt == nil || validDate(*row.ArchivedAt) && row.ArchivedAt.Equal(row.UpdatedAt))
+}
 
 func (s *WorkspaceInboxService) authorizeLegacy(ctx context.Context, a AlertAccess) error {
 	m, err := s.authorize(ctx, a)
@@ -50,7 +56,7 @@ func (s *WorkspaceInboxService) Legacy(ctx context.Context, a AlertAccess, limit
 		return nil, models.PageInfo{}, err
 	}
 	for _, row := range rows {
-		if row.ID.IsZero() || row.UserID != a.UserID() || row.Revision != 0 || row.ArchivedAt != nil {
+		if !validLegacyInboxMetadata(row) || row.UserID != a.UserID() || row.Revision != 0 || row.ArchivedAt != nil {
 			return nil, models.PageInfo{}, models.ErrWorkspaceInboxUnavailable
 		}
 	}
@@ -85,7 +91,7 @@ func (s *WorkspaceInboxService) ArchiveLegacy(ctx context.Context, a AlertAccess
 	if err != nil {
 		return result, false, err
 	}
-	if row.UserID != a.UserID() || row.ID != id {
+	if !validLegacyInboxMetadata(row.LegacyWorkspaceInbox) || row.UserID != a.UserID() || row.ID != id {
 		return result, false, models.ErrWorkspaceInboxUnavailable
 	}
 	if row.Receipt != nil {
