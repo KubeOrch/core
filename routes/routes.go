@@ -216,6 +216,21 @@ func SetupRouter() *gin.Engine {
 			workspaceScoped := workspaces.Group("/:workspaceId")
 			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.ResourceScopeMiddleware(workspaceResourceScopeResolver{applications: environmentApplicationRepository}), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
 			{
+				directService := &services.WorkspaceDirectClusterService{Store: repositories.NewWorkspaceDirectClusterRepository(database.Database), Memberships: workspaceRepository, Environments: environmentApplicationRepository, Cipher: integrationCipher, Decryptor: integrationDecryptor, Reader: services.NewDirectClusterReader(), Enabled: services.WorkspaceDirectClustersAvailable}
+				directHandler := &handlers.WorkspaceDirectClusterHandler{Service: directService}
+				direct := workspaceScoped.Group("/direct-clusters", middleware.SessionIdentityOnly())
+				direct.GET("", directHandler.List)
+				direct.POST("", handlers.AuditedMutation(auditService, "direct_cluster.created", directHandler.Create))
+				direct.GET("/legacy/clusters", directHandler.LegacyClusters)
+				direct.GET("/legacy/resources", directHandler.LegacyResources)
+				direct.POST("/legacy/clusters/:legacyId/migrate", handlers.AuditedMutation(auditService, "direct_cluster.migrated", directHandler.Migrate))
+				direct.POST("/legacy/clusters/:legacyId/archive", handlers.AuditedMutation(auditService, "direct_cluster.legacy_archived", directHandler.ArchiveLegacyCluster))
+				direct.POST("/legacy/resources/:legacyId/archive", handlers.AuditedMutation(auditService, "direct_cluster.legacy_archived", directHandler.ArchiveLegacyResource))
+				direct.GET("/:clusterId", directHandler.Get)
+				direct.PATCH("/:clusterId", handlers.AuditedMutation(auditService, "direct_cluster.updated", directHandler.Update))
+				direct.POST("/:clusterId/rotate", handlers.AuditedMutation(auditService, "direct_cluster.rotated", directHandler.Rotate))
+				direct.POST("/:clusterId/revoke", handlers.AuditedMutation(auditService, "direct_cluster.revoked", directHandler.Revoke))
+				direct.GET("/:clusterId/resources", handlers.AuditedMutation(auditService, "direct_cluster.inventory_read", directHandler.Resources))
 				workspaceScoped.GET("/clusters", clusterInventoryHandler.List)
 				workspaceScoped.GET("/clusters/:clusterId", clusterInventoryHandler.Get)
 				workspaceScoped.GET("/clusters/:clusterId/resources", clusterInventoryHandler.Resources)

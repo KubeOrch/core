@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"github.com/KubeOrch/core/services"
 	"net/http"
 	"strings"
 
@@ -49,12 +50,12 @@ func RuntimeCapabilitiesHandler(mode config.DeploymentMode, buildAvailability ..
 		} else {
 			// User-only personal producers and routes are retired in Community
 			// too; the explicit workspace inbox is a separate scoped contract.
-			unavailable = []string{"user-notifications"}
+			unavailable = []string{"user-notifications", "clusters", "resources", "metrics"}
 			if !buildsAvailable {
 				unavailable = append(unavailable, "builds")
 			}
 		}
 		c.Header("Cache-Control", "no-store")
-		c.JSON(http.StatusOK, gin.H{"deploymentMode": mode, "unavailableLegacySurfaces": unavailable, "workspaceBuildsAvailable": buildsAvailable})
+		c.JSON(http.StatusOK, gin.H{"deploymentMode": mode, "unavailableLegacySurfaces": unavailable, "workspaceBuildsAvailable": buildsAvailable, "workspaceDirectClustersAvailable": mode == config.DeploymentCommunity && services.WorkspaceDirectClustersAvailable()})
 	}
 }

@@ -4,10 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"path/filepath"
-	"strings"
-	"time"
-
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/applier"
@@ -18,6 +14,9 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"gopkg.in/yaml.v3"
+	"path/filepath"
+	"strings"
+	"time"
 )
 
 // WorkflowExecutor handles workflow execution
@@ -57,207 +56,10 @@ func toSlice(v interface{}) []interface{} {
 
 // ExecuteWorkflow executes a workflow with optional runtime data (e.g., secret values)
 func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primitive.ObjectID, userID primitive.ObjectID, runtimeData map[string]interface{}) (*models.WorkflowRun, error) {
-	ctx = models.WithLegacyRegistryOwner(ctx, userID)
 	if err := config.RequireCommunityExecution(); err != nil {
 		return nil, err
 	}
-	release, leaseErr := AcquireLegacyWorkflowOperation(ctx, workflowID, userID)
-	if leaseErr != nil {
-		return nil, leaseErr
-	}
-	defer release()
-	// Get workflow
-	workflow, err := GetWorkflowByID(workflowID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Ensure runtimeData is not nil
-	if runtimeData == nil {
-		runtimeData = make(map[string]interface{})
-	}
-
-	// Create workflow run record
-	workflowRun := &models.WorkflowRun{
-		WorkflowID:  workflowID,
-		Version:     workflow.CurrentVersion,
-		Status:      models.WorkflowRunStatusRunning,
-		StartedAt:   time.Now(),
-		NodeStates:  make(map[string]interface{}),
-		Output:      make(map[string]interface{}),
-		Logs:        []string{},
-		TriggeredBy: "manual",
-		TriggerData: map[string]interface{}{
-			"user_id": userID,
-		},
-	}
-
-	// Save initial workflow run
-	if err := e.saveWorkflowRun(workflowRun); err != nil {
-		return nil, fmt.Errorf("failed to save workflow run: %w", err)
-	}
-
-	cluster, err := e.getClusterForWorkflow(ctx, workflow.ClusterID, userID)
-	if err != nil {
-		e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-		e.updateWorkflowStats(workflowID, false)
-		return workflowRun, fmt.Errorf("failed to get cluster: %w", err)
-	}
-
-	auth := e.clusterService.ClusterToAuthConfig(cluster)
-	config, err := auth.BuildRESTConfig()
-	if err != nil {
-		e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-		e.updateWorkflowStats(workflowID, false)
-		return workflowRun, fmt.Errorf("failed to build REST config: %w", err)
-	}
-
-	manifestApplier, err := applier.NewManifestApplier(config, "default")
-	if err != nil {
-		e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-		e.updateWorkflowStats(workflowID, false)
-		return workflowRun, fmt.Errorf("failed to create manifest applier: %w", err)
-	}
-
-	// Build node map and connection graph
-	nodeMap := e.buildNodeMap(workflow.Nodes)
-	connectionGraph := e.buildConnectionGraph(workflow.Edges)
-
-	// Get execution order using topological sort
-	executionOrder, err := e.getExecutionOrder(workflow.Nodes, workflow.Edges)
-	if err != nil {
-		e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-		e.updateWorkflowStats(workflowID, false)
-		return workflowRun, fmt.Errorf("invalid workflow structure: %w", err)
-	}
-
-	// Track executed node data for passing between connected nodes
-	executedNodeData := make(map[string]map[string]interface{})
-
-	workflowRun.Logs = append(workflowRun.Logs, fmt.Sprintf("[%s] Execution order: %v",
-		time.Now().Format("15:04:05"), executionOrder))
-
-	for _, nodeID := range executionOrder {
-		node, exists := nodeMap[nodeID]
-		if !exists {
-			continue
-		}
-
-		// Get connected source nodes data
-		connectedData := e.getConnectedSourceData(nodeID, connectionGraph, executedNodeData)
-
-		switch node.Type {
-		case "deployment":
-			if err := e.executeDeploymentNode(ctx, manifestApplier, node, workflowRun, runtimeData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-			// Store deployment data for connected nodes
-			executedNodeData[node.ID] = node.Data
-		case "service":
-			if err := e.executeServiceNodeWithConnections(ctx, manifestApplier, node, workflowRun, connectedData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-			// Store service data for any downstream nodes
-			executedNodeData[node.ID] = node.Data
-		case "ingress":
-			if err := e.executeIngressNodeWithConnections(ctx, manifestApplier, node, workflowRun, connectedData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-			// Store ingress data for any downstream nodes
-			executedNodeData[node.ID] = node.Data
-		case "configmap":
-			if err := e.executeConfigMapNode(ctx, manifestApplier, node, workflowRun); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-			// Store configmap data for connected deployment nodes
-			executedNodeData[node.ID] = node.Data
-		case "secret":
-			if err := e.executeSecretNode(ctx, manifestApplier, node, workflowRun, runtimeData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-			// Store secret data for connected deployment nodes
-			executedNodeData[node.ID] = node.Data
-		case "persistentvolumeclaim":
-			if err := e.executePersistentVolumeClaimNode(ctx, manifestApplier, node, workflowRun); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-			// Store PVC data for connected deployment/statefulset nodes
-			executedNodeData[node.ID] = node.Data
-		case "statefulset":
-			if err := e.executeStatefulSetNodeWithConnections(ctx, manifestApplier, node, workflowRun, connectionGraph, executedNodeData, runtimeData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute node %s: %w", node.ID, err)
-			}
-		case "plugin":
-			if err := e.executePluginNode(ctx, manifestApplier, node, workflowRun); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute plugin node %s: %w", node.ID, err)
-			}
-			// Store plugin data for any downstream nodes
-			executedNodeData[node.ID] = node.Data
-		case "job":
-			if err := e.executeJobNode(ctx, manifestApplier, node, workflowRun, runtimeData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute job node %s: %w", node.ID, err)
-			}
-			executedNodeData[node.ID] = node.Data
-		case "cronjob":
-			if err := e.executeCronJobNode(ctx, manifestApplier, node, workflowRun, runtimeData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute cronjob node %s: %w", node.ID, err)
-			}
-			executedNodeData[node.ID] = node.Data
-		case "daemonset":
-			if err := e.executeDaemonSetNode(ctx, manifestApplier, node, workflowRun, runtimeData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute daemonset node %s: %w", node.ID, err)
-			}
-			executedNodeData[node.ID] = node.Data
-		case "hpa":
-			if err := e.executeHPANodeWithConnections(ctx, manifestApplier, node, workflowRun, connectedData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute hpa node %s: %w", node.ID, err)
-			}
-			executedNodeData[node.ID] = node.Data
-		case "networkpolicy":
-			if err := e.executeNetworkPolicyNodeWithConnections(ctx, manifestApplier, node, workflowRun, connectedData); err != nil {
-				e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
-				e.updateWorkflowStats(workflowID, false)
-				return workflowRun, fmt.Errorf("failed to execute networkpolicy node %s: %w", node.ID, err)
-			}
-			executedNodeData[node.ID] = node.Data
-		}
-
-		// Link the deployed resource to this workflow in the database
-		e.linkNodeResourceToWorkflow(ctx, node, userID, cluster.Name, workflowID, workflow.Name)
-	}
-	completedAt := time.Now()
-	workflowRun.CompletedAt = &completedAt
-	workflowRun.Duration = int64(completedAt.Sub(workflowRun.StartedAt).Milliseconds())
-	e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusCompleted, "Workflow executed successfully")
-
-	// Update workflow statistics
-	e.updateWorkflowStats(workflowID, true)
-
-	return workflowRun, nil
+	return nil, models.ErrLegacyDirectUnavailable
 }
 
 // nodeTypeToResourceType maps workflow node types to Kubernetes resource types
@@ -2378,50 +2180,7 @@ func (e *WorkflowExecutor) broadcastNodeError(workflowID primitive.ObjectID, nod
 
 // getClusterForWorkflow retrieves cluster for workflow
 func (e *WorkflowExecutor) getClusterForWorkflow(ctx context.Context, clusterID string, userID primitive.ObjectID) (*models.Cluster, error) {
-	clusterRepo := e.clusterService.clusterRepo
-
-	// Get clusters accessible to this user (owned + shared)
-	userClusters, err := clusterRepo.ListByUser(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user clusters: %w", err)
-	}
-
-	// Check user's own clusters first
-	for _, cluster := range userClusters {
-		if cluster.Name == clusterID {
-			return cluster, nil
-		}
-	}
-
-	// Check if user has access through sharing (organization/team level)
-	// This includes clusters shared with the user or their organization
-	allClusters, err := clusterRepo.GetAll(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get clusters: %w", err)
-	}
-
-	for _, cluster := range allClusters {
-		// Check if cluster matches and user has access
-		if cluster.Name == clusterID {
-			// Check if cluster is shared with this user
-			for _, sharedUserID := range cluster.SharedWith {
-				if sharedUserID == userID {
-					return cluster, nil
-				}
-			}
-			// Check if cluster belongs to same organization (future: check org membership)
-			// For now, allow access if cluster exists (team environment)
-			return cluster, nil
-		}
-	}
-
-	// If no specific cluster found, look for user's default
-	defaultCluster, err := clusterRepo.GetDefault(ctx, userID)
-	if err == nil && defaultCluster != nil {
-		return defaultCluster, nil
-	}
-
-	return nil, fmt.Errorf("no accessible cluster found")
+	return nil, models.ErrLegacyDirectUnavailable
 }
 
 // saveWorkflowRun saves or updates workflow run in database
@@ -2707,144 +2466,7 @@ func (e *WorkflowExecutor) updateIngressNodeStatus(workflowID primitive.ObjectID
 
 // SyncWorkflowStatuses updates the status of all workflow nodes based on current K8s state
 func (e *WorkflowExecutor) SyncWorkflowStatuses(ctx context.Context, userID primitive.ObjectID, cluster *models.Cluster) error {
-	// Get all published workflows for this user and cluster (ClusterID in workflow is the cluster Name)
-	workflows, err := GetWorkflowsByUserAndCluster(userID, cluster.Name)
-	if err != nil {
-		return fmt.Errorf("failed to get workflows: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"user_id":        userID.Hex(),
-		"cluster_name":   cluster.Name,
-		"workflow_count": len(workflows),
-	}).Debug("Syncing workflow statuses")
-
-	auth := e.clusterService.ClusterToAuthConfig(cluster)
-	config, err := auth.BuildRESTConfig()
-	if err != nil {
-		return fmt.Errorf("failed to build K8s config: %w", err)
-	}
-
-	manifestApplier, err := applier.NewManifestApplier(config, "default")
-	if err != nil {
-		return fmt.Errorf("failed to create manifest applier: %w", err)
-	}
-
-	for _, workflow := range workflows {
-		// Only sync published workflows that have been run
-		if workflow.Status != models.WorkflowStatusPublished || workflow.RunCount == 0 {
-			e.logger.WithFields(logrus.Fields{
-				"workflow_id": workflow.ID.Hex(),
-				"status":      workflow.Status,
-				"run_count":   workflow.RunCount,
-			}).Debug("Skipping workflow - not published or not run")
-			continue
-		}
-
-		e.logger.WithFields(logrus.Fields{
-			"workflow_id": workflow.ID.Hex(),
-			"name":        workflow.Name,
-			"node_count":  len(workflow.Nodes),
-		}).Info("Syncing workflow status")
-
-		updated := false
-		for i, node := range workflow.Nodes {
-			nodeType, _ := node.Data["templateId"].(string)
-			name, _ := node.Data["name"].(string)
-			namespace, _ := node.Data["namespace"].(string)
-			if namespace == "" {
-				namespace = "default"
-			}
-
-			if nodeType == "core/deployment" {
-				status, err := manifestApplier.GetDeploymentStatus(ctx, name, namespace)
-				if err != nil {
-					continue // Resource might not exist
-				}
-				workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-					"state":         status.State,
-					"replicas":      status.Replicas,
-					"readyReplicas": status.ReadyReplicas,
-					"message":       status.Message,
-				}
-				updated = true
-			} else if nodeType == "core/service" {
-				status, err := manifestApplier.GetServiceStatus(ctx, name, namespace)
-				if err != nil {
-					continue // Resource might not exist
-				}
-				workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-					"state":      status.State,
-					"clusterIP":  status.ClusterIP,
-					"externalIP": status.ExternalIP,
-					"nodePort":   status.NodePort,
-					"message":    status.Message,
-				}
-				updated = true
-			} else if nodeType == "core/ingress" {
-				status, err := manifestApplier.GetIngressStatus(ctx, name, namespace)
-				if err != nil {
-					continue // Resource might not exist
-				}
-				workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-					"state":                status.State,
-					"loadBalancerIP":       status.LoadBalancerIP,
-					"loadBalancerHostname": status.LoadBalancerHostname,
-					"rulesCount":           status.RulesCount,
-					"message":              status.Message,
-				}
-				updated = true
-			} else if nodeType == "core/statefulset" {
-				status, err := manifestApplier.GetStatefulSetStatus(ctx, name, namespace)
-				if err != nil {
-					continue // Resource might not exist
-				}
-				workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-					"state":           status.State,
-					"replicas":        status.Replicas,
-					"readyReplicas":   status.ReadyReplicas,
-					"currentReplicas": status.CurrentReplicas,
-					"message":         status.Message,
-				}
-				updated = true
-			}
-		}
-
-		if updated {
-			// Save updated workflow
-			filter := bson.M{"_id": workflow.ID}
-			update := bson.M{
-				"$set": bson.M{
-					"nodes":      workflow.Nodes,
-					"updated_at": time.Now(),
-				},
-			}
-			_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-			if err != nil {
-				e.logger.WithError(err).Warnf("Failed to update workflow %s status", workflow.ID.Hex())
-			} else {
-				e.logger.WithFields(logrus.Fields{
-					"workflow_id": workflow.ID.Hex(),
-					"node_count":  len(workflow.Nodes),
-				}).Info("Workflow status updated, broadcasting to SSE subscribers")
-
-				// Publish workflow sync event to SSE subscribers
-				broadcaster := GetSSEBroadcaster()
-				broadcaster.Publish(StreamEvent{
-					Type:      "workflow",
-					StreamKey: fmt.Sprintf("workflow:%s", workflow.ID.Hex()),
-					EventType: "workflow_sync",
-					Data: map[string]interface{}{
-						"nodes": workflow.Nodes,
-					},
-				})
-			}
-		} else {
-			e.logger.WithField("workflow_id", workflow.ID.Hex()).Debug("No status changes detected for workflow")
-		}
-	}
-
-	return nil
+	return models.ErrLegacyDirectUnavailable
 }
 
 // CleanupWorkflowResources deletes all Kubernetes resources created by a workflow
@@ -2852,79 +2474,7 @@ func (e *WorkflowExecutor) CleanupWorkflowResources(ctx context.Context, workflo
 	if err := config.RequireCommunityExecution(); err != nil {
 		return err
 	}
-	release, leaseErr := AcquireLegacyWorkflowOperation(ctx, workflow.ID, userID)
-	if leaseErr != nil {
-		return leaseErr
-	}
-	defer release()
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id":   workflow.ID.Hex(),
-		"workflow_name": workflow.Name,
-		"node_count":    len(workflow.Nodes),
-	}).Info("Starting cleanup of workflow K8s resources")
-
-	// Stop all watchers for this workflow
-	watcherManager := GetResourceWatcherManager()
-	watcherManager.StopWorkflowWatchers(workflow.ID)
-
-	// Get cluster for this workflow
-	cluster, err := e.getClusterForWorkflow(ctx, workflow.ClusterID, userID)
-	if err != nil {
-		return fmt.Errorf("failed to get cluster: %w", err)
-	}
-
-	auth := e.clusterService.ClusterToAuthConfig(cluster)
-	config, err := auth.BuildRESTConfig()
-	if err != nil {
-		return fmt.Errorf("failed to build REST config: %w", err)
-	}
-
-	manifestApplier, err := applier.NewManifestApplier(config, "default")
-	if err != nil {
-		return fmt.Errorf("failed to create manifest applier: %w", err)
-	}
-
-	var cleanupErrors []string
-
-	// Group nodes by type for efficient iteration (single pass)
-	nodesByType := make(map[string][]*models.WorkflowNode)
-	for i := range workflow.Nodes {
-		node := &workflow.Nodes[i]
-		nodesByType[node.Type] = append(nodesByType[node.Type], node)
-	}
-
-	// Delete resources in dependency order
-	// Note: We don't delete Secrets as they are managed externally (pass-through)
-	deletionOrder := []string{"ingress", "service", "cronjob", "job", "statefulset", "deployment", "daemonset", "configmap", "persistentvolumeclaim", "plugin"}
-
-	for _, nodeType := range deletionOrder {
-		nodes, ok := nodesByType[nodeType]
-		if !ok {
-			continue
-		}
-		for _, node := range nodes {
-			var err error
-			if nodeType == "plugin" {
-				err = e.deletePluginNode(ctx, manifestApplier, node)
-			} else {
-				err = e.deleteNode(ctx, manifestApplier, node)
-			}
-			if err != nil {
-				e.logger.WithError(err).WithFields(logrus.Fields{
-					"node_id":   node.ID,
-					"node_type": nodeType,
-				}).Warn("Failed to delete resource")
-				cleanupErrors = append(cleanupErrors, err.Error())
-			}
-		}
-	}
-
-	if len(cleanupErrors) > 0 {
-		return fmt.Errorf("cleanup completed with errors: %v", cleanupErrors)
-	}
-
-	e.logger.WithField("workflow_id", workflow.ID.Hex()).Info("Workflow K8s resources cleanup completed")
-	return nil
+	return models.ErrLegacyDirectUnavailable
 }
 
 // deleteNode deletes a Kubernetes resource created by any standard workflow node
@@ -3183,79 +2733,7 @@ func (e *WorkflowExecutor) CleanupDeletedNodes(ctx context.Context, workflow *mo
 	if err := config.RequireCommunityExecution(); err != nil {
 		return err
 	}
-	release, leaseErr := AcquireLegacyWorkflowOperation(ctx, workflow.ID, userID)
-	if leaseErr != nil {
-		return leaseErr
-	}
-	defer release()
-	if len(deletedNodes) == 0 {
-		return nil
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id":   workflow.ID.Hex(),
-		"workflow_name": workflow.Name,
-		"deleted_count": len(deletedNodes),
-	}).Info("Starting cleanup of deleted workflow nodes")
-
-	// Get cluster for this workflow
-	cluster, err := e.getClusterForWorkflow(ctx, workflow.ClusterID, userID)
-	if err != nil {
-		return fmt.Errorf("failed to get cluster: %w", err)
-	}
-
-	auth := e.clusterService.ClusterToAuthConfig(cluster)
-	config, err := auth.BuildRESTConfig()
-	if err != nil {
-		return fmt.Errorf("failed to build REST config: %w", err)
-	}
-
-	manifestApplier, err := applier.NewManifestApplier(config, "default")
-	if err != nil {
-		return fmt.Errorf("failed to create manifest applier: %w", err)
-	}
-
-	var cleanupErrors []string
-
-	// Group deleted nodes by type for efficient iteration (single pass)
-	nodesByType := make(map[string][]*models.WorkflowNode)
-	for i := range deletedNodes {
-		node := &deletedNodes[i]
-		nodesByType[node.Type] = append(nodesByType[node.Type], node)
-	}
-
-	// Delete resources in dependency order (same as CleanupWorkflowResources)
-	// Note: We don't delete Secrets as they are managed externally (pass-through)
-	deletionOrder := []string{"ingress", "service", "cronjob", "job", "statefulset", "deployment", "daemonset", "configmap", "persistentvolumeclaim", "plugin"}
-
-	for _, nodeType := range deletionOrder {
-		nodes, ok := nodesByType[nodeType]
-		if !ok {
-			continue
-		}
-		for _, node := range nodes {
-			var err error
-			if nodeType == "plugin" {
-				err = e.deletePluginNode(ctx, manifestApplier, node)
-			} else {
-				err = e.deleteNode(ctx, manifestApplier, node)
-			}
-			if err != nil {
-				e.logger.WithError(err).WithFields(logrus.Fields{
-					"node_id":   node.ID,
-					"node_type": nodeType,
-				}).Warn("Failed to delete resource")
-				cleanupErrors = append(cleanupErrors, err.Error())
-			}
-		}
-	}
-
-	if len(cleanupErrors) > 0 {
-		return fmt.Errorf("cleanup completed with errors: %v", cleanupErrors)
-	}
-
-	e.logger.WithField("workflow_id", workflow.ID.Hex()).Info("Deleted nodes cleanup completed")
-	return nil
+	return models.ErrLegacyDirectUnavailable
 }
 
 // executeJobNode executes a Job node

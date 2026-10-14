@@ -77,14 +77,6 @@ func main() {
 	}
 	indexCancel()
 
-	// Create resource indexes after database connection
-	resourceRepo := repositories.NewResourceRepository()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := resourceRepo.CreateIndexes(ctx); err != nil {
-		logrus.Warnf("Failed to create resource indexes: %v", err)
-	}
-
 	// Initialize template registry
 	templatesDir := viper.GetString("TEMPLATES_DIR")
 	if templatesDir == "" {
@@ -102,17 +94,7 @@ func main() {
 
 	router := routes.SetupRouter()
 
-	// Start cluster health monitor with 60 second interval
-	healthMonitor := services.NewClusterHealthMonitor(60 * time.Second)
-
 	mode, _ := config.GetDeploymentMode() // Validated by Load and SetupRouter.
-	if mode == config.DeploymentCommunity {
-		healthMonitor.Start()
-	}
-
-	// Resource sync monitor disabled - real-time watchers now handle status updates
-	// resourceSyncMonitor := services.NewResourceSyncMonitor(5 * time.Minute)
-	// resourceSyncMonitor.Start()
 
 	// Initialize unified SSE broadcaster for real-time updates (workflows, pod logs, etc.)
 	broadcaster := services.GetSSEBroadcaster()
@@ -187,10 +169,6 @@ func main() {
 	sseBroadcaster := services.GetSSEBroadcaster()
 	sseBroadcaster.Close()
 	logrus.Info("SSE broadcaster stopped")
-
-	// Stop health monitor
-	healthMonitor.Stop()
-	logrus.Info("Health monitor stopped")
 
 	// Create a deadline to wait for server shutdown
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
