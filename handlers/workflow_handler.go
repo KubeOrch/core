@@ -575,29 +575,25 @@ func GetWorkflowRunsHandler(c *gin.Context) {
 
 // GetTemplatesHandler returns all available component templates
 func GetTemplatesHandler(c *gin.Context) {
-	userID, ok := getUserIDFromContext(c)
-	if !ok {
+	if _, ok := getUserIDFromContext(c); !ok {
 		return
 	}
+	c.Header("Cache-Control", "no-store")
+	templates, ok := templatesWithExtensionNodes(c, nil)
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"templates": templates})
+	}
+}
 
-	// Get the global template registry
+// Legacy templates contain only static built-ins. Workspace extension preferences
+// are joined exclusively by WorkspaceExtensionHandler.Templates.
+func templatesWithExtensionNodes(c *gin.Context, enabledNodeTypes []services.PluginNodeTypeWithSource) ([]*template.TemplateMetadata, bool) {
 	registry := template.GetGlobalRegistry()
 	if registry == nil {
-		logrus.Error("Template registry not initialized")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Template registry not initialized"})
-		return
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Template registry not initialized"})
+		return nil, false
 	}
-
-	// Get all core templates
 	coreTemplates := registry.GetAllTemplates()
-
-	// Get enabled plugin node types for the user
-	pluginService := services.GetPluginService()
-	enabledNodeTypes, err := pluginService.GetEnabledNodeTypes(c.Request.Context(), userID)
-	if err != nil {
-		logrus.WithError(err).Warn("Failed to get enabled plugin node types, continuing with core templates only")
-	}
-
 	// Convert plugin node types to template format and combine with core templates
 	allTemplates := make([]*template.TemplateMetadata, 0, len(coreTemplates)+len(enabledNodeTypes))
 	allTemplates = append(allTemplates, coreTemplates...)
@@ -646,7 +642,7 @@ func GetTemplatesHandler(c *gin.Context) {
 		allTemplates = append(allTemplates, tmpl)
 	}
 
-	c.JSON(http.StatusOK, gin.H{"templates": allTemplates})
+	return allTemplates, true
 }
 
 // RecentWorkflowsHandler returns the most recently updated workflows for the dashboard
