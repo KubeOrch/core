@@ -31,7 +31,7 @@ func (r *WorkspaceAlertRepository) InboxEvents(ctx context.Context, workspace pr
 	// An occurrence with no trustworthy time cannot be classified as before or
 	// after the recipient's follow boundary. Do not silently turn that unknown
 	// attribution into an empty inbox through the subsequent range predicate.
-	invalidTime := bson.M{"workspace_id": workspace, "rule_id": bson.M{"$in": ruleIDs}, "$or": bson.A{bson.M{"fired_at": bson.M{"$not": bson.M{"$type": "date"}}}, bson.M{"fired_at": bson.M{"$lte": time.UnixMilli(0)}}, bson.M{"fired_at": bson.M{"$gt": time.UnixMilli(253402300799999)}}}}
+	invalidTime := bson.M{"workspace_id": workspace, "rule_id": bson.M{"$in": ruleIDs}, "$or": bson.A{bson.M{"$expr": bson.M{"$ne": bson.A{bson.M{"$type": "$fired_at"}, "date"}}}, bson.M{"fired_at": bson.M{"$lte": time.UnixMilli(0)}}, bson.M{"fired_at": bson.M{"$gt": time.UnixMilli(253402300799999)}}}}
 	bad, err := r.events.CountDocuments(ctx, invalidTime, options.Count().SetLimit(1))
 	if err != nil {
 		return nil, err
@@ -47,8 +47,8 @@ func (r *WorkspaceAlertRepository) InboxEvents(ctx context.Context, workspace pr
 	for _, field := range []string{"_id", "workspace_id", "environment_id", "registration_id", "rule_id", "rule_revision", "user_id", "namespace", "condition", "severity", "object_uid", "object_name", "group_version", "resource", "phase", "failed_count", "observed_at", "received_at", "fired_at"} {
 		projection[field] = 1
 	}
-	options := options.Find().SetProjection(projection).SetLimit(models.WorkspaceInboxReadLimit + 1).SetSort(bson.D{{Key: "fired_at", Value: -1}, {Key: "_id", Value: -1}})
-	cursor, err := r.events.Find(ctx, filter, options)
+	findOptions := options.Find().SetProjection(projection).SetLimit(models.WorkspaceInboxReadLimit + 1).SetSort(bson.D{{Key: "fired_at", Value: -1}, {Key: "_id", Value: -1}})
+	cursor, err := r.events.Find(ctx, filter, findOptions)
 	if err != nil {
 		return nil, err
 	}
