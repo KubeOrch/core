@@ -8,6 +8,8 @@ import (
 	"github.com/KubeOrch/core/repositories"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"reflect"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -61,6 +63,9 @@ func (s *WorkspaceAlertService) authorize(ctx context.Context, a AlertAccess, ma
 }
 func (s *WorkspaceAlertService) environment(ctx context.Context, w, e primitive.ObjectID) error {
 	env, err := s.Environments.GetEnvironment(ctx, w, e)
+	if errors.Is(err, repositories.ErrEnvironmentNotFound) {
+		return models.ErrWorkspaceAlertNotFound
+	}
 	if err != nil {
 		return err
 	}
@@ -118,6 +123,12 @@ func validAlertMetadata(name, description string, severity models.AlertSeverity,
 }
 func (s *WorkspaceAlertService) validRule(row models.WorkspaceAlertRule) bool {
 	if row.ID.IsZero() || row.WorkspaceID.IsZero() || row.EnvironmentID.IsZero() || row.RegistrationID.IsZero() || row.UserID.IsZero() || row.SchemaVersion != 1 || row.Revision < 1 || row.Revision > 1<<53-1 || row.MembershipRevision < 0 || len(validation.IsDNS1123Label(row.Namespace)) > 0 || (row.Condition != "pod_failed" && row.Condition != "job_failed") || !validAlertMetadata(row.Name, row.Description, row.Severity, row.Channels) || len(row.Receipts) < 1 || len(row.Receipts) > 128 || row.CreatedAt.IsZero() || row.UpdatedAt.IsZero() {
+		return false
+	}
+	if !validAlertEvaluationReason(row.EvaluationReason) {
+		return false
+	}
+	if row.ArchivedAt != nil && (row.Enabled || row.EvaluationStatus != "disabled") {
 		return false
 	}
 	if row.EvaluationStatus != "pending" && row.EvaluationStatus != "disabled" && row.EvaluationStatus != "not_firing" && row.EvaluationStatus != "firing" && row.EvaluationStatus != "unavailable" {
@@ -375,6 +386,7 @@ func (s *WorkspaceAlertService) Update(ctx context.Context, a AlertAccess, id pr
 		row.ArchivedAt = &now
 		row.Channels = []models.WorkspaceAlertChannelRef{}
 	} else {
+		previousChannels := row.Channels
 		row.Name = req.Name
 		row.Description = req.Description
 		row.Severity = req.Severity
@@ -383,11 +395,18 @@ func (s *WorkspaceAlertService) Update(ctx context.Context, a AlertAccess, id pr
 		if row.Channels == nil {
 			row.Channels = []models.WorkspaceAlertChannelRef{}
 		}
-		if err = s.source(ctx, row); err != nil {
-			return result, false, err
+		// Disabling remains available after source or channel revocation. A
+		// paused rule may retain existing immutable refs but cannot add foreign
+		// or stale channel refs without current validation.
+		if row.Enabled {
+			if err = s.source(ctx, row); err != nil {
+				return result, false, err
+			}
 		}
-		if err = s.channels(ctx, row); err != nil {
-			return result, false, err
+		if row.Enabled || !reflect.DeepEqual(previousChannels, row.Channels) {
+			if err = s.channels(ctx, row); err != nil {
+				return result, false, err
+			}
 		}
 	}
 	row.Revision++
@@ -444,15 +463,28 @@ func (s *WorkspaceAlertService) listQuery(ctx context.Context, a AlertAccess, se
 		Event, Legacy                bool
 		Limit                        int
 	}{a.WorkspaceID().Hex(), a.UserID().Hex(), string(m.Role), m.AccessScopeRevision, m.AccessScope, sel.EnvironmentID.Hex(), sel.Namespace, sel.RuleID.Hex(), event, sel.Legacy, sel.Limit})
+	q.Events = event
 	if sel.Cursor != "" {
 		raw, e := base64.RawURLEncoding.DecodeString(sel.Cursor)
 		parts := strings.Split(string(raw), ":")
-		if e != nil || len(parts) != 2 || parts[0] != binding {
+		count := 2
+		if event {
+			count = 3
+		}
+		if e != nil || len(parts) != count || parts[0] != binding {
 			return q, "", ErrWorkspaceAlertInvalid
 		}
-		q.After, e = primitive.ObjectIDFromHex(parts[1])
-		if e != nil || q.After.IsZero() || q.After.Hex() != parts[1] {
+		idText := parts[len(parts)-1]
+		q.After, e = primitive.ObjectIDFromHex(idText)
+		if e != nil || q.After.IsZero() || q.After.Hex() != idText {
 			return q, "", ErrWorkspaceAlertInvalid
+		}
+		if event {
+			millis, err := strconv.ParseInt(parts[1], 10, 64)
+			if err != nil || millis <= 0 || millis > 253402300799999 || strconv.FormatInt(millis, 10) != parts[1] {
+				return q, "", ErrWorkspaceAlertInvalid
+			}
+			q.AfterFiredAt = time.UnixMilli(millis).UTC()
 		}
 	}
 	return q, binding, nil
@@ -522,4 +554,19 @@ func (s *WorkspaceAlertService) Legacy(ctx context.Context, a AlertAccess, sel W
 	}
 	_, err = s.authorize(ctx, a, true)
 	return out, p, err
+}
+
+func validAlertEvaluationReason(reason string) bool {
+	switch reason {
+	case "", "invalid_rule", "access_changed", "policy_busy", "source_unavailable", "observations_unavailable", "invalid_observation", "history_limit", "persistence_unavailable", "audit_unavailable":
+		return true
+	}
+	return false
+}
+func validAlertDeliveryReason(reason string) bool {
+	switch reason {
+	case "", "rule_changed", "rule_unavailable", "access_changed", "policy_busy", "source_unavailable", "observations_unavailable", "condition_not_observed", "invalid_event", "channel_unavailable", "channel_revision_changed", "credentials_unavailable", "event_status_changed", "audit_unavailable", "transport_outcome_unknown", "attempt_outcome_unknown":
+		return true
+	}
+	return false
 }

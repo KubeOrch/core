@@ -17,6 +17,18 @@ func WorkspaceOperationScope(method, path string) (string, bool) {
 }
 
 var workspaceOperationScopes = map[string]string{
+	"GET /v1/api/workspaces/:workspaceId/alerts/rules":                        "alerts:read",
+	"POST /v1/api/workspaces/:workspaceId/alerts/rules":                       "alerts:manage",
+	"GET /v1/api/workspaces/:workspaceId/alerts/rules/legacy":                 "alerts:manage",
+	"POST /v1/api/workspaces/:workspaceId/alerts/rules/migrate":               "alerts:manage",
+	"GET /v1/api/workspaces/:workspaceId/alerts/rules/:ruleId":                "alerts:read",
+	"PUT /v1/api/workspaces/:workspaceId/alerts/rules/:ruleId":                "alerts:manage",
+	"DELETE /v1/api/workspaces/:workspaceId/alerts/rules/:ruleId":             "alerts:manage",
+	"GET /v1/api/workspaces/:workspaceId/alerts/events":                       "alerts:read",
+	"GET /v1/api/workspaces/:workspaceId/alerts/events/:eventId":              "alerts:read",
+	"POST /v1/api/workspaces/:workspaceId/alerts/events/:eventId/acknowledge": "alerts:manage",
+	"POST /v1/api/workspaces/:workspaceId/alerts/events/:eventId/resolve":     "alerts:manage",
+
 	"GET /v1/api/workspaces/:workspaceId/imports":                   "imports:read",
 	"POST /v1/api/workspaces/:workspaceId/imports":                  "imports:manage",
 	"GET /v1/api/workspaces/:workspaceId/imports/legacy":            "imports:manage",

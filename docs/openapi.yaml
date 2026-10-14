@@ -24,6 +24,8 @@ servers:
     description: Production
 
 tags:
+  - name: Observe Alerts
+    description: Canonical finite Pod/Job failures from fresh outbound Observe summaries; manual decisions do not prove recovery.
   - name: Imports
     description: Finite uploaded Compose preview jobs and reviewed Application drafts; no Git, Nixpacks, build or deployment.
   - name: Auth
@@ -54,6 +56,1081 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/alerts/rules:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceAlertRules
+      tags:
+      - Observe Alerts
+      summary: list workspace  alert rules
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:read
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 192
+      - name: environmentId
+        in: query
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: namespace
+        in: query
+        schema:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - items
+                - pageInfo
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/WorkspaceAlertRule'
+                  pageInfo:
+                    $ref: '#/components/schemas/PageInfo'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+    post:
+      operationId: createWorkspaceAlertRule
+      tags:
+      - Observe Alerts
+      summary: create workspace  alert rule
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkspaceAlert'
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - rule
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  rule:
+                    $ref: '#/components/schemas/WorkspaceAlertRule'
+        '201':
+          description: Canonical alert created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - rule
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  rule:
+                    $ref: '#/components/schemas/WorkspaceAlertRule'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/rules/legacy:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listLegacyWorkspaceAlertRules
+      tags:
+      - Observe Alerts
+      summary: listLegacy workspace  alert rules
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 192
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - items
+                - pageInfo
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/LegacyWorkspaceAlertRule'
+                  pageInfo:
+                    $ref: '#/components/schemas/PageInfo'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/rules/migrate:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: migrateWorkspaceAlertRule
+      tags:
+      - Observe Alerts
+      summary: migrate workspace  alert rule
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Expected current revision; migration permits original revision0.
+          Required for compare-and-set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MigrateWorkspaceAlert'
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - rule
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  rule:
+                    $ref: '#/components/schemas/WorkspaceAlertRule'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/rules/{ruleId}:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: ruleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    get:
+      operationId: getWorkspaceAlertRule
+      tags:
+      - Observe Alerts
+      summary: get workspace  alert rule
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:read
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - rule
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  rule:
+                    $ref: '#/components/schemas/WorkspaceAlertRule'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+    put:
+      operationId: updateWorkspaceAlertRule
+      tags:
+      - Observe Alerts
+      summary: update workspace  alert rule
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Expected current revision; migration permits original revision0.
+          Required for compare-and-set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWorkspaceAlert'
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - rule
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  rule:
+                    $ref: '#/components/schemas/WorkspaceAlertRule'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+    delete:
+      operationId: archiveWorkspaceAlertRule
+      tags:
+      - Observe Alerts
+      summary: archive workspace  alert rule
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Expected current revision; migration permits original revision0.
+          Required for compare-and-set.
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - rule
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  rule:
+                    $ref: '#/components/schemas/WorkspaceAlertRule'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/events:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceAlertEvents
+      tags:
+      - Observe Alerts
+      summary: list workspace  alert events
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:read
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 192
+      - name: environmentId
+        in: query
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: namespace
+        in: query
+        schema:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+      - name: ruleId
+        in: query
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - items
+                - pageInfo
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/WorkspaceAlertEvent'
+                  pageInfo:
+                    $ref: '#/components/schemas/PageInfo'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/events/{eventId}:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: eventId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    get:
+      operationId: getWorkspaceAlertEvent
+      tags:
+      - Observe Alerts
+      summary: get workspace  alert event
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:read
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - event
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  event:
+                    $ref: '#/components/schemas/WorkspaceAlertEvent'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/events/{eventId}/acknowledge:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: eventId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    post:
+      operationId: acknowledgeWorkspaceAlertEvent
+      tags:
+      - Observe Alerts
+      summary: acknowledge workspace  alert event
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Expected current revision; migration permits original revision0.
+          Required for compare-and-set.
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - event
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  event:
+                    $ref: '#/components/schemas/WorkspaceAlertEvent'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /api/workspaces/{workspaceId}/alerts/events/{eventId}/resolve:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: eventId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    post:
+      operationId: resolveWorkspaceAlertEvent
+      tags:
+      - Observe Alerts
+      summary: resolve workspace  alert event
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - alerts:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Expected current revision; migration permits original revision0.
+          Required for compare-and-set.
+      responses:
+        '200':
+          description: Current scoped result. Replayed mutations return current state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - workspaceId
+                - event
+                properties:
+                  workspaceId:
+                    $ref: '#/components/schemas/ResourceId'
+                  event:
+                    $ref: '#/components/schemas/WorkspaceAlertEvent'
+        '400':
+          description: Closed request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '401':
+          description: Interactive session required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Current role or grant denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Scoped resource not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: CAS, replay or permanent quota conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '413':
+          description: Body exceeds4096 bytes
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '428':
+          description: Expected revision required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Persistence, audit or source unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
   /api/workspaces/{workspaceId}/imports:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -4919,6 +5996,388 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    WorkspaceAlertChannelReference:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - revision
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+    CreateWorkspaceAlert:
+      type: object
+      additionalProperties: false
+      required:
+      - environmentId
+      - registrationId
+      - namespace
+      - condition
+      - name
+      - severity
+      - enabled
+      properties:
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        namespace:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+        condition:
+          type: string
+          enum:
+          - pod_failed
+          - job_failed
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 1024
+        severity:
+          type: string
+          enum:
+          - critical
+          - warning
+          - info
+        enabled:
+          type: boolean
+        channels:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/WorkspaceAlertChannelReference'
+    UpdateWorkspaceAlert:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - severity
+      - enabled
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 1024
+        severity:
+          type: string
+          enum:
+          - critical
+          - warning
+          - info
+        enabled:
+          type: boolean
+        channels:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/WorkspaceAlertChannelReference'
+    MigrateWorkspaceAlert:
+      type: object
+      additionalProperties: false
+      required:
+      - legacyId
+      - environmentId
+      - registrationId
+      - namespace
+      - condition
+      - name
+      - severity
+      - enabled
+      properties:
+        legacyId:
+          $ref: '#/components/schemas/ResourceId'
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        namespace:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+        condition:
+          type: string
+          enum:
+          - pod_failed
+          - job_failed
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 1024
+        severity:
+          type: string
+          enum:
+          - critical
+          - warning
+          - info
+        enabled:
+          type: boolean
+        channels:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/WorkspaceAlertChannelReference'
+    WorkspaceAlertRule:
+      type: object
+      required:
+      - id
+      - workspaceId
+      - environmentId
+      - registrationId
+      - createdBy
+      - namespace
+      - condition
+      - name
+      - description
+      - severity
+      - enabled
+      - channels
+      - revision
+      - createdAt
+      - updatedAt
+      - evaluationStatus
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        createdBy:
+          $ref: '#/components/schemas/ResourceId'
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        namespace:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+        condition:
+          type: string
+          enum:
+          - pod_failed
+          - job_failed
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 1024
+        severity:
+          type: string
+          enum:
+          - critical
+          - warning
+          - info
+        enabled:
+          type: boolean
+        channels:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/WorkspaceAlertChannelReference'
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        archivedAt:
+          type: string
+          format: date-time
+        evaluationStatus:
+          type: string
+          enum:
+          - pending
+          - disabled
+          - not_firing
+          - firing
+          - unavailable
+        evaluationReason:
+          type: string
+          maxLength: 64
+        lastEvaluatedAt:
+          type: string
+          format: date-time
+    LegacyWorkspaceAlertRule:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - createdBy
+      - revision
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        createdBy:
+          $ref: '#/components/schemas/ResourceId'
+        revision:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WorkspaceAlertDelivery:
+      type: object
+      required:
+      - channelId
+      - channelRevision
+      - status
+      properties:
+        channelId:
+          $ref: '#/components/schemas/ResourceId'
+        channelRevision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum:
+          - pending
+          - unknown
+          - succeeded
+          - failed
+          - unavailable
+        reason:
+          type: string
+          maxLength: 64
+        attemptedAt:
+          type: string
+          format: date-time
+    WorkspaceAlertEvent:
+      type: object
+      required:
+      - id
+      - workspaceId
+      - environmentId
+      - registrationId
+      - ruleId
+      - ruleRevision
+      - createdBy
+      - namespace
+      - condition
+      - ruleName
+      - severity
+      - objectUid
+      - objectName
+      - groupVersion
+      - resource
+      - observedAt
+      - receivedAt
+      - firedAt
+      - status
+      - revision
+      - deliveries
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        ruleId:
+          $ref: '#/components/schemas/ResourceId'
+        createdBy:
+          $ref: '#/components/schemas/ResourceId'
+        ruleRevision:
+          type: integer
+          minimum: 1
+        revision:
+          type: integer
+          minimum: 1
+        namespace:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+        condition:
+          type: string
+          enum:
+          - pod_failed
+          - job_failed
+        ruleName:
+          type: string
+          maxLength: 128
+        severity:
+          type: string
+          enum:
+          - critical
+          - warning
+          - info
+        objectUid:
+          type: string
+          format: uuid
+        objectName:
+          type: string
+          minLength: 1
+          maxLength: 253
+        groupVersion:
+          type: string
+          enum:
+          - v1
+          - batch/v1
+        resource:
+          type: string
+          enum:
+          - pods
+          - jobs
+        phase:
+          type: string
+          enum:
+          - Failed
+        failedCount:
+          type: integer
+          minimum: 1
+        observedAt:
+          type: string
+          format: date-time
+        receivedAt:
+          type: string
+          format: date-time
+        firedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - firing
+          - acknowledged
+          - resolved
+        acknowledgedBy:
+          $ref: '#/components/schemas/ResourceId'
+        acknowledgedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+        deliveries:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/WorkspaceAlertDelivery'
     StartWorkspaceImportRequest:
       type: object
       additionalProperties: false

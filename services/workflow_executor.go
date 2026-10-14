@@ -2482,10 +2482,6 @@ func (e *WorkflowExecutor) updateWorkflowRunStatus(run *models.WorkflowRun, stat
 		e.logger.WithError(err).Error("Failed to update workflow run status")
 	}
 
-	// Event-driven alert evaluation for failed workflow runs
-	if status == models.WorkflowRunStatusFailed {
-		go GetAlertEvaluator().EvaluateWorkflowEvent(run)
-	}
 }
 
 // updateWorkflowStats updates workflow execution statistics

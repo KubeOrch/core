@@ -2,11 +2,13 @@ package services
 
 import (
 	"context"
+	"encoding/base64"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"strconv"
 	"time"
 )
 
@@ -47,7 +49,7 @@ func validWorkspaceAlertEvent(row models.WorkspaceAlertEvent) bool {
 		default:
 			return false
 		}
-		if len(d.Reason) > 64 {
+		if !validAlertDeliveryReason(d.Reason) {
 			return false
 		}
 	}
@@ -99,7 +101,9 @@ func (s *WorkspaceAlertService) ListEvents(ctx context.Context, a AlertAccess, s
 	}
 	p := models.PageInfo{}
 	if len(rows) > sel.Limit {
-		p = alertPage(len(rows), sel.Limit, rows[sel.Limit-1].ID, b)
+		last := rows[sel.Limit-1]
+		next := base64.RawURLEncoding.EncodeToString([]byte(b + ":" + strconv.FormatInt(last.FiredAt.UnixMilli(), 10) + ":" + last.ID.Hex()))
+		p = models.PageInfo{HasMore: true, NextCursor: &next}
 		rows = rows[:sel.Limit]
 	}
 	_, err = s.authorize(ctx, a, false)

@@ -145,7 +145,7 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 				event.TokenID, _ = primitive.ObjectIDFromHex(value)
 			}
 		}
-		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId", "clusterId", "importId", "id"} {
+		for _, key := range []string{"memberId", "environmentId", "releaseId", "planId", "tokenId", "applicationId", "integrationId", "registrationId", "clusterId", "importId", "ruleId", "eventId", "id"} {
 			if raw := c.Param(key); raw != "" {
 				event.ResourceID, _ = primitive.ObjectIDFromHex(raw)
 				break
@@ -167,7 +167,13 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 		}
 		if event.Outcome == "succeeded" {
 			var response struct {
-				ID     string `json:"id"`
+				ID   string `json:"id"`
+				Rule struct {
+					ID string `json:"id"`
+				} `json:"rule"`
+				Event struct {
+					ID string `json:"id"`
+				} `json:"event"`
 				Import struct {
 					ID string `json:"id"`
 				} `json:"import"`
@@ -196,6 +202,12 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 				}
 				if response.ID == "" && strings.HasPrefix(action, "import.") {
 					response.ID = response.Import.ID
+				}
+				if response.ID == "" && strings.HasPrefix(action, "alert_rule.") {
+					response.ID = response.Rule.ID
+				}
+				if response.ID == "" && strings.HasPrefix(action, "alert_event.") {
+					response.ID = response.Event.ID
 				}
 				if response.ID == "" && strings.HasPrefix(action, "extension.") {
 					response.ID = response.Extension.PreferenceID

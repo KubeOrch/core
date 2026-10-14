@@ -129,6 +129,8 @@ type WorkspaceAlertListQuery struct {
 	Scope                                             *models.ResourceAccessScope
 	Limit                                             int
 	Legacy                                            bool
+	AfterFiredAt                                      time.Time
+	Events                                            bool
 }
 
 func alertListFilter(q WorkspaceAlertListQuery) bson.M {
@@ -146,7 +148,11 @@ func alertListFilter(q WorkspaceAlertListQuery) bson.M {
 		f["rule_id"] = q.RuleID
 	}
 	if !q.After.IsZero() {
-		f["_id"] = bson.M{"$lt": q.After}
+		if q.Events {
+			f["$and"] = bson.A{bson.M{"$or": bson.A{bson.M{"fired_at": bson.M{"$lt": q.AfterFiredAt}}, bson.M{"fired_at": q.AfterFiredAt, "_id": bson.M{"$lt": q.After}}}}}
+		} else {
+			f["_id"] = bson.M{"$lt": q.After}
+		}
 	}
 	if q.Scope != nil && !q.Legacy {
 		clauses := bson.A{}
@@ -164,6 +170,16 @@ func alertListFilter(q WorkspaceAlertListQuery) bson.M {
 	}
 	return f
 }
+func (r *WorkspaceAlertRepository) oversized(ctx context.Context, coll *mongo.Collection, filter bson.M) error {
+	n, err := coll.CountDocuments(ctx, bson.M{"$and": bson.A{filter, bson.M{"$expr": bson.M{"$gt": bson.A{bson.M{"$bsonSize": "$$ROOT"}, 65536}}}}}, options.Count().SetLimit(1))
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return models.ErrWorkspaceAlertUnavailable
+	}
+	return nil
+}
 func (r *WorkspaceAlertRepository) ListRules(ctx context.Context, q WorkspaceAlertListQuery) ([]models.WorkspaceAlertRule, error) {
 	if !r.Ready() {
 		return nil, models.ErrWorkspaceAlertUnavailable
@@ -171,6 +187,9 @@ func (r *WorkspaceAlertRepository) ListRules(ctx context.Context, q WorkspaceAle
 	f := alertListFilter(q)
 	if !q.Legacy {
 		f["schema_version"] = 1
+	}
+	if err := r.oversized(ctx, r.rules, f); err != nil {
+		return nil, err
 	}
 	o := options.Find().SetLimit(int64(q.Limit + 1)).SetSort(bson.D{{Key: "_id", Value: -1}})
 	if q.Legacy {
@@ -197,7 +216,12 @@ func (r *WorkspaceAlertRepository) ListEvents(ctx context.Context, q WorkspaceAl
 	if !r.Ready() {
 		return nil, models.ErrWorkspaceAlertUnavailable
 	}
-	c, err := r.events.Find(ctx, alertSized(alertListFilter(q)), options.Find().SetLimit(int64(q.Limit+1)).SetSort(bson.D{{Key: "_id", Value: -1}}))
+	q.Events = true
+	filter := alertListFilter(q)
+	if err := r.oversized(ctx, r.events, filter); err != nil {
+		return nil, err
+	}
+	c, err := r.events.Find(ctx, alertSized(filter), options.Find().SetLimit(int64(q.Limit+1)).SetSort(bson.D{{Key: "fired_at", Value: -1}, {Key: "_id", Value: -1}}))
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +260,7 @@ func (r *WorkspaceAlertRepository) claim(ctx context.Context, f bson.M, token st
 		return nil, models.ErrWorkspaceAlertUnavailable
 	}
 	var row models.WorkspaceAlertRule
+	f["$expr"] = bson.M{"$and": bson.A{f["$expr"], bson.M{"$lte": bson.A{bson.M{"$bsonSize": "$$ROOT"}, 65536}}}}
 	p := mongo.Pipeline{{{Key: "$set", Value: bson.M{"evaluation_token": token, "evaluation_until": bson.M{"$add": bson.A{"$$NOW", 30000}}, "next_evaluation_at": bson.M{"$add": bson.A{"$$NOW", 10000}}}}}}
 	err := r.rules.FindOneAndUpdate(ctx, f, p, options.FindOneAndUpdate().SetReturnDocument(options.After).SetSort(bson.D{{Key: "next_evaluation_at", Value: 1}, {Key: "_id", Value: 1}})).Decode(&row)
 	return &row, alertError(err)
@@ -332,8 +357,11 @@ func (r *WorkspaceAlertRepository) ClaimDelivery(ctx context.Context, rule *mode
 	}
 	path := fmt.Sprintf("deliveries.%d", index)
 	f := bson.M{"_id": id, "workspace_id": rule.WorkspaceID, "rule_id": rule.ID, "rule_revision": rule.Revision, path + ".status": "pending"}
-	p := mongo.Pipeline{{{Key: "$set", Value: bson.M{path + ".status": "unknown", path + ".attempt_token": rule.EvaluationToken, path + ".reason": "attempt_outcome_unknown", path + ".attempted_at": "$$NOW"}}}}
-	err := r.events.FindOneAndUpdate(ctx, f, p, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&row)
+	// Modifier updates index arrays correctly. Aggregation $set dotted numeric
+	// paths instead create a nested "0" field on every element and leave the
+	// actual attempt pending, which would permit duplicate outbound requests.
+	update := bson.M{"$set": bson.M{path + ".status": "unknown", path + ".attempt_token": rule.EvaluationToken, path + ".reason": "attempt_outcome_unknown"}, "$currentDate": bson.M{path + ".attempted_at": true}}
+	err := r.events.FindOneAndUpdate(ctx, f, update, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&row)
 	return row, alertError(err)
 }
 func (r *WorkspaceAlertRepository) FinishDelivery(ctx context.Context, id primitive.ObjectID, index int, token, status, reason string) error {

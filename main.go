@@ -105,12 +105,9 @@ func main() {
 	// Start cluster health monitor with 60 second interval
 	healthMonitor := services.NewClusterHealthMonitor(60 * time.Second)
 
-	// Start alert evaluator with 60 second interval
-	alertEvaluator := services.NewAlertEvaluator(60 * time.Second)
 	mode, _ := config.GetDeploymentMode() // Validated by Load and SetupRouter.
 	if mode == config.DeploymentCommunity {
 		healthMonitor.Start()
-		alertEvaluator.Start()
 	}
 
 	// Resource sync monitor disabled - real-time watchers now handle status updates
@@ -175,6 +172,12 @@ func main() {
 	}
 	importStopCancel()
 
+	alertStopCtx, alertStopCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if err := services.ShutdownWorkspaceAlertWorkers(alertStopCtx); err != nil {
+		logrus.Warn("Alert workers did not finish before shutdown deadline")
+	}
+	alertStopCancel()
+
 	// Stop all resource watchers
 	watcherManager := services.GetResourceWatcherManager()
 	watcherManager.Shutdown()
@@ -184,10 +187,6 @@ func main() {
 	sseBroadcaster := services.GetSSEBroadcaster()
 	sseBroadcaster.Close()
 	logrus.Info("SSE broadcaster stopped")
-
-	// Stop alert evaluator
-	alertEvaluator.Stop()
-	logrus.Info("Alert evaluator stopped")
 
 	// Stop health monitor
 	healthMonitor.Stop()
