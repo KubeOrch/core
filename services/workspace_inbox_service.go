@@ -81,7 +81,7 @@ func validWorkspaceInboxState(row models.WorkspaceInboxState) bool {
 	}
 	follows := map[primitive.ObjectID]bool{}
 	for _, f := range row.Follows {
-		if f.RuleID.IsZero() || f.EnvironmentID.IsZero() || f.RegistrationID.IsZero() || follows[f.RuleID] || f.StartedAt.IsZero() || len(validation.IsDNS1123Label(f.Namespace)) > 0 || f.Condition != "pod_failed" && f.Condition != "job_failed" || row.Paused && f.Enabled {
+		if f.RuleID.IsZero() || f.EnvironmentID.IsZero() || f.RegistrationID.IsZero() || follows[f.RuleID] || f.StartedAt.Before(row.CreatedAt) || f.StartedAt.After(row.UpdatedAt) || len(validation.IsDNS1123Label(f.Namespace)) > 0 || f.Condition != "pod_failed" && f.Condition != "job_failed" || row.Paused && f.Enabled {
 			return false
 		}
 		follows[f.RuleID] = true
@@ -107,6 +107,9 @@ func validWorkspaceInboxState(row models.WorkspaceInboxState) bool {
 			return false
 		}
 		keys[r.Key] = true
+	}
+	if row.Paused && row.Receipts[len(row.Receipts)-1].Operation != "pause" {
+		return false
 	}
 	return len(row.Receipts) < models.WorkspaceInboxReceiptLimit || row.Paused
 }

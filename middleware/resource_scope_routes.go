@@ -46,6 +46,13 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 			api.AbortProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "This operation is outside the current environment and namespace grants.")
 		}
 		suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
+		// Personal inbox handlers prove current namespace grants for every rule
+		// and item. Pausing affects only the caller; legacy rows remain excluded.
+		inboxSelf := c.Request.Method == "GET" && (suffix == "/inbox/items" || suffix == "/inbox/follows") || c.Request.Method == "PUT" && suffix == "/inbox/follows/:ruleId" || c.Request.Method == "POST" && (suffix == "/inbox/items/:eventId/read" || suffix == "/inbox/mark-all-read" || suffix == "/inbox/pause")
+		if inboxSelf {
+			c.Next()
+			return
+		}
 		// Finite alert reads prove current canonical environment/namespace in the handler.
 		if c.Request.Method == "GET" && (suffix == "/alerts/rules" || suffix == "/alerts/rules/:ruleId" || suffix == "/alerts/events" || suffix == "/alerts/events/:eventId") {
 			c.Next()

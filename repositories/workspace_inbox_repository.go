@@ -53,7 +53,7 @@ func (r *WorkspaceInboxRepository) GetState(ctx context.Context, w, u primitive.
 	if !errors.Is(err, mongo.ErrNoDocuments) {
 		return row, err
 	}
-	n, err := r.states.CountDocuments(ctx, bson.M{"_id": inboxStateID(w, u)}, options.Count().SetLimit(1))
+	n, err := r.states.CountDocuments(ctx, bson.M{"$or": bson.A{bson.M{"_id": inboxStateID(w, u)}, bson.M{"workspace_id": w, "user_id": u}}}, options.Count().SetLimit(1))
 	if err != nil {
 		return row, err
 	}

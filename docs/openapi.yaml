@@ -24,6 +24,8 @@ servers:
     description: Production
 
 tags:
+  - name: Personal Inbox
+    description: Explicit personal canonical Observe follows and durable read state; no copied legacy payloads or outbound channel fanout.
   - name: Observe Alerts
     description: Canonical finite Pod/Job failures from fresh outbound Observe summaries; manual decisions do not prove recovery.
   - name: Imports
@@ -56,6 +58,488 @@ tags:
     description: Dashboard statistics
 
 paths:
+  /api/workspaces/{workspaceId}/inbox/items:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceInboxItems
+      tags:
+      - Personal Inbox
+      summary: listWorkspaceInboxItems
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceInboxResponse'
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 1024
+      - name: environmentId
+        in: query
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: namespace
+        in: query
+        schema:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+  /api/workspaces/{workspaceId}/inbox/follows:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceInboxFollows
+      tags:
+      - Personal Inbox
+      summary: listWorkspaceInboxFollows
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceInboxFollows'
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+  /api/workspaces/{workspaceId}/inbox/follows/{ruleId}:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: ruleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    put:
+      operationId: setWorkspaceInboxFollow
+      tags:
+      - Personal Inbox
+      summary: setWorkspaceInboxFollow
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceInboxMutation'
+          headers:
+            Idempotency-Replayed:
+              description: Permanent identical operation replay
+              schema:
+                type: boolean
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+        '428':
+          description: Current revision required
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Own current state revision0..511; legacy archive original revision0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - enabled
+              properties:
+                enabled:
+                  type: boolean
+  /api/workspaces/{workspaceId}/inbox/items/{eventId}/read:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: eventId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    post:
+      operationId: markWorkspaceInboxRead
+      tags:
+      - Personal Inbox
+      summary: markWorkspaceInboxRead
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceInboxMutation'
+          headers:
+            Idempotency-Replayed:
+              description: Permanent identical operation replay
+              schema:
+                type: boolean
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+        '428':
+          description: Current revision required
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Own current state revision0..511; legacy archive original revision0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: []
+              properties: {}
+  /api/workspaces/{workspaceId}/inbox/mark-all-read:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: markWorkspaceInboxSnapshotRead
+      tags:
+      - Personal Inbox
+      summary: markWorkspaceInboxSnapshotRead
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceInboxMutation'
+          headers:
+            Idempotency-Replayed:
+              description: Permanent identical operation replay
+              schema:
+                type: boolean
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+        '428':
+          description: Current revision required
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Own current state revision0..511; legacy archive original revision0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - snapshot
+              properties:
+                snapshot:
+                  type: string
+                  minLength: 1
+                  maxLength: 1024
+  /api/workspaces/{workspaceId}/inbox/pause:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: pauseWorkspaceInbox
+      tags:
+      - Personal Inbox
+      summary: pauseWorkspaceInbox
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceInboxMutation'
+          headers:
+            Idempotency-Replayed:
+              description: Permanent identical operation replay
+              schema:
+                type: boolean
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+        '428':
+          description: Current revision required
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Own current state revision0..511; legacy archive original revision0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: []
+              properties: {}
+  /api/workspaces/{workspaceId}/inbox/legacy:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listLegacyWorkspaceInboxMetadata
+      tags:
+      - Personal Inbox
+      summary: listLegacyWorkspaceInboxMetadata
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyWorkspaceInboxList'
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 192
+  /api/workspaces/{workspaceId}/inbox/legacy/{legacyId}/archive:
+    parameters:
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: legacyId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
+    post:
+      operationId: archiveLegacyWorkspaceInbox
+      tags:
+      - Personal Inbox
+      summary: archiveLegacyWorkspaceInbox
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - inbox:self
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current authorized personal state and finite facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyWorkspaceInboxArchive'
+          headers:
+            Idempotency-Replayed:
+              description: Permanent identical operation replay
+              schema:
+                type: boolean
+        '400':
+          description: Unknown or malformed fields
+        '403':
+          description: Session or current personal access required; legacy requires
+            unrestricted membership
+        '404':
+          description: Inaccessible personal source
+        '409':
+          description: Revision, exact population, receipt or permanent quota conflict
+        '503':
+          description: Durable state, evidence, signing key or audit unavailable
+        '428':
+          description: Current revision required
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$|^"(0|[1-9][0-9]*)"$
+        description: Own current state revision0..511; legacy archive original revision0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: []
+              properties: {}
+
   /api/workspaces/{workspaceId}/alerts/rules:
     parameters:
     - $ref: '#/components/parameters/WorkspaceId'
@@ -6003,6 +6487,322 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    WorkspaceInboxFollow:
+      type: object
+      additionalProperties: false
+      required:
+      - ruleId
+      - environmentId
+      - registrationId
+      - namespace
+      - condition
+      - enabled
+      - startedAt
+      properties:
+        ruleId:
+          $ref: '#/components/schemas/ResourceId'
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        namespace:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        condition:
+          type: string
+          enum:
+          - pod_failed
+          - job_failed
+        enabled:
+          type: boolean
+        startedAt:
+          type: string
+          format: date-time
+    WorkspaceInboxItem:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspaceId
+      - environmentId
+      - registrationId
+      - ruleId
+      - namespace
+      - condition
+      - severity
+      - objectUid
+      - objectName
+      - groupVersion
+      - resource
+      - observedAt
+      - receivedAt
+      - createdAt
+      - read
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        ruleId:
+          $ref: '#/components/schemas/ResourceId'
+        namespace:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        condition:
+          type: string
+          enum:
+          - pod_failed
+          - job_failed
+        severity:
+          type: string
+          enum:
+          - info
+          - warning
+          - critical
+        objectUid:
+          type: string
+          format: uuid
+        objectName:
+          type: string
+          maxLength: 253
+        groupVersion:
+          type: string
+          enum:
+          - v1
+          - batch/v1
+        resource:
+          type: string
+          enum:
+          - pods
+          - jobs
+        observedAt:
+          type: string
+          format: date-time
+        receivedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        read:
+          type: boolean
+        phase:
+          type: string
+          enum:
+          - Failed
+        failedCount:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      oneOf:
+      - properties:
+          condition:
+            enum:
+            - pod_failed
+          groupVersion:
+            enum:
+            - v1
+          resource:
+            enum:
+            - pods
+        required:
+        - phase
+        not:
+          required:
+          - failedCount
+      - properties:
+          condition:
+            enum:
+            - job_failed
+          groupVersion:
+            enum:
+            - batch/v1
+          resource:
+            enum:
+            - jobs
+        required:
+        - failedCount
+        not:
+          required:
+          - phase
+    WorkspaceInboxResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - workspaceId
+      - recipientId
+      - stateRevision
+      - items
+      - pageInfo
+      - total
+      - unreadCount
+      - markAllToken
+      properties:
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        recipientId:
+          $ref: '#/components/schemas/ResourceId'
+        stateRevision:
+          type: integer
+          minimum: 0
+          maximum: 512
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/WorkspaceInboxItem'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+        total:
+          type: integer
+          minimum: 0
+          maximum: 4096
+        unreadCount:
+          type: integer
+          minimum: 0
+          maximum: 4096
+        markAllToken:
+          type: string
+          minLength: 1
+          maxLength: 1024
+    WorkspaceInboxMutation:
+      type: object
+      additionalProperties: false
+      required:
+      - workspaceId
+      - recipientId
+      - stateRevision
+      - paused
+      properties:
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        recipientId:
+          $ref: '#/components/schemas/ResourceId'
+        stateRevision:
+          type: integer
+          minimum: 0
+          maximum: 512
+        paused:
+          type: boolean
+    WorkspaceInboxFollows:
+      type: object
+      additionalProperties: false
+      required:
+      - workspaceId
+      - recipientId
+      - stateRevision
+      - paused
+      - follows
+      - limits
+      properties:
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        recipientId:
+          $ref: '#/components/schemas/ResourceId'
+        stateRevision:
+          type: integer
+          minimum: 0
+          maximum: 512
+        paused:
+          type: boolean
+        follows:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/WorkspaceInboxFollow'
+        limits:
+          type: object
+          additionalProperties: false
+          required:
+          - follows
+          - readEvents
+          - mutationReceipts
+          - usedMutationReceipts
+          properties:
+            follows:
+              type: integer
+              enum:
+              - 32
+            readEvents:
+              type: integer
+              enum:
+              - 4096
+            mutationReceipts:
+              type: integer
+              enum:
+              - 512
+            usedMutationReceipts:
+              type: integer
+              minimum: 0
+              maximum: 512
+    LegacyWorkspaceInbox:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - revision
+      - read
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 1
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        archivedAt:
+          type: string
+          format: date-time
+    LegacyWorkspaceInboxList:
+      type: object
+      additionalProperties: false
+      required:
+      - workspaceId
+      - recipientId
+      - items
+      - pageInfo
+      properties:
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        recipientId:
+          $ref: '#/components/schemas/ResourceId'
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/LegacyWorkspaceInbox'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+    LegacyWorkspaceInboxArchive:
+      type: object
+      additionalProperties: false
+      required:
+      - workspaceId
+      - recipientId
+      - legacy
+      properties:
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        recipientId:
+          $ref: '#/components/schemas/ResourceId'
+        legacy:
+          $ref: '#/components/schemas/LegacyWorkspaceInbox'
+
     WorkspaceAlertChannelReference:
       type: object
       additionalProperties: false

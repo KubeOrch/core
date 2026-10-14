@@ -97,17 +97,6 @@ func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primi
 		return nil, fmt.Errorf("failed to save workflow run: %w", err)
 	}
 
-	// Send failure notification if workflow doesn't complete successfully
-	defer func() {
-		if workflowRun.Status == models.WorkflowRunStatusFailed {
-			link := fmt.Sprintf("/dashboard/workflow/%s", workflowID.Hex())
-			_, _ = CreateNotification(userID, models.NotificationWorkflowFailed,
-				"Workflow failed",
-				fmt.Sprintf("'%s' failed to deploy", workflow.Name),
-				link, workflowID.Hex())
-		}
-	}()
-
 	cluster, err := e.getClusterForWorkflow(ctx, workflow.ClusterID, userID)
 	if err != nil {
 		e.updateWorkflowRunStatus(workflowRun, models.WorkflowRunStatusFailed, err.Error())
@@ -267,13 +256,6 @@ func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primi
 
 	// Update workflow statistics
 	e.updateWorkflowStats(workflowID, true)
-
-	// Send success notification
-	link := fmt.Sprintf("/dashboard/workflow/%s", workflowID.Hex())
-	_, _ = CreateNotification(userID, models.NotificationWorkflowDeployed,
-		"Workflow deployed",
-		fmt.Sprintf("'%s' deployed successfully", workflow.Name),
-		link, workflowID.Hex())
 
 	return workflowRun, nil
 }
