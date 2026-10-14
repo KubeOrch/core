@@ -52,6 +52,9 @@ func TestWorkspaceImportAnalyzerPositiveDrafts(t *testing.T) {
 		t.Fatalf("drafts: %#v", analysis.DraftManifests)
 	}
 	for _, draft := range analysis.DraftManifests {
+		if _, err := cloneDesiredValue(draft.Manifest, 0, "/manifest"); err != nil {
+			t.Fatalf("draft is incompatible with canonical application normalization: %v", err)
+		}
 		encoded, err := json.Marshal(draft.Manifest)
 		if err != nil {
 			t.Fatal(err)
@@ -82,7 +85,7 @@ func TestWorkspaceImportAnalyzerPositiveDrafts(t *testing.T) {
 			}
 			if service.Spec.Type != corev1.ServiceTypeClusterIP || len(service.Spec.Ports) != 3 || service.Spec.Ports[0].Port != 53 ||
 				service.Spec.Ports[0].TargetPort.IntVal != 53 || service.Spec.Ports[0].Protocol != corev1.ProtocolUDP ||
-				service.Spec.Selector["kubeorch.io/import-service"] != "web" {
+				service.Spec.Selector["kubeorch-import-service"] != "web" {
 				t.Fatalf("invalid service: %#v", service)
 			}
 		default:
@@ -202,6 +205,7 @@ func TestWorkspaceImportAnalyzerInputAndCollectionLimits(t *testing.T) {
 		assertImportFailure(t, "services: {app: {image: nginx:1, deploy: {replicas: "+replicas+"}}}\n", "IMPORT_COMPOSE_UNSUPPORTED")
 	}
 	assertImportFailure(t, "services: {Upper_Case: {image: nginx:1}}\n", "IMPORT_COMPOSE_UNSUPPORTED")
+	assertImportFailure(t, "services: {9app: {image: nginx:1, ports: [80]}}\n", "IMPORT_COMPOSE_UNSUPPORTED")
 	assertImportFailure(t, "version: '99'\nservices: {app: {image: nginx:1}}\n", "IMPORT_COMPOSE_UNSUPPORTED")
 	ports := make([]string, maxImportPorts+1)
 	for i := range ports {

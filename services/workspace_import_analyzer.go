@@ -30,12 +30,13 @@ const (
 )
 
 var (
-	importDNSLabel   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
-	importFileName   = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]*\.ya?ml$`)
-	importVersion    = regexp.MustCompile(`^[23](?:\.[0-9])?$`)
-	importTargetPort = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
-	importPort       = regexp.MustCompile(`^([1-9][0-9]{0,4})(?:/(tcp|udp))?$`)
-	importSHA256     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	importDNSLabel    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	importServiceName = regexp.MustCompile(`^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	importFileName    = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]*\.ya?ml$`)
+	importVersion     = regexp.MustCompile(`^[23](?:\.[0-9])?$`)
+	importTargetPort  = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
+	importPort        = regexp.MustCompile(`^([1-9][0-9]{0,4})(?:/(tcp|udp))?$`)
+	importSHA256      = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
 // WorkspaceImportAnalysisError exposes only an enumerated failure code. The
@@ -175,7 +176,7 @@ func (a *WorkspaceImportAnalyzer) Analyze(ctx context.Context, input models.Work
 		if err := importAnalysisContext(ctx); err != nil {
 			return nil, err
 		}
-		if !importStringLabel(servicesNode.Content[i]) {
+		if !importStringServiceName(servicesNode.Content[i]) {
 			return nil, importAnalysisError("IMPORT_COMPOSE_UNSUPPORTED")
 		}
 		service, err := parseImportService(servicesNode.Content[i].Value, servicesNode.Content[i+1])
@@ -296,6 +297,10 @@ func importStringLabel(node *yaml.Node) bool {
 	return node != nil && node.Kind == yaml.ScalarNode && node.Tag == "!!str" && importDNSLabel.MatchString(node.Value)
 }
 
+func importStringServiceName(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.ScalarNode && node.Tag == "!!str" && importServiceName.MatchString(node.Value)
+}
+
 func parseImportService(name string, node *yaml.Node) (models.ImportServiceSummary, error) {
 	service := models.ImportServiceSummary{Name: name, Replicas: 1, Ports: []models.ImportPortSummary{}, DependsOn: []string{}}
 	fields, err := importMapping(node, "image", "ports", "depends_on", "deploy")
@@ -340,7 +345,7 @@ func parseImportService(name string, node *yaml.Node) (models.ImportServiceSumma
 		}
 		seen := make(map[string]bool)
 		for _, dependency := range depends.Content {
-			if !importStringLabel(dependency) || dependency.Value == name || seen[dependency.Value] {
+			if !importStringServiceName(dependency) || dependency.Value == name || seen[dependency.Value] {
 				return service, importAnalysisError("IMPORT_DEPENDENCY_INVALID")
 			}
 			seen[dependency.Value] = true
@@ -440,7 +445,7 @@ func validateImportDependencies(services []models.ImportServiceSummary) error {
 }
 
 func importDeploymentDraft(service models.ImportServiceSummary, namespace string) models.ImportDraftManifest {
-	labels := func() map[string]any { return map[string]any{"kubeorch.io/import-service": service.Name} }
+	labels := func() map[string]any { return map[string]any{"kubeorch-import-service": service.Name} }
 	container := map[string]any{"name": service.Name, "image": service.Image}
 	if len(service.Ports) > 0 {
 		ports := make([]any, 0, len(service.Ports))
@@ -466,7 +471,7 @@ func importServiceDraft(service models.ImportServiceSummary, namespace string) m
 	return models.ImportDraftManifest{ServiceName: service.Name, Kind: "Service", Manifest: map[string]any{
 		"apiVersion": "v1", "kind": "Service",
 		"metadata": map[string]any{"name": service.Name, "namespace": namespace},
-		"spec":     map[string]any{"type": "ClusterIP", "selector": map[string]any{"kubeorch.io/import-service": service.Name}, "ports": ports},
+		"spec":     map[string]any{"type": "ClusterIP", "selector": map[string]any{"kubeorch-import-service": service.Name}, "ports": ports},
 	}}
 }
 
@@ -509,7 +514,7 @@ func ValidateWorkspaceImportAnalysis(analysis *models.WorkspaceImportAnalysis) e
 	previous := ""
 	expectedDrafts := make([]models.ImportDraftManifest, 0, len(analysis.Services)*2)
 	for _, service := range analysis.Services {
-		if !importDNSLabel.MatchString(service.Name) || service.Name <= previous || service.Replicas < 1 || service.Replicas > 10 ||
+		if !importServiceName.MatchString(service.Name) || service.Name <= previous || service.Replicas < 1 || service.Replicas > 10 ||
 			len(service.Ports) > maxImportPorts || len(service.DependsOn) > maxImportDependencies || service.Ports == nil || service.DependsOn == nil {
 			return invalid()
 		}
@@ -532,7 +537,7 @@ func ValidateWorkspaceImportAnalysis(analysis *models.WorkspaceImportAnalysis) e
 			}
 		}
 		for i, dependency := range service.DependsOn {
-			if !importDNSLabel.MatchString(dependency) || dependency == service.Name || (i > 0 && dependency <= service.DependsOn[i-1]) {
+			if !importServiceName.MatchString(dependency) || dependency == service.Name || (i > 0 && dependency <= service.DependsOn[i-1]) {
 				return invalid()
 			}
 		}
