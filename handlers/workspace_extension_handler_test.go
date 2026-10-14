@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"encoding/json"
+	"github.com/KubeOrch/core/models"
 	"net/http/httptest"
 	"testing"
 
@@ -37,12 +39,31 @@ func TestExtensionClosedBodiesAndExactRevisionRejectAmbiguity(t *testing.T) {
 func TestPersonalExtensionPreferenceHandlersRetiredWithoutDatabase(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler := &PluginHandler{}
-	for _, fn := range []gin.HandlerFunc{handler.ListPlugins, handler.GetPlugin, handler.GetEnabledPlugins, handler.EnablePlugin, handler.DisablePlugin} {
+	for _, fn := range []gin.HandlerFunc{handler.GetPlugin, handler.GetEnabledPlugins, handler.EnablePlugin, handler.DisablePlugin} {
 		writer := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(writer)
 		fn(c)
 		require.Equal(t, 410, writer.Code)
 		require.Contains(t, writer.Body.String(), "workspace_required")
 		require.Equal(t, "no-store", writer.Header().Get("Cache-Control"))
+	}
+}
+
+func TestLegacyPluginListIsStaticCatalogueWithoutPreferenceFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := &PluginHandler{} // No service/database is needed for the static alias.
+	writer := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(writer)
+	handler.ListPlugins(c)
+	require.Equal(t, 200, writer.Code)
+	var body struct {
+		Plugins []map[string]any `json:"plugins"`
+	}
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &body))
+	require.Len(t, body.Plugins, len(models.BuiltInPlugins))
+	for _, plugin := range body.Plugins {
+		for _, key := range []string{"enabled", "enabledAt", "revision", "preferenceId", "userId", "workspaceId", "status"} {
+			require.NotContains(t, plugin, key)
+		}
 	}
 }

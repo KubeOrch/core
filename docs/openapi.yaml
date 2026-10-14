@@ -2174,12 +2174,12 @@ paths:
   /api/plugins:
     get:
       tags: [Plugins]
-      summary: Retired personal extension preference route
+      summary: Deprecated static extension catalogue alias
       deprecated: true
       x-kubeorch-deprecated-at: "2026-10-14"
-      x-kubeorch-sunset-at: "2026-10-14"
-      x-kubeorch-deprecation-reason: Personal preferences lack canonical workspace ownership; use scoped extensions.
-      description: Returns 410 workspace_required in all deployment modes. Use workspace extensions. Personal preference reads and writes no longer run.
+      x-kubeorch-sunset-at: "2027-01-14"
+      x-kubeorch-deprecation-reason: Personal preference joins are retired; use workspace extensions for workspace-owned editor availability.
+      description: Returns only the shared static built-in catalogue, with no enabled status, revision, ownership or personal preference joins. Use workspace extensions for workspace-owned editor availability. Other legacy personal preference routes return410 in all deployment modes.
       operationId: listPlugins
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
@@ -2187,8 +2187,8 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        "410":
-          description: Workspace extension preferences required
+        "200":
+          description: List of static catalogue plugins without personal preference fields
 
   /api/dashboard/stats:
     get:

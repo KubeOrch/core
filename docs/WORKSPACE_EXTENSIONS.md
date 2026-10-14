@@ -59,6 +59,8 @@ and downgrade to the personal-preference implementation are unsupported.
 
 Lists contain at most512 preference rows; oversized rows above64KiB fail closed.
 Catalogue and template metadata are static examples, including catalogue version
-strings. Personal `/plugins` preference routes return410 in every deployment mode;
+strings. `GET /plugins` remains a deprecated static catalogue alias200 without preference
+fields or database joins. Other personal `/plugins` preference routes return410 in
+every deployment mode;
 legacy `/templates` returns only static built-ins. All other legacy family ownership
 and execution boundaries remain separate work.
