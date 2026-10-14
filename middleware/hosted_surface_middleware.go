@@ -47,7 +47,9 @@ func RuntimeCapabilitiesHandler(mode config.DeploymentMode, buildAvailability ..
 		if mode == config.DeploymentHosted {
 			unavailable = append([]string{}, legacyHostedSurfaceFamilies[:]...)
 		} else {
-			unavailable = []string{}
+			// User-only personal producers and routes are retired in Community
+			// too; the explicit workspace inbox is a separate scoped contract.
+			unavailable = []string{"user-notifications"}
 			if !buildsAvailable {
 				unavailable = append(unavailable, "builds")
 			}
