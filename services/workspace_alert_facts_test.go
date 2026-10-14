@@ -131,3 +131,30 @@ func TestWorkspaceAlertNotificationRejectsTamperedEvidence(t *testing.T) {
 		require.ErrorIs(t, err, errWorkspaceAlertObservation)
 	}
 }
+
+func TestWorkspaceAlertClaimMustProvePermanentConsumptionBeforeHTTP(t *testing.T) {
+	rule, object, at := workspaceAlertFactFixture()
+	rule.EvaluationToken = uuid.NewString()
+	rule.Channels = []models.WorkspaceAlertChannelRef{{ID: primitive.NewObjectID(), Revision: 1}}
+	event, _, err := workspaceAlertFailureFact(rule, object, at)
+	require.NoError(t, err)
+	event.FiredAt = at
+	claimed := event
+	claimed.Deliveries = []models.WorkspaceAlertDelivery{{ChannelID: rule.Channels[0].ID, ChannelRevision: 1, Status: "unknown", Reason: "attempt_outcome_unknown", AttemptToken: rule.EvaluationToken, AttemptedAt: &at}}
+	require.True(t, workspaceAlertClaimProvesAttempt(claimed, event, rule, 0))
+	for _, mutate := range []func(*models.WorkspaceAlertEvent){
+		func(e *models.WorkspaceAlertEvent) { e.ID = primitive.NewObjectID() },
+		func(e *models.WorkspaceAlertEvent) { e.WorkspaceID = primitive.NewObjectID() },
+		func(e *models.WorkspaceAlertEvent) { e.RuleID = primitive.NewObjectID() },
+		func(e *models.WorkspaceAlertEvent) { e.Deliveries[0].Status = "pending" },
+		func(e *models.WorkspaceAlertEvent) { e.Deliveries[0].ChannelRevision = 2 },
+		func(e *models.WorkspaceAlertEvent) { e.Deliveries[0].AttemptToken = "other-worker" },
+		func(e *models.WorkspaceAlertEvent) { e.Deliveries[0].AttemptedAt = nil },
+		func(e *models.WorkspaceAlertEvent) { zero := time.Time{}; e.Deliveries[0].AttemptedAt = &zero },
+	} {
+		candidate := claimed
+		candidate.Deliveries = append([]models.WorkspaceAlertDelivery{}, claimed.Deliveries...)
+		mutate(&candidate)
+		require.False(t, workspaceAlertClaimProvesAttempt(candidate, event, rule, 0))
+	}
+}

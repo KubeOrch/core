@@ -9,6 +9,7 @@ import (
 	"github.com/KubeOrch/core/models"
 	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const workspaceAlertWorkerTimeout = 10 * time.Second
@@ -101,7 +102,7 @@ func (s *WorkspaceAlertService) alertFence(parent context.Context, rule *models.
 	}
 	state, err := s.Observations.Get(ctx, rule.WorkspaceID, rule.EnvironmentID, rule.RegistrationID)
 	if err != nil || !workspaceAlertCurrentState(rule, state) {
-		if err == nil {
+		if err == nil || errors.Is(err, mongo.ErrNoDocuments) {
 			err = models.ErrWorkspaceAlertUnavailable
 		}
 		release(err)
@@ -344,7 +345,7 @@ func (s *WorkspaceAlertService) DeliverNext(parent context.Context) (outcome err
 	if err != nil {
 		return err
 	}
-	if !validWorkspaceAlertEvent(claimed) || claimed.ID != event.ID || !workspaceAlertEventMatchesRule(claimed, *rule, index) || claimed.Deliveries[index].Status != "unknown" || claimed.Deliveries[index].AttemptToken != rule.EvaluationToken || claimed.Deliveries[index].AttemptedAt == nil {
+	if !workspaceAlertClaimProvesAttempt(claimed, event, *rule, index) {
 		// Never start HTTP unless the returned durable receipt proves that
 		// this exact attempt was consumed before the channel claim.
 		return models.ErrWorkspaceAlertUnavailable
@@ -392,6 +393,14 @@ func workspaceAlertEventMatchesRule(event models.WorkspaceAlertEvent, rule model
 
 func workspaceAlertOccurrenceMatchesRule(event models.WorkspaceAlertEvent, rule models.WorkspaceAlertRule) bool {
 	return event.RuleID == rule.ID && event.WorkspaceID == rule.WorkspaceID && event.EnvironmentID == rule.EnvironmentID && event.RegistrationID == rule.RegistrationID && event.UserID == rule.UserID && event.Namespace == rule.Namespace && event.Condition == rule.Condition
+}
+
+func workspaceAlertClaimProvesAttempt(claimed, expected models.WorkspaceAlertEvent, rule models.WorkspaceAlertRule, index int) bool {
+	if !validWorkspaceAlertEvent(claimed) || claimed.ID != expected.ID || !workspaceAlertEventMatchesRule(claimed, rule, index) {
+		return false
+	}
+	delivery := claimed.Deliveries[index]
+	return delivery.Status == "unknown" && delivery.AttemptToken == rule.EvaluationToken && delivery.AttemptedAt != nil && !delivery.AttemptedAt.IsZero()
 }
 
 func workspaceAlertCurrentlyMatches(rule models.WorkspaceAlertRule, event models.WorkspaceAlertEvent, state models.AgentObservedState) bool {

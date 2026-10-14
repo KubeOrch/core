@@ -162,7 +162,7 @@ func TestWorkspaceAlertMongoTwoWorkersOncePerUIDAndNoAutomaticResolution(t *test
 }
 
 func TestWorkspaceAlertMongoCreatorAndSourceRevocationDenyEvaluation(t *testing.T) {
-	for _, scenario := range []string{"creator-demoted", "source-revoked", "grant-narrowed", "session-expiring", "audit-unavailable"} {
+	for _, scenario := range []string{"creator-demoted", "source-revoked", "grant-narrowed", "session-expiring", "audit-unavailable", "no-projection"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := workspaceAlertWorkerFixture(t)
 			switch scenario {
@@ -184,12 +184,19 @@ func TestWorkspaceAlertMongoCreatorAndSourceRevocationDenyEvaluation(t *testing.
 				require.NoError(t, err)
 			case "audit-unavailable":
 				f.audit.rejected.Store(true)
+			case "no-projection":
+				_, err := f.database.Collection("agent_observed_state").DeleteOne(t.Context(), bson.M{"_id": f.rule.RegistrationID})
+				require.NoError(t, err)
 			}
 			require.NoError(t, f.service.EvaluateNext(t.Context()))
 			require.Empty(t, f.events(t))
 			rule, err := f.service.Jobs.GetRule(t.Context(), f.rule.WorkspaceID, f.rule.ID)
 			require.NoError(t, err)
 			require.Equal(t, "unavailable", rule.EvaluationStatus)
+			f.memberships.mu.Lock()
+			busy := f.memberships.busy[f.rule.WorkspaceID]
+			f.memberships.mu.Unlock()
+			require.Zero(t, busy, "a known missing or denied source must not quarantine workspace mutations")
 		})
 	}
 }
