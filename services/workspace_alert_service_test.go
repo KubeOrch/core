@@ -337,3 +337,40 @@ func TestWorkspaceAlertMongoEventsChronologyAndScopedTimeCursor(t *testing.T) {
 		require.Equal(t, event.ID, seen[i])
 	}
 }
+
+func TestWorkspaceAlertMongoResolutionPreservesOriginalAcknowledgement(t *testing.T) {
+	f := workspaceAlertCRUD(t)
+	ctx := t.Context()
+	rule, _, err := f.s.Create(ctx, f.a, f.request(), uuid.NewString())
+	require.NoError(t, err)
+	admin := importTestAccess{w: f.a.w, u: primitive.NewObjectID(), role: models.MembershipRoleAdmin}
+	_, err = f.db.Collection("workspaces").UpdateOne(ctx, bson.M{"_id": f.a.w}, bson.M{"$push": bson.M{"memberships": models.Membership{ID: primitive.NewObjectID(), WorkspaceID: admin.w, UserID: admin.u, Role: admin.role, Status: models.MembershipStatusActive}}})
+	require.NoError(t, err)
+	newEvent := func() models.WorkspaceAlertEvent {
+		at := time.Now().UTC().Add(-time.Second)
+		event, positive, err := workspaceAlertFailureFact(rule, models.AgentObservedObject{GroupVersion: "v1", Resource: "pods", Namespace: "apps", Name: "failed-pod", UID: uuid.NewString(), ObservedAt: at, Fields: map[string]any{"phase": "Failed"}}, at)
+		require.NoError(t, err)
+		require.True(t, positive)
+		event.FiredAt = at
+		_, err = f.db.Collection("workspace_alert_events").InsertOne(ctx, event)
+		require.NoError(t, err)
+		return event
+	}
+	event := newEvent()
+	ack, _, err := f.s.EventStatus(ctx, f.a, event.ID, uuid.NewString(), 1, false)
+	require.NoError(t, err)
+	require.Equal(t, f.a.u, ack.AcknowledgedBy)
+	require.NotNil(t, ack.AcknowledgedAt)
+	resolved, _, err := f.s.EventStatus(ctx, admin, event.ID, uuid.NewString(), ack.Revision, true)
+	require.NoError(t, err)
+	require.Equal(t, ack.AcknowledgedBy, resolved.AcknowledgedBy)
+	require.Equal(t, ack.AcknowledgedAt, resolved.AcknowledgedAt)
+	require.NotNil(t, resolved.ResolvedAt)
+	require.Equal(t, models.AlertEventResolved, resolved.Status)
+	direct := newEvent()
+	closed, _, err := f.s.EventStatus(ctx, admin, direct.ID, uuid.NewString(), 1, true)
+	require.NoError(t, err)
+	require.Nil(t, closed.AcknowledgedAt)
+	require.True(t, closed.AcknowledgedBy.IsZero())
+	require.NotNil(t, closed.ResolvedAt)
+}

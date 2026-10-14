@@ -148,13 +148,17 @@ func (s *WorkspaceAlertService) EventStatus(ctx context.Context, a AlertAccess, 
 	if len(row.Receipts) >= 128 {
 		return result, false, models.ErrWorkspaceAlertLimit
 	}
-	now := time.Now().UTC()
-	row.Status = models.AlertEventAcknowledged
-	row.AcknowledgedBy = a.UserID()
-	row.AcknowledgedAt = &now
+	now := time.Now().UTC().Truncate(time.Millisecond)
 	if resolve {
 		row.Status = models.AlertEventResolved
 		row.ResolvedAt = &now
+		// Closure is separate from acknowledgement. Preserve the original
+		// acknowledgement actor/time, and never invent acknowledgement when
+		// the first explicit decision is resolution.
+	} else {
+		row.Status = models.AlertEventAcknowledged
+		row.AcknowledgedBy = a.UserID()
+		row.AcknowledgedAt = &now
 	}
 	row.Revision++
 	receipt.Revision = row.Revision
