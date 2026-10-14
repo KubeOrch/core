@@ -1938,6 +1938,13 @@ paths:
         '401': {$ref: '#/components/responses/APIError'}
         '403': {$ref: '#/components/responses/APIError'}
         '404': {$ref: '#/components/responses/APIError'}
+        '409':
+          description: Source held by a bounded alert operation; retry. No revocation has committed.
+          headers:
+            Retry-After: {schema: {type: integer, minimum: 1}}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/APIError'}
         '503': {$ref: '#/components/responses/APIError'}
   /api/runtime-capabilities:
     get:
@@ -3804,7 +3811,7 @@ paths:
       x-kubeorch-idempotency: compare-and-swap
       security: []
       summary: Rotate an active registration session after restart
-      description: Dedicated mTLS listener only. Atomically swaps current session if expectedSessionId matches the active registration; old and orphan sessions cannot authorize. Grants derive exclusively from persisted registration. Revocation denies resume. Credential is show-once/no-store and stored as a hash only.
+      description: Dedicated mTLS listener only. Atomically swaps current session if expectedSessionId matches the active registration; old and orphan sessions cannot authorize. Grants derive exclusively from persisted registration. Revocation denies resume. A live alert source lease returns409 agent_source_busy with Retry-After1 and no credential. Credential is show-once/no-store and stored as a hash only.
       parameters:
         - {in: path, name: registrationId, required: true, schema: {type: string}}
       requestBody:

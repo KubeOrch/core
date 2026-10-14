@@ -115,6 +115,12 @@ func TestWorkspaceAlertMongoCRUDCASReplayAndPermanentHistory(t *testing.T) {
 	require.Equal(t, first.RegistrationID, current.RegistrationID)
 	require.Equal(t, first.Condition, current.Condition)
 	for revision := int64(2); revision < 128; revision++ {
+		if revision == 127 {
+			enabled := req
+			enabled.Enabled = true
+			_, _, denied := f.s.Update(ctx, f.a, first.ID, enabled, uuid.NewString(), revision, false)
+			require.ErrorIs(t, denied, models.ErrWorkspaceAlertLimit, "final permanent receipt remains reserved for safe pause/archive")
+		}
 		_, _, err = f.s.Update(ctx, f.a, first.ID, req, uuid.NewString(), revision, false)
 		require.NoError(t, err)
 	}
@@ -237,10 +243,14 @@ func TestWorkspaceAlertMongoSourceLeaseBlocksOfficialRevokeAndResume(t *testing.
 	require.NoError(t, f.s.Agents.AcquireAlertSource(ctx, &row, f.session, token, time.Now().Add(-time.Second)))
 	require.NoError(t, f.s.Agents.CheckAlertSource(ctx, &row, f.session, token, time.Now().Add(-time.Second)))
 	revoked, err := f.s.Agents.RevokeRegistrationContext(ctx, f.a.w, f.reg, time.Now())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, models.ErrAgentSourceBusy)
 	require.False(t, revoked)
+	require.ErrorIs(t, NewAgentRegistrationService(f.s.Agents).RevokeScopedContext(ctx, f.a.w, f.reg), models.ErrAgentSourceBusy)
+	_, credential, resumeErr := NewAgentRegistrationService(f.s.Agents).ResumeCredentialContext(ctx, f.reg, f.session)
+	require.ErrorIs(t, resumeErr, models.ErrAgentSourceBusy)
+	require.Empty(t, credential)
 	swapped, err := f.s.Agents.SwapActiveSessionContext(ctx, f.reg, f.session, primitive.NewObjectID(), time.Now())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, models.ErrAgentSourceBusy)
 	require.False(t, swapped)
 	require.NoError(t, f.s.Agents.ReleaseAlertSource(ctx, f.reg, token))
 	swapped, err = f.s.Agents.SwapActiveSessionContext(ctx, f.reg, f.session, primitive.NewObjectID(), time.Now())

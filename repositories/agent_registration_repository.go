@@ -146,6 +146,13 @@ func (r *AgentRegistrationRepository) RevokeRegistrationContext(ctx context.Cont
 		return false, err
 	}
 	if res.MatchedCount != 1 {
+		blocked, lookupErr := r.registrations.CountDocuments(ctx, bson.M{"_id": id, "workspace_id": workspace, "$expr": bson.M{"$gt": bson.A{bson.M{"$ifNull": bson.A{"$alert_source.expires_at", time.Unix(0, 0)}}, "$$NOW"}}}, options.Count().SetLimit(1))
+		if lookupErr != nil {
+			return false, lookupErr
+		}
+		if blocked > 0 {
+			return false, models.ErrAgentSourceBusy
+		}
 		return false, nil
 	}
 	_, err = r.sessions.UpdateMany(ctx, bson.M{"registration_id": id}, bson.M{"$set": bson.M{"revoked_at": now}})

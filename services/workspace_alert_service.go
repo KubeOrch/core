@@ -377,7 +377,7 @@ func (s *WorkspaceAlertService) Update(ctx context.Context, a AlertAccess, id pr
 	if row.Revision != expected || row.ArchivedAt != nil {
 		return result, false, models.ErrWorkspaceAlertConflict
 	}
-	if len(row.Receipts) >= 128 {
+	if len(row.Receipts) >= 128 || len(row.Receipts) >= 127 && !archive && req.Enabled {
 		return result, false, models.ErrWorkspaceAlertLimit
 	}
 	now := time.Now().UTC()

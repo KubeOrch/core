@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"regexp"
 	"time"
 
@@ -82,6 +83,9 @@ func (s *AgentRegistrationService) ResumeCredentialContext(ctx context.Context, 
 		return models.AgentSession{}, "", ErrAgentPersistence
 	}
 	ok, err := p.SwapActiveSessionContext(ctx, id, expected, session.ID, now)
+	if errors.Is(err, models.ErrAgentSourceBusy) {
+		return models.AgentSession{}, "", models.ErrAgentSourceBusy
+	}
 	if err != nil {
 		return models.AgentSession{}, "", ErrAgentPersistence
 	}

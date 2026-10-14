@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"github.com/KubeOrch/core/middleware"
+	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
@@ -27,6 +28,9 @@ func inventoryID(c *gin.Context, name string) (primitive.ObjectID, bool) {
 }
 func inventoryError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, models.ErrAgentSourceBusy):
+		c.Header("Retry-After", "1")
+		api.WriteProblem(c, 409, "agent_source_busy", "Source is in a bounded alert operation; retry", "")
 	case errors.Is(err, services.ErrInventoryNotFound), errors.Is(err, services.ErrAgentNotFound), errors.Is(err, repositories.ErrEnvironmentNotFound), errors.Is(err, repositories.ErrApplicationNotFound):
 		api.WriteProblem(c, 404, "resource_not_found", "Resource not found", "The observation source or resource was not found.")
 	case errors.Is(err, services.ErrInventoryInvalid):

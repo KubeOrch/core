@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	ErrAgentSourceBusy           = errors.New("agent source is in a bounded alert operation")
 	ErrWorkspaceAlertNotFound    = errors.New("workspace alert not found")
 	ErrWorkspaceAlertConflict    = errors.New("workspace alert changed")
 	ErrWorkspaceAlertUnavailable = errors.New("workspace alerts unavailable")

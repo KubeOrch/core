@@ -191,6 +191,11 @@ func (h *AgentRegistrationHandler) Revoke(c *gin.Context) {
 		return
 	}
 	err = h.Service.RevokeScopedContext(c.Request.Context(), w, id)
+	if errors.Is(err, models.ErrAgentSourceBusy) {
+		c.Header("Retry-After", "1")
+		writeAgentProblem(c, 409, "agent_source_busy", "Source is in a bounded alert operation; retry")
+		return
+	}
 	if errors.Is(err, services.ErrAgentPersistence) {
 		writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
 		return
