@@ -255,4 +255,34 @@ func TestWorkspaceInboxMongoLegacyMetadataOriginalOwnerAndPermanentArchive(t *te
 	require.Equal(t, primitive.NilObjectID, stored["workspace_id"])
 	require.Equal(t, f.a.u, stored["user_id"])
 	require.Contains(t, stored, "legacy_archive_receipt")
+	raceID := primitive.NewObjectID()
+	_, err = f.db.Collection("notifications").InsertOne(t.Context(), bson.M{"_id": raceID, "user_id": f.a.u, "read": false, "created_at": now, "updated_at": now, "message": "race-private-content"})
+	require.NoError(t, err)
+	second := *s
+	second.State = repositories.NewWorkspaceInboxRepository(t.Context(), f.db)
+	var group sync.WaitGroup
+	results := make(chan error, 2)
+	for i, service := range []*WorkspaceInboxService{s, &second} {
+		access := f.a
+		if i == 1 {
+			access = f.b
+		}
+		group.Add(1)
+		go func(service *WorkspaceInboxService, access importTestAccess) {
+			defer group.Done()
+			_, _, err := service.ArchiveLegacy(t.Context(), access, raceID, uuid.NewString(), 0)
+			results <- err
+		}(service, access)
+	}
+	group.Wait()
+	close(results)
+	wins := 0
+	for err := range results {
+		if err == nil {
+			wins++
+		} else {
+			require.ErrorIs(t, err, models.ErrWorkspaceInboxConflict)
+		}
+	}
+	require.Equal(t, 1, wins, "one original row has exactly one archive winner despite separate workspace policy leases")
 }
