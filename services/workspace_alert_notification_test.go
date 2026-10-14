@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KubeOrch/core/models"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
@@ -58,7 +59,7 @@ func TestWorkspaceAlertAutomaticChannelRevisionAndSharedFence(t *testing.T) {
 		t.Fatal("automatic send did not reach fixture before its deadline")
 	}
 	enabled := true
-	_, err = s.Update(t.Context(), scope, channel.ID, channel.Revision, NotificationChannelRequest{Name: "renamed", Enabled: &enabled})
+	_, err = s.Update(t.Context(), scope, channel.ID, channel.Revision, NotificationChannelRequest{Name: "renamed", Type: models.NotifChannelWebhook, Enabled: &enabled})
 	require.ErrorIs(t, err, ErrChannelConflict)
 	require.ErrorIs(t, s.Test(t.Context(), scope, channel.ID, channel.Revision, "manual-conflict"), ErrChannelConflict)
 	require.ErrorIs(t, s.deliverAutomatic(t.Context(), scope, channel.ID, channel.Revision, payload), ErrChannelConflict)
@@ -75,7 +76,7 @@ func TestWorkspaceAlertAutomaticChannelRevisionAndSharedFence(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.deliverAutomatic(t.Context(), scope, channel.ID, channel.Revision, payload))
 	require.Equal(t, int64(2), calls.Load())
-	_, err = s.Update(t.Context(), scope, channel.ID, channel.Revision, NotificationChannelRequest{Name: "renamed", Enabled: &enabled})
+	_, err = s.Update(t.Context(), scope, channel.ID, channel.Revision, NotificationChannelRequest{Name: "renamed", Type: models.NotifChannelWebhook, Enabled: &enabled})
 	require.NoError(t, err)
 	require.ErrorIs(t, s.deliverAutomatic(t.Context(), scope, channel.ID, channel.Revision, payload), ErrChannelConflict)
 	require.Equal(t, int64(2), calls.Load(), "a rotated channel must not silently accept an old reference")

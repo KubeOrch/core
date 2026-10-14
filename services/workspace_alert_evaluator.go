@@ -344,6 +344,11 @@ func (s *WorkspaceAlertService) DeliverNext(parent context.Context) (outcome err
 	if err != nil {
 		return err
 	}
+	if !validWorkspaceAlertEvent(claimed) || claimed.ID != event.ID || !workspaceAlertEventMatchesRule(claimed, *rule, index) || claimed.Deliveries[index].Status != "unknown" || claimed.Deliveries[index].AttemptToken != rule.EvaluationToken || claimed.Deliveries[index].AttemptedAt == nil {
+		// Never start HTTP unless the returned durable receipt proves that
+		// this exact attempt was consumed before the channel claim.
+		return models.ErrWorkspaceAlertUnavailable
+	}
 	delivery := claimed.Deliveries[index]
 	status, code := "succeeded", ""
 	if err := fence.check(operation); err != nil {
