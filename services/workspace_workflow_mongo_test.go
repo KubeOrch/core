@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/google/uuid"
@@ -253,6 +254,73 @@ func TestWorkspaceWorkflowMongoAuthorityHistoryAndLegacy(t *testing.T) {
 	require.ErrorIs(t, err, ErrLegacyWorkflowRetired)
 	_, err = AcquireLegacyWorkflowOperation(ctx, legacy, a.u)
 	require.ErrorIs(t, err, ErrLegacyWorkflowRetired)
+	t.Run("BSON capacity reserves a minimal terminal archive", func(t *testing.T) {
+		id := primitive.NewObjectID()
+		r, er := workflowOperation(a, uuid.NewString(), "create", id, 0, struct{}{})
+		require.NoError(t, er)
+		large := newWorkspaceWorkflow(a, id, env, "allowed", "capacity fixture", "", []models.WorkflowNode{}, []models.WorkflowEdge{}, r)
+		configuration := map[string]any{}
+		for i := 0; i < 128; i++ {
+			configuration[fmt.Sprintf("key-%03d", i)] = strings.Repeat("x", 8192)
+		}
+		large.Nodes = []models.WorkflowNode{{ID: "config", Type: "configmap", Data: map[string]any{"namespace": "allowed", "data": configuration}}}
+		historical, _, er := NormalizeWorkspaceWorkflowGraph(large.Nodes, nil, "allowed")
+		require.NoError(t, er)
+		for i := 2; i <= 12; i++ {
+			v := large.Versions[0]
+			v.ID, v.Version, v.Nodes = primitive.NewObjectID(), i, historical
+			large.Versions = append(large.Versions, v)
+			large.CurrentVersion = i
+			r := models.WorkspaceWorkflowReceipt{Key: importHash(uuid.NewString()), Digest: strings.Repeat("a", 64), ActorID: a.u, Operation: "snapshot", Version: i}
+			require.NoError(t, workflowNext(&large, r, false))
+		}
+		for large.Revision < 511 {
+			r := models.WorkspaceWorkflowReceipt{Key: importHash(uuid.NewString()), Digest: strings.Repeat("b", 64), ActorID: a.u, Operation: "update"}
+			require.NoError(t, workflowNext(&large, r, false))
+		}
+		target := workflowBSONBudget - workflowArchiveHeadroom
+		// Remove whole bounded values until a final bounded padding string can
+		// place the document at the exact usable BSON capacity.
+		configuration["padding"] = ""
+		for i := 127; ; i-- {
+			encoded, er := bson.Marshal(large)
+			require.NoError(t, er)
+			if len(encoded) <= target {
+				break
+			}
+			delete(configuration, fmt.Sprintf("key-%03d", i))
+		}
+		before, er := bson.Marshal(large)
+		require.NoError(t, er)
+		if target-len(before) > 8192 {
+			configuration["padding"] = strings.Repeat("x", 4096)
+			configuration["padding2"] = ""
+			before, er = bson.Marshal(large)
+			require.NoError(t, er)
+			configuration["padding2"] = strings.Repeat("x", target-len(before))
+		} else {
+			configuration["padding"] = strings.Repeat("x", target-len(before))
+		}
+		require.LessOrEqual(t, len(configuration["padding"].(string)), 8192)
+		encoded, er := bson.Marshal(large)
+		require.NoError(t, er)
+		require.Equal(t, target, len(encoded))
+		require.NoError(t, validWorkspaceWorkflow(large))
+		overflow := large
+		overflow.Description = "x"
+		require.ErrorIs(t, workflowBudget(overflow), ErrWorkflowSizeLimit)
+		_, er = s.Workflows.InsertOne(ctx, large)
+		require.NoError(t, er)
+		_, _, _, er = s.VersionMutation(ctx, a, id, 0, models.WorkspaceWorkflowVersionRequest{}, uuid.NewString(), large.Revision, "snapshot")
+		require.ErrorIs(t, er, ErrWorkflowSizeLimit)
+		terminal, _, er := s.Update(ctx, a, id, models.UpdateWorkspaceWorkflowRequest{}, uuid.NewString(), large.Revision, true)
+		require.NoError(t, er)
+		require.Equal(t, models.WorkflowStatusArchived, terminal.Status)
+		require.EqualValues(t, 512, terminal.Revision)
+		stored, er := s.Workflows.FindOne(ctx, bson.M{"_id": id}).Raw()
+		require.NoError(t, er)
+		require.LessOrEqual(t, len(stored), workflowBSONBudget)
+	})
 }
 
 func TestWorkspaceWorkflowPositiveGraph(t *testing.T) {

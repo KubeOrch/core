@@ -42,7 +42,9 @@ reserved for terminal archive. DELETE and setting status to `archived` retain
 positive validated history, immutable authority and receipts, prohibit further
 edits and permit authorized reads/clone. No TTL field is written. Snapshots are
 embedded atomically under the parent: at most 100 and at most 12 MiB aggregate
-BSON. Requests are strict 1 MiB JSON, reject duplicate keys at every depth and
+BSON. Active rows reserve 1 KiB of that budget so a minimal terminal archive can
+always add its receipt and timestamp without discarding saved history. Requests
+are strict 1 MiB JSON, reject duplicate keys at every depth and
 reject unknown fields and nesting beyond 32. Name length is 200 bytes,
 description 8192, snapshot tag 100, graphs 128 nodes/256 edges; nested arrays/maps
 have 128 entries and strings at most 8192 bytes. Text is UTF-8 without NUL.

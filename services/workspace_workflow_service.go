@@ -27,6 +27,10 @@ var ErrWorkflowUnavailable = errors.New("workflow saved definition unavailable")
 
 const workflowBSONBudget = 12 << 20
 
+// A minimal terminal archive adds one fixed-size receipt, archived_at and a
+// slightly longer status. Reserve considerably more than their encoded size.
+const workflowArchiveHeadroom = 1024
+
 // Existing persisted leases deliberately remain untouched. Retired adapters
 // cannot acquire new leases or use elapsed time as proof a process has stopped.
 func LegacyWorkflowFilter(filter bson.M) bson.M {
@@ -49,7 +53,14 @@ type WorkspaceWorkflowService struct {
 }
 
 func NewWorkspaceWorkflowService() *WorkspaceWorkflowService {
-	return &WorkspaceWorkflowService{Workflows: database.WorkflowColl, Versions: database.WorkflowVersionColl, Runs: database.WorkflowRunColl, Memberships: repositories.NewWorkspaceRepository(), Environments: repositories.NewEnvironmentApplicationRepository()}
+	s := &WorkspaceWorkflowService{Workflows: database.WorkflowColl, Versions: database.WorkflowVersionColl, Runs: database.WorkflowRunColl}
+	if database.WorkspaceColl != nil {
+		s.Memberships = repositories.NewWorkspaceRepository()
+	}
+	if database.EnvironmentColl != nil {
+		s.Environments = repositories.NewEnvironmentApplicationRepository()
+	}
+	return s
 }
 func (s *WorkspaceWorkflowService) authorize(ctx context.Context, a ImportAccess, write bool) (models.Membership, error) {
 	if s == nil || s.Workflows == nil || s.Versions == nil || s.Runs == nil || s.Memberships == nil || s.Environments == nil {
@@ -63,6 +74,9 @@ func (s *WorkspaceWorkflowService) authorize(ctx context.Context, a ImportAccess
 		return m, err
 	}
 	if !found || m.ID.IsZero() || m.WorkspaceID != a.WorkspaceID() || m.UserID != a.UserID() || m.Status != models.MembershipStatusActive || !m.Role.IsValid() || m.Role != a.Role() || m.AccessScopeRevision != a.AccessScopeRevision() || m.AccessScope.Validate() != nil || write && !m.Role.AllowsScope("workflows:write") {
+		return m, ErrWorkflowAuthorization
+	}
+	if original, ok := a.(interface{ MembershipID() primitive.ObjectID }); ok && original.MembershipID() != m.ID {
 		return m, ErrWorkflowAuthorization
 	}
 	return m, nil
@@ -166,7 +180,11 @@ func workflowBudget(row models.WorkspaceWorkflowDocument) error {
 	if err != nil {
 		return ErrWorkflowInvalid
 	}
-	if len(encoded) > workflowBSONBudget {
+	budget := workflowBSONBudget
+	if row.ArchivedAt == nil {
+		budget -= workflowArchiveHeadroom
+	}
+	if len(encoded) > budget {
 		return ErrWorkflowSizeLimit
 	}
 	return nil
@@ -195,6 +213,7 @@ func validWorkspaceWorkflow(row models.WorkspaceWorkflowDocument) error {
 		}
 	}
 	seen := map[string]bool{}
+	versionCounter := 1
 	for i, r := range row.Receipts {
 		if len(r.Key) != 64 || !buildCommit.MatchString(r.Key) || len(r.Digest) != 64 || !buildCommit.MatchString(r.Digest) || r.ActorID.IsZero() || r.Revision != int64(i+1) || seen[r.Key] || r.Version < 0 || r.Version > row.CurrentVersion {
 			return ErrWorkflowUnavailable
@@ -212,6 +231,15 @@ func validWorkspaceWorkflow(row models.WorkspaceWorkflowDocument) error {
 			if (r.Operation == "snapshot" || r.Operation == "restore" || r.Operation == "version_metadata") && r.Version < 1 {
 				return ErrWorkflowUnavailable
 			}
+			if r.Operation == "snapshot" || r.Operation == "restore" {
+				versionCounter++
+				if r.Version != versionCounter {
+					return ErrWorkflowUnavailable
+				}
+			}
+			if r.Operation == "version_metadata" && r.Version > versionCounter {
+				return ErrWorkflowUnavailable
+			}
 			if (r.Operation == "update" || r.Operation == "archive") && r.Version != 0 {
 				return ErrWorkflowUnavailable
 			}
@@ -220,6 +248,9 @@ func validWorkspaceWorkflow(row models.WorkspaceWorkflowDocument) error {
 			return ErrWorkflowUnavailable
 		}
 		seen[r.Key] = true
+	}
+	if versionCounter != row.CurrentVersion {
+		return ErrWorkflowUnavailable
 	}
 	if (row.ArchivedAt != nil) != (row.Receipts[len(row.Receipts)-1].Operation == "archive") {
 		return ErrWorkflowUnavailable
