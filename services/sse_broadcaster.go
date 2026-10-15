@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -16,7 +17,8 @@ type StreamEvent struct {
 	Data      map[string]interface{} `json:"data"` // Flexible payload
 }
 
-// SSEBroadcaster manages SSE connections for all stream types (workflows, pod logs, etc.)
+// SSEBroadcaster retains compatible non-retired stream families. Personal
+// workflow and direct pod-log sources cannot register or publish through it.
 type SSEBroadcaster struct {
 	subscribers map[string][]chan StreamEvent // stream_key → channels
 	mu          sync.RWMutex
@@ -43,6 +45,11 @@ func GetSSEBroadcaster() *SSEBroadcaster {
 // Subscribe adds a new subscriber for a specific stream with custom buffer size
 // bufferSize: 10 for status updates, 100 for logs, etc.
 func (b *SSEBroadcaster) Subscribe(streamKey string, bufferSize int) chan StreamEvent {
+	if retiredWorkflowStream(streamKey) {
+		ch := make(chan StreamEvent)
+		close(ch)
+		return ch
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -55,6 +62,9 @@ func (b *SSEBroadcaster) Subscribe(streamKey string, bufferSize int) chan Stream
 
 // Unsubscribe removes a subscriber for a specific stream
 func (b *SSEBroadcaster) Unsubscribe(streamKey string, ch chan StreamEvent) {
+	if retiredWorkflowStream(streamKey) {
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -82,6 +92,9 @@ func (b *SSEBroadcaster) Unsubscribe(streamKey string, ch chan StreamEvent) {
 // Publish sends an event to all subscribers of a specific stream
 // Non-blocking: if a subscriber's channel is full, the event is dropped for that subscriber
 func (b *SSEBroadcaster) Publish(event StreamEvent) {
+	if retiredWorkflowStream(event.StreamKey) || event.Type == "workflow" || event.Type == "pod-logs" {
+		return
+	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 
@@ -119,6 +132,9 @@ func (b *SSEBroadcaster) Publish(event StreamEvent) {
 
 // GetSubscriberCount returns the number of active subscribers for a stream
 func (b *SSEBroadcaster) GetSubscriberCount(streamKey string) int {
+	if retiredWorkflowStream(streamKey) {
+		return 0
+	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 
@@ -132,9 +148,16 @@ func (b *SSEBroadcaster) GetAllStreamKeys() []string {
 
 	keys := make([]string, 0, len(b.subscribers))
 	for key := range b.subscribers {
+		if retiredWorkflowStream(key) {
+			continue
+		}
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func retiredWorkflowStream(key string) bool {
+	return strings.HasPrefix(key, "workflow:") || strings.HasPrefix(key, "pod-logs:")
 }
 
 // Close closes all subscriber channels and cleans up
