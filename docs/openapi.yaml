@@ -5457,11 +5457,15 @@ paths:
       - Workflows
       operationId: listWorkspaceWorkflows
       summary: List workspace workflow definitions
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -5472,9 +5476,27 @@ paths:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          maxLength: 2048
+        description: Five-minute purpose-signed keyset cursor bound to current actor, exact membership/grants, workspace,
+          limit and family.
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceWorkflowListV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5494,21 +5516,34 @@ paths:
       - Workflows
       operationId: createWorkspaceWorkflow
       summary: Create a detached workspace workflow
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
@@ -5516,18 +5551,43 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-              - name
               properties:
-                name: &id002
+                name:
                   type: string
                   minLength: 1
                   maxLength: 200
-                description: &id001
+                description:
                   type: string
+                  maxLength: 8192
+                environmentId:
+                  type: string
+                  pattern: ^[0-9a-f]{24}$
+                namespace:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+              required:
+              - name
+              - environmentId
+              - namespace
       responses:
         '201':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5542,34 +5602,63 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/legacy:
     get:
       tags:
       - Workflows
       operationId: listOwnedLegacyWorkflowsForMigration
-      summary: List original-owner Community workflows and pending same-target migrations
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Migration
-        requires owner/admin target membership plus original legacy ownership. No
-        target is inferred. Pending migrations stay hidden from both APIs and can
-        only resume to the same target. Close legacy SSE streams and finish active
-        runs before migration. No Kubernetes resources are deleted.
+      summary: List bounded original-owner workflow metadata
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any role can preview/archive
+        its own unassigned rows or unattributed rows already assigned to this exact workspace. Other assigned workspaces
+        are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership, explicit environmentId/namespace
+        and a fresh supported graph; SAME ID starts fresh history and erases old parent graph/runtime metadata. Old
+        separate history/run rows are never exposed/copied. Existing operation/read leases, pending migration, running
+        runs or conflicting child ownership remain quarantined; no automatic lease clearing or inferred attribution.
+        Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
-      - workflows:read
+      - workflows:legacy
       x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          maxLength: 2048
+        description: Five-minute purpose-signed keyset cursor bound to current actor, exact membership/grants, workspace,
+          limit and family.
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyWorkflowListV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5589,26 +5678,42 @@ paths:
       tags:
       - Workflows
       operationId: migrateWorkspaceWorkflow
-      summary: Explicitly migrate an owned Community workflow
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Migration
-        requires owner/admin target membership plus original legacy ownership. No
-        target is inferred. Pending migrations stay hidden from both APIs and can
-        only resume to the same target. Close legacy SSE streams and finish active
-        runs before migration. No Kubernetes resources are deleted.
+      summary: Replace an original-owner workflow with explicitly fresh attributed intent
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any role can preview/archive
+        its own unassigned rows or unattributed rows already assigned to this exact workspace. Other assigned workspaces
+        are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership, explicit environmentId/namespace
+        and a fresh supported graph; SAME ID starts fresh history and erases old parent graph/runtime metadata. Old
+        separate history/run rows are never exposed/copied. Existing operation/read leases, pending migration, running
+        runs or conflicting child ownership remain quarantined; no automatic lease clearing or inferred attribution.
+        Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
@@ -5616,15 +5721,59 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-              - workflow_id
               properties:
                 workflow_id:
                   type: string
-                  pattern: ^[a-fA-F0-9]{24}$
+                  pattern: ^[0-9a-f]{24}$
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                environmentId:
+                  type: string
+                  pattern: ^[0-9a-f]{24}$
+                namespace:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+              required:
+              - workflow_id
+              - name
+              - environmentId
+              - namespace
+              - nodes
+              - edges
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5639,17 +5788,25 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}:
     get:
       tags:
       - Workflows
       operationId: getWorkspaceWorkflow
       summary: Read a workspace workflow
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -5663,10 +5820,15 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceWorkflowV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5686,16 +5848,20 @@ paths:
       - Workflows
       operationId: updateWorkspaceWorkflow
       summary: Update a workspace workflow
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5704,63 +5870,65 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
           application/json:
-            schema: &id003
+            schema:
               type: object
               additionalProperties: false
               properties:
-                name: *id002
-                description: *id001
-                nodes:
-                  type: array
-                  items:
-                    type: object
-                    required:
-                    - id
-                    - type
-                    - position
-                    - data
-                    properties:
-                      id: *id001
-                      type: *id001
-                      position:
-                        type: object
-                        properties:
-                          x:
-                            type: number
-                          y:
-                            type: number
-                      data:
-                        type: object
-                        additionalProperties: true
-                edges:
-                  type: array
-                  items:
-                    type: object
-                    required:
-                    - id
-                    - source
-                    - target
-                    properties:
-                      id: *id001
-                      source: *id001
-                      target: *id001
-                      sourceHandle: *id001
-                      targetHandle: *id001
-                      type: *id001
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
                 status:
                   type: string
                   enum:
                   - draft
                   - published
                   - archived
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5775,21 +5943,29 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
     delete:
       tags:
       - Workflows
       operationId: deleteWorkspaceWorkflow
       summary: Soft delete a workspace workflow definition
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5798,10 +5974,34 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5815,6 +6015,10 @@ paths:
         '500':
           $ref: '#/components/responses/APIError'
         '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
           $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/clone:
     post:
@@ -5822,16 +6026,20 @@ paths:
       - Workflows
       operationId: cloneWorkspaceWorkflow
       summary: Clone a workspace definition
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5840,7 +6048,17 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
@@ -5851,10 +6069,27 @@ paths:
               required:
               - name
               properties:
-                name: *id002
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
       responses:
         '201':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5868,6 +6103,10 @@ paths:
         '500':
           $ref: '#/components/responses/APIError'
         '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
           $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/save:
     post:
@@ -5875,16 +6114,20 @@ paths:
       - Workflows
       operationId: saveWorkspaceWorkflow
       summary: Save a workspace graph without cluster mutations
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5893,15 +6136,65 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id003
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                status:
+                  type: string
+                  enum:
+                  - draft
+                  - published
+                  - archived
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5915,6 +6208,10 @@ paths:
         '500':
           $ref: '#/components/responses/APIError'
         '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
           $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/status:
     put:
@@ -5922,16 +6219,20 @@ paths:
       - Workflows
       operationId: changeWorkspaceWorkflowStatus
       summary: Publish or archive a definition without cluster mutations
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5940,15 +6241,65 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id003
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                status:
+                  type: string
+                  enum:
+                  - draft
+                  - published
+                  - archived
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5963,17 +6314,28 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/runs:
     get:
       tags:
       - Workflows
       operationId: listWorkspaceWorkflowRuns
-      summary: Read workspace-isolated historical runs
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      summary: Unavailable workflow runtime operation
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -5987,10 +6349,9 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
-        '200':
-          description: Authorized workspace workflow response
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6010,14 +6371,19 @@ paths:
       tags:
       - Workflows
       operationId: runWorkspaceWorkflow
-      summary: Workspace cluster binding required
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
-        workspace_cluster_migration_required until cluster/environment/namespace authorization
-        is implemented; no legacy executor or watch is started.
+      summary: Unavailable workflow runtime operation
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6031,7 +6397,8 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
         '400':
           $ref: '#/components/responses/APIError'
@@ -6042,8 +6409,7 @@ paths:
         '404':
           $ref: '#/components/responses/APIError'
         '409':
-          description: 'workspace_cluster_migration_required: cluster/environment/namespace
-            ownership is unavailable.'
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
         '500':
           $ref: '#/components/responses/APIError'
         '503':
@@ -6053,14 +6419,19 @@ paths:
       tags:
       - Workflows
       operationId: streamWorkspaceWorkflowStatus
-      summary: Workspace cluster binding required
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
-        workspace_cluster_migration_required until cluster/environment/namespace authorization
-        is implemented; no legacy executor or watch is started.
+      summary: Unavailable workflow runtime operation
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6074,7 +6445,8 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
         '400':
           $ref: '#/components/responses/APIError'
@@ -6085,8 +6457,7 @@ paths:
         '404':
           $ref: '#/components/responses/APIError'
         '409':
-          description: 'workspace_cluster_migration_required: cluster/environment/namespace
-            ownership is unavailable.'
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
         '500':
           $ref: '#/components/responses/APIError'
         '503':
@@ -6096,14 +6467,19 @@ paths:
       tags:
       - Workflows
       operationId: diagnoseWorkspaceWorkflowNode
-      summary: Workspace cluster binding required
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
-        workspace_cluster_migration_required until cluster/environment/namespace authorization
-        is implemented; no legacy executor or watch is started.
+      summary: Unavailable workflow runtime operation
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6117,11 +6493,13 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: nodeId
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
         '400':
           $ref: '#/components/responses/APIError'
@@ -6132,8 +6510,7 @@ paths:
         '404':
           $ref: '#/components/responses/APIError'
         '409':
-          description: 'workspace_cluster_migration_required: cluster/environment/namespace
-            ownership is unavailable.'
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
         '500':
           $ref: '#/components/responses/APIError'
         '503':
@@ -6143,14 +6520,19 @@ paths:
       tags:
       - Workflows
       operationId: getWorkspaceWorkflowFixTemplate
-      summary: Workspace cluster binding required
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
-        workspace_cluster_migration_required until cluster/environment/namespace authorization
-        is implemented; no legacy executor or watch is started.
+      summary: Unavailable workflow runtime operation
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6164,15 +6546,18 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: nodeId
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: fixType
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
         '400':
           $ref: '#/components/responses/APIError'
@@ -6183,8 +6568,7 @@ paths:
         '404':
           $ref: '#/components/responses/APIError'
         '409':
-          description: 'workspace_cluster_migration_required: cluster/environment/namespace
-            ownership is unavailable.'
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
         '500':
           $ref: '#/components/responses/APIError'
         '503':
@@ -6194,14 +6578,19 @@ paths:
       tags:
       - Workflows
       operationId: fixWorkspaceWorkflowNode
-      summary: Workspace cluster binding required
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns
-        workspace_cluster_migration_required until cluster/environment/namespace authorization
-        is implemented; no legacy executor or watch is started.
+      summary: Unavailable workflow runtime operation
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6215,11 +6604,13 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: nodeId
         required: true
-        schema: *id001
+        schema:
+          type: string
       responses:
         '400':
           $ref: '#/components/responses/APIError'
@@ -6230,8 +6621,7 @@ paths:
         '404':
           $ref: '#/components/responses/APIError'
         '409':
-          description: 'workspace_cluster_migration_required: cluster/environment/namespace
-            ownership is unavailable.'
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
         '500':
           $ref: '#/components/responses/APIError'
         '503':
@@ -6242,11 +6632,15 @@ paths:
       - Workflows
       operationId: listWorkspaceWorkflowVersions
       summary: Read atomic workflow snapshots
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6260,7 +6654,8 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: query
         name: page
         schema:
@@ -6278,6 +6673,29 @@ paths:
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  versions:
+                    type: array
+                    maxItems: 50
+                    items:
+                      $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
+                  total:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                  page:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 50
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6297,16 +6715,20 @@ paths:
       - Workflows
       operationId: createWorkspaceWorkflowVersion
       summary: Create an atomic workflow snapshot
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6315,21 +6737,50 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
           application/json:
-            schema: &id004
+            schema:
               type: object
               additionalProperties: false
               properties:
-                name: *id001
-                tag: *id001
-                description: *id001
+                name:
+                  type: string
+                tag:
+                  type: string
+                description:
+                  type: string
       responses:
         '201':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+                  version:
+                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6344,17 +6795,25 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/versions/{version}:
     get:
       tags:
       - Workflows
       operationId: getWorkspaceWorkflowVersion
       summary: Read one authorized workflow snapshot
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6368,7 +6827,8 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: version
         required: true
@@ -6378,6 +6838,10 @@ paths:
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6397,16 +6861,20 @@ paths:
       - Workflows
       operationId: updateWorkspaceWorkflowVersion
       summary: Update snapshot metadata
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6415,21 +6883,56 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: version
         required: true
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id004
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                tag:
+                  type: string
+                description:
+                  type: string
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+                  version:
+                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6443,6 +6946,10 @@ paths:
         '500':
           $ref: '#/components/responses/APIError'
         '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
           $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/versions/{version}/restore:
     post:
@@ -6450,16 +6957,20 @@ paths:
       - Workflows
       operationId: restoreWorkspaceWorkflowVersion
       summary: Restore a snapshot and create a new atomic version
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-idempotency: required
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6468,16 +6979,42 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: path
         name: version
         required: true
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
       responses:
         '200':
           description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+                  version:
+                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6492,17 +7029,25 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
   /api/workspaces/{workspaceId}/workflows/{id}/versions/compare:
     get:
       tags:
       - Workflows
       operationId: compareWorkspaceWorkflowVersions
       summary: Compare authorized workspace versions
-      description: Interactive session required; API tokens cannot access workflow
-        operations. Canonical workspace membership and role are checked on each request.
-        Workspace-assigned records are inaccessible to Community legacy APIs. Definitions
-        are detached from legacy clusters. Version history is limited to 100 snapshots
-        and the aggregate document to 12 MiB; requests are limited to 1 MiB.
+      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6516,7 +7061,8 @@ paths:
       - in: path
         name: id
         required: true
-        schema: *id001
+        schema:
+          type: string
       - in: query
         name: v1
         required: true
@@ -6545,6 +7091,72 @@ paths:
         '500':
           $ref: '#/components/responses/APIError'
         '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflows/legacy/{id}/archive:
+    post:
+      tags:
+      - Workflows
+      operationId: archiveOwnedLegacyWorkflow
+      summary: Permanently archive original-owner unattributed workflow payload
+      description: Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any
+        role can preview/archive its own unassigned rows or unattributed rows already assigned to this exact workspace.
+        Other assigned workspaces are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership,
+        explicit environmentId/namespace and a fresh supported graph; SAME ID starts fresh history and erases old
+        parent graph/runtime metadata. Old separate history/run rows are never exposed/copied. Existing operation/read
+        leases, pending migration, running runs or conflicting child ownership remain quarantined; no automatic lease
+        clearing or inferred attribution. Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:legacy
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - in: header
+        name: If-Match
+        required: true
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
+          and revision.
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  workflow:
+                    $ref: '#/components/schemas/LegacyWorkflowMetadataV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
           $ref: '#/components/responses/APIError'
 
   /api/workspaces/{workspaceId}/notification-channels:
@@ -7241,6 +7853,2211 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    WorkflowSavedNodeV2:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - deployment
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              image:
+                type: string
+                maxLength: 8192
+              resources:
+                type: object
+                additionalProperties: false
+                properties:
+                  limits:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+                  requests:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+              envKeys:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+              volumeMounts:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    type:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+                    mountPath:
+                      type: string
+                      maxLength: 8192
+                    nodeId:
+                      type: string
+                      maxLength: 8192
+              replicas:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              port:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              labels:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              parameters:
+                type: object
+                additionalProperties: false
+                properties:
+                  image:
+                    type: string
+                    maxLength: 8192
+                  replicas:
+                    type: integer
+                    minimum: 0
+                    maximum: 2147483647
+                  port:
+                    type: integer
+                    minimum: 0
+                    maximum: 2147483647
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - service
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              serviceType:
+                type: string
+                maxLength: 8192
+              targetApp:
+                type: string
+                maxLength: 8192
+              sessionAffinity:
+                type: string
+                maxLength: 8192
+              port:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              targetPort:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              selector:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              labels:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              annotations:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              ports:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 8192
+                    protocol:
+                      type: string
+                      maxLength: 8192
+                    port:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+                    targetPort:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+                    nodePort:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - ingress
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              host:
+                type: string
+                maxLength: 8192
+              ingressClassName:
+                type: string
+                maxLength: 8192
+              tlsSecretName:
+                type: string
+                maxLength: 8192
+              tlsEnabled:
+                type: boolean
+              tlsHosts:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              annotations:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              paths:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    path:
+                      type: string
+                      maxLength: 8192
+                    pathType:
+                      type: string
+                      maxLength: 8192
+                    serviceName:
+                      type: string
+                      maxLength: 8192
+                    servicePort:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+                    _linkedService:
+                      type: string
+                      maxLength: 8192
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - configmap
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              data:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              mountPath:
+                type: string
+                maxLength: 8192
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - secret
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              secretType:
+                type: string
+                maxLength: 8192
+              mountPath:
+                type: string
+                maxLength: 8192
+              keys:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - persistentvolumeclaim
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              storageClassName:
+                type: string
+                maxLength: 8192
+              storage:
+                type: string
+                maxLength: 8192
+              volumeMode:
+                type: string
+                maxLength: 8192
+              accessModes:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - statefulset
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              image:
+                type: string
+                maxLength: 8192
+              resources:
+                type: object
+                additionalProperties: false
+                properties:
+                  limits:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+                  requests:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+              envKeys:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+              volumeMounts:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    type:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+                    mountPath:
+                      type: string
+                      maxLength: 8192
+                    nodeId:
+                      type: string
+                      maxLength: 8192
+              replicas:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              port:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              labels:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              serviceName:
+                type: string
+                maxLength: 8192
+              volumeClaimTemplates:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+                    storageClassName:
+                      type: string
+                      maxLength: 8192
+                    storage:
+                      type: string
+                      maxLength: 8192
+                    accessModes:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: string
+                        maxLength: 8192
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - job
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              image:
+                type: string
+                maxLength: 8192
+              resources:
+                type: object
+                additionalProperties: false
+                properties:
+                  limits:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+                  requests:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+              envKeys:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+              volumeMounts:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    type:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+                    mountPath:
+                      type: string
+                      maxLength: 8192
+                    nodeId:
+                      type: string
+                      maxLength: 8192
+              command:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              args:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              backoffLimit:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              restartPolicy:
+                type: string
+                maxLength: 8192
+              completions:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              parallelism:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              activeDeadlineSeconds:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              ttlSecondsAfterFinished:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - cronjob
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              image:
+                type: string
+                maxLength: 8192
+              resources:
+                type: object
+                additionalProperties: false
+                properties:
+                  limits:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+                  requests:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+              envKeys:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+              volumeMounts:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    type:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+                    mountPath:
+                      type: string
+                      maxLength: 8192
+                    nodeId:
+                      type: string
+                      maxLength: 8192
+              command:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              args:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              backoffLimit:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              restartPolicy:
+                type: string
+                maxLength: 8192
+              schedule:
+                type: string
+                maxLength: 8192
+              concurrencyPolicy:
+                type: string
+                maxLength: 8192
+              successfulJobsHistoryLimit:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              failedJobsHistoryLimit:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              suspend:
+                type: boolean
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - daemonset
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              image:
+                type: string
+                maxLength: 8192
+              resources:
+                type: object
+                additionalProperties: false
+                properties:
+                  limits:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+                  requests:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      cpu:
+                        type: string
+                        maxLength: 8192
+                      memory:
+                        type: string
+                        maxLength: 8192
+              envKeys:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+              volumeMounts:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    type:
+                      type: string
+                      maxLength: 8192
+                    name:
+                      type: string
+                      maxLength: 8192
+                    mountPath:
+                      type: string
+                      maxLength: 8192
+                    nodeId:
+                      type: string
+                      maxLength: 8192
+              port:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              updateStrategy:
+                type: string
+                maxLength: 8192
+              maxUnavailable:
+                oneOf:
+                - type: integer
+                  minimum: 0
+                  maximum: 2147483647
+                - type: string
+                  maxLength: 8192
+              nodeSelector:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              hostNetwork:
+                type: boolean
+              hostPID:
+                type: boolean
+              tolerations:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    key:
+                      type: string
+                      maxLength: 8192
+                    operator:
+                      type: string
+                      maxLength: 8192
+                    value:
+                      type: string
+                      maxLength: 8192
+                    effect:
+                      type: string
+                      maxLength: 8192
+                    tolerationSeconds:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - hpa
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              scaleTargetKind:
+                type: string
+                maxLength: 8192
+              scaleTargetName:
+                type: string
+                maxLength: 8192
+              minReplicas:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              maxReplicas:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              targetCPUUtilization:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              targetMemoryUtilization:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              scaleDownStabilization:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              scaleUpStabilization:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+            - networkpolicy
+          position:
+            type: object
+            additionalProperties: false
+            properties:
+              x:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+              y:
+                type: number
+                minimum: -10000000
+                maximum: 10000000
+            required:
+            - x
+            - y
+          data:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                maxLength: 8192
+              name:
+                type: string
+                maxLength: 8192
+              namespace:
+                type: string
+                maxLength: 8192
+              templateId:
+                type: string
+                maxLength: 8192
+              type:
+                type: string
+                maxLength: 8192
+              hasValidationError:
+                type: boolean
+              podSelector:
+                type: object
+                maxProperties: 128
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+              policyTypes:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              ingressRules:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    from:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                            maxLength: 8192
+                          type:
+                            type: string
+                            maxLength: 8192
+                          _linkedWorkload:
+                            type: string
+                            maxLength: 8192
+                          podSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          namespaceSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          ipBlock:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              cidr:
+                                type: string
+                                maxLength: 8192
+                              except:
+                                type: array
+                                maxItems: 128
+                                items:
+                                  type: string
+                                  maxLength: 8192
+                    to:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                            maxLength: 8192
+                          type:
+                            type: string
+                            maxLength: 8192
+                          _linkedWorkload:
+                            type: string
+                            maxLength: 8192
+                          podSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          namespaceSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          ipBlock:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              cidr:
+                                type: string
+                                maxLength: 8192
+                              except:
+                                type: array
+                                maxItems: 128
+                                items:
+                                  type: string
+                                  maxLength: 8192
+                    ports:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                            maxLength: 8192
+                          protocol:
+                            type: string
+                            maxLength: 8192
+                          port:
+                            oneOf:
+                            - type: integer
+                              minimum: 0
+                              maximum: 2147483647
+                            - type: string
+                              maxLength: 8192
+              egressRules:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      maxLength: 8192
+                    from:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                            maxLength: 8192
+                          type:
+                            type: string
+                            maxLength: 8192
+                          _linkedWorkload:
+                            type: string
+                            maxLength: 8192
+                          podSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          namespaceSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          ipBlock:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              cidr:
+                                type: string
+                                maxLength: 8192
+                              except:
+                                type: array
+                                maxItems: 128
+                                items:
+                                  type: string
+                                  maxLength: 8192
+                    to:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                            maxLength: 8192
+                          type:
+                            type: string
+                            maxLength: 8192
+                          _linkedWorkload:
+                            type: string
+                            maxLength: 8192
+                          podSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          namespaceSelector:
+                            type: object
+                            maxProperties: 128
+                            additionalProperties:
+                              type: string
+                              maxLength: 8192
+                          ipBlock:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              cidr:
+                                type: string
+                                maxLength: 8192
+                              except:
+                                type: array
+                                maxItems: 128
+                                items:
+                                  type: string
+                                  maxLength: 8192
+                    ports:
+                      type: array
+                      maxItems: 128
+                      items:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          id:
+                            type: string
+                            maxLength: 8192
+                          protocol:
+                            type: string
+                            maxLength: 8192
+                          port:
+                            oneOf:
+                            - type: integer
+                              minimum: 0
+                              maximum: 2147483647
+                            - type: string
+                              maxLength: 8192
+              _status:
+                type: object
+              _secretCreated:
+                type: boolean
+              _linkedConfigMaps:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedSecrets:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedPVCs:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedWorkloads:
+                type: array
+                maxItems: 128
+                items:
+                  type: string
+                  maxLength: 8192
+              _linkedDeployment:
+                type: string
+                maxLength: 8192
+              _linkedTarget:
+                type: string
+                maxLength: 8192
+            required:
+            - namespace
+        required:
+        - id
+        - type
+        - position
+        - data
+    WorkflowSavedEdgeV2:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          maxLength: 128
+        source:
+          type: string
+          maxLength: 128
+        target:
+          type: string
+          maxLength: 128
+        sourceHandle:
+          type: string
+          maxLength: 128
+        targetHandle:
+          type: string
+          maxLength: 128
+        type:
+          type: string
+          enum:
+          - ''
+          - default
+          - smoothstep
+          - step
+          - straight
+          - bezier
+      required:
+      - id
+      - source
+      - target
+    WorkspaceWorkflowMetadataV2:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        workspace_id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        environmentId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        namespace:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 512
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 8192
+        status:
+          type: string
+          enum:
+          - draft
+          - published
+          - archived
+        current_version:
+          type: integer
+          minimum: 1
+          maximum: 100
+        owner_id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        can_edit:
+          type: boolean
+    WorkspaceWorkflowV2:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        workspace_id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        environmentId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        namespace:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 512
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 8192
+        status:
+          type: string
+          enum:
+          - draft
+          - published
+          - archived
+        current_version:
+          type: integer
+          minimum: 1
+          maximum: 100
+        owner_id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        can_edit:
+          type: boolean
+        nodes:
+          type: array
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/WorkflowSavedNodeV2'
+        edges:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+        cluster_id:
+          type: string
+          enum:
+          - ''
+    WorkspaceWorkflowSnapshotV2:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        workspace_id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        workflow_id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        environmentId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        namespace:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        version:
+          type: integer
+          minimum: 1
+          maximum: 100
+        nodes:
+          type: array
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/WorkflowSavedNodeV2'
+        edges:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+        name:
+          type: string
+          maxLength: 200
+        tag:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 8192
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        restored_from:
+          type: integer
+          minimum: 1
+          maximum: 99
+    LegacyWorkflowMetadataV2:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 1
+        status:
+          type: string
+          enum:
+          - unassigned
+          - unattributed
+          - quarantined
+          - archived
+    WorkspaceWorkflowListV2:
+      type: object
+      additionalProperties: false
+      properties:
+        workflows:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/WorkspaceWorkflowMetadataV2'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+    LegacyWorkflowListV2:
+      type: object
+      additionalProperties: false
+      properties:
+        workflows:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/LegacyWorkflowMetadataV2'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
     DirectClusterCredentials:
       type: object
       additionalProperties: false

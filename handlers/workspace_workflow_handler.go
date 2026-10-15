@@ -1,447 +1,508 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"sort"
-	"strconv"
-	"strings"
-	"time"
-
 	"github.com/KubeOrch/core/middleware"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"unicode/utf8"
 )
 
 type WorkspaceWorkflowHandler struct {
 	Service *services.WorkspaceWorkflowService
 }
 
-func (h *WorkspaceWorkflowHandler) Legacy(c *gin.Context) {
-	a, ok := workflowAuthorization(c)
-	if !ok {
-		return
-	}
-	if !a.Role().CanManageMembers() {
-		api.AbortProblem(c, 403, "permission_denied", "Permission denied", "Migration requires an owner/admin workspace role.")
-		return
-	}
-	filter := bson.M{"owner_id": a.UserID(), "deleted_at": nil, "$or": bson.A{bson.M{"workspace_id": bson.M{"$in": bson.A{nil, primitive.NilObjectID}}}, bson.M{"workspace_id": a.WorkspaceID(), "migration_pending": true}}}
-	cur, err := h.Service.Workflows.Find(c.Request.Context(), filter)
-	if err != nil {
-		workflowError(c, err)
-		return
-	}
-	defer cur.Close(c.Request.Context())
-	items := []models.Workflow{}
-	if err := cur.All(c.Request.Context(), &items); err != nil {
-		workflowError(c, err)
-		return
-	}
-	for i := range items {
-		canEdit := a.Role().AllowsScope("workflows:write")
-		items[i].CanEdit = &canEdit
-	}
-	c.JSON(200, gin.H{"workflows": items})
-}
-
 func workflowAuthorization(c *gin.Context) (middleware.WorkspaceAuthorization, bool) {
 	a, ok := middleware.WorkspaceAuthorizationFromContext(c.Request.Context())
 	if !ok {
-		api.AbortProblem(c, 404, "resource_not_found", "Resource not found", "The requested resource was not found.")
+		workflowError(c, mongo.ErrNoDocuments)
 	}
 	return a, ok
 }
-
 func workflowError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, services.ErrWorkflowSizeLimit):
-		api.AbortProblem(c, 409, "workflow_history_limit", "Workflow history limit", err.Error())
 	case errors.Is(err, mongo.ErrNoDocuments):
-		api.AbortProblem(c, 404, "resource_not_found", "Resource not found", "The requested resource was not found.")
-	case errors.Is(err, services.ErrWorkflowConflict), errors.Is(err, services.ErrWorkflowMigrationConflict):
-		api.AbortProblem(c, 409, "workflow_conflict", "Workflow conflict", err.Error())
+		api.AbortProblem(c, 404, "resource_not_found", "Resource not found", "")
+	case errors.Is(err, services.ErrWorkflowAuthorization):
+		api.AbortProblem(c, 403, "permission_denied", "Current workflow authority required", "")
+	case errors.Is(err, services.ErrWorkflowInvalid):
+		api.AbortProblem(c, 400, "invalid_workflow_request", "Unsupported workflow saved definition", "")
+	case errors.Is(err, services.ErrWorkflowSizeLimit):
+		api.AbortProblem(c, 409, "workflow_history_limit", "Permanent workflow history quota reached", "")
+	case errors.Is(err, services.ErrWorkflowMigrationConflict):
+		api.AbortProblem(c, 409, "workflow_quarantined", "Legacy workflow requires operator reconciliation", "")
+	case errors.Is(err, services.ErrWorkflowBusy):
+		api.AbortProblem(c, 409, "workflow_policy_busy", "Workflow policy in use; retry the same action", "")
+	case errors.Is(err, services.ErrWorkflowConflict):
+		api.AbortProblem(c, 409, "workflow_conflict", "Workflow changed; refresh before retrying", "")
 	default:
-		api.AbortProblem(c, 500, "internal_error", "Request failed", "The workflow request could not be completed.")
+		api.AbortProblem(c, 503, "workflows_unavailable", "Saved workflow definitions unavailable", "")
 	}
 }
-
-func workflowBody(c *gin.Context, value interface{}) bool {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-	d := json.NewDecoder(c.Request.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(value); err != nil {
-		api.AbortProblem(c, 400, "invalid_request", "Invalid request", "Provide a valid workflow request with supported fields.")
+func workflowUniqueJSON(d *json.Decoder, depth int) bool {
+	if depth > 32 {
 		return false
 	}
-	if err := d.Decode(new(interface{})); err != io.EOF {
-		api.AbortProblem(c, 400, "invalid_request", "Invalid request", "Provide exactly one JSON object.")
+	token, err := d.Token()
+	if err != nil {
+		return false
+	}
+	delim, ok := token.(json.Delim)
+	if !ok {
+		return true
+	}
+	if delim == '{' {
+		seen := map[string]bool{}
+		for d.More() {
+			token, err = d.Token()
+			key, ok := token.(string)
+			if err != nil || !ok || seen[key] {
+				return false
+			}
+			seen[key] = true
+			if !workflowUniqueJSON(d, depth+1) {
+				return false
+			}
+		}
+		token, err = d.Token()
+		return err == nil && token == json.Delim('}')
+	}
+	if delim == '[' {
+		for d.More() {
+			if !workflowUniqueJSON(d, depth+1) {
+				return false
+			}
+		}
+		token, err = d.Token()
+		return err == nil && token == json.Delim(']')
+	}
+	return false
+}
+func workflowBody(c *gin.Context, out any) bool {
+	if len(c.Request.URL.Query()) != 0 {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	raw, err := io.ReadAll(c.Request.Body)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		api.AbortProblem(c, 413, "workflow_request_too_large", "Workflow request too large", "")
+		return false
+	}
+	raw = bytes.TrimSpace(raw)
+	if err != nil || !utf8.Valid(raw) || len(raw) == 0 || raw[0] != '{' {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
+	}
+	unique := json.NewDecoder(bytes.NewReader(raw))
+	if !workflowUniqueJSON(unique, 0) {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
+	}
+	if _, err = unique.Token(); err != io.EOF {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(out) != nil {
+		workflowError(c, services.ErrWorkflowInvalid)
 		return false
 	}
 	return true
 }
-
-func (h *WorkspaceWorkflowHandler) parent(c *gin.Context) (*models.Workflow, middleware.WorkspaceAuthorization, bool) {
-	a, ok := workflowAuthorization(c)
-	if !ok {
-		return nil, a, false
+func workflowNoBody(c *gin.Context) bool {
+	if len(c.Request.URL.Query()) != 0 {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
 	}
-	id, err := primitive.ObjectIDFromHex(c.Param("id"))
-	if err != nil {
-		workflowError(c, mongo.ErrNoDocuments)
-		return nil, a, false
+	if c.Request.Body == nil {
+		return true
 	}
-	w, err := h.Service.Get(c.Request.Context(), a.WorkspaceID(), id)
-	if err != nil {
-		workflowError(c, err)
-		return nil, a, false
+	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 17))
+	if err != nil || len(raw) > 16 || len(bytes.TrimSpace(raw)) != 0 && string(bytes.TrimSpace(raw)) != "{}" {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
 	}
-	canEdit := a.Role().AllowsScope("workflows:write")
-	w.CanEdit = &canEdit
-	return w, a, true
+	return true
 }
-
+func workflowExpected(c *gin.Context) (int64, bool) {
+	raw := c.GetHeader("If-Match")
+	value := raw
+	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+		value = value[1 : len(value)-1]
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if !extensionRevisionPattern.MatchString(raw) || err != nil || n < 0 || n > models.WorkspaceWorkflowReceiptLimit {
+		api.AbortProblem(c, 428, "workflow_revision_required", "Current workflow revision required in If-Match", "")
+		return 0, false
+	}
+	return n, true
+}
+func workflowID(c *gin.Context) (primitive.ObjectID, bool) {
+	raw := c.Param("id")
+	id, err := primitive.ObjectIDFromHex(raw)
+	if err != nil || id.IsZero() || id.Hex() != raw {
+		workflowError(c, mongo.ErrNoDocuments)
+		return id, false
+	}
+	return id, true
+}
+func workflowQuery(c *gin.Context, allowed ...string) bool {
+	keys := map[string]bool{}
+	for _, key := range allowed {
+		keys[key] = true
+	}
+	for key, values := range c.Request.URL.Query() {
+		if !keys[key] || len(values) != 1 || values[0] == "" {
+			workflowError(c, services.ErrWorkflowInvalid)
+			return false
+		}
+	}
+	return true
+}
+func workflowInt(c *gin.Context, key string, fallback, max int) (int, bool) {
+	raw := c.Query(key)
+	if raw == "" {
+		return fallback, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > max || strconv.Itoa(n) != raw {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return 0, false
+	}
+	return n, true
+}
+func workflowResult(c *gin.Context, row models.WorkspaceWorkflowResponse, replay bool, status int) {
+	if replay {
+		c.Header("Idempotency-Replayed", "true")
+	}
+	c.JSON(status, gin.H{"id": row.ID.Hex(), "workflow": row, "message": "Saved workflow definition updated"})
+}
 func (h *WorkspaceWorkflowHandler) List(c *gin.Context) {
 	a, ok := workflowAuthorization(c)
+	if !ok || !workflowQuery(c, "limit", "cursor") {
+		return
+	}
+	limit, ok := workflowInt(c, "limit", 20, 50)
 	if !ok {
 		return
 	}
-	items, err := h.Service.List(c.Request.Context(), a.WorkspaceID())
+	out, err := h.Service.List(c.Request.Context(), a, limit, c.Query("cursor"))
 	if err != nil {
 		workflowError(c, err)
 		return
 	}
-	for i := range items {
-		canEdit := a.Role().AllowsScope("workflows:write")
-		items[i].CanEdit = &canEdit
-	}
-	c.JSON(200, gin.H{"workflows": items})
+	c.JSON(200, out)
 }
-
 func (h *WorkspaceWorkflowHandler) Get(c *gin.Context) {
-	w, _, ok := h.parent(c)
-	if ok {
-		c.JSON(200, w)
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid || !workflowQuery(c) {
+		return
 	}
+	row, err := h.Service.Get(c.Request.Context(), a, id)
+	if err != nil {
+		workflowError(c, err)
+		return
+	}
+	c.JSON(200, row)
 }
-
 func (h *WorkspaceWorkflowHandler) Create(c *gin.Context) {
 	a, ok := workflowAuthorization(c)
 	if !ok {
 		return
 	}
-	var request struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		ClusterID   string `json:"cluster_id"`
-	}
-	if !workflowBody(c, &request) {
+	expected, ok := workflowExpected(c)
+	if !ok {
 		return
 	}
-	if strings.TrimSpace(request.Name) == "" || len(request.Name) > 200 {
-		api.AbortProblem(c, 400, "invalid_request", "Invalid name", "Provide a workflow name of 1 to 200 characters.")
+	var req models.CreateWorkspaceWorkflowRequest
+	if !workflowBody(c, &req) {
 		return
 	}
-	if request.ClusterID != "" {
-		h.runtimeUnavailable(c)
-		return
-	}
-	w := &models.Workflow{Name: strings.TrimSpace(request.Name), Description: request.Description}
-	if err := h.Service.Create(c.Request.Context(), a.WorkspaceID(), a.UserID(), w); err != nil {
+	row, replay, err := h.Service.Create(c.Request.Context(), a, req, c.GetHeader("Idempotency-Key"), expected)
+	if err != nil {
 		workflowError(c, err)
 		return
 	}
-	canEdit := true
-	w.CanEdit = &canEdit
-	c.JSON(201, gin.H{"id": w.ID.Hex(), "message": "Workflow created successfully", "workflow": w})
+	workflowResult(c, row, replay, 201)
 }
-
 func (h *WorkspaceWorkflowHandler) Update(c *gin.Context) {
-	w, a, ok := h.parent(c)
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid {
+		return
+	}
+	expected, ok := workflowExpected(c)
 	if !ok {
 		return
 	}
-	var request struct {
-		Name        *string                `json:"name"`
-		Description *string                `json:"description"`
-		Nodes       *[]models.WorkflowNode `json:"nodes"`
-		Edges       *[]models.WorkflowEdge `json:"edges"`
-		Status      *models.WorkflowStatus `json:"status"`
-	}
-	if !workflowBody(c, &request) {
+	var req models.UpdateWorkspaceWorkflowRequest
+	if !workflowBody(c, &req) {
 		return
 	}
-	fields := bson.M{}
-	if request.Name != nil {
-		if strings.TrimSpace(*request.Name) == "" || len(*request.Name) > 200 {
-			api.AbortProblem(c, 400, "invalid_request", "Invalid name", "Provide a workflow name of 1 to 200 characters.")
-			return
-		}
-		fields["name"] = strings.TrimSpace(*request.Name)
-	}
-	if request.Description != nil {
-		fields["description"] = *request.Description
-	}
-	if request.Nodes != nil {
-		fields["nodes"] = sanitizeWorkflowNodes(*request.Nodes)
-	}
-	if request.Edges != nil {
-		fields["edges"] = *request.Edges
-	}
-	if request.Status != nil {
-		if *request.Status != models.WorkflowStatusDraft && *request.Status != models.WorkflowStatusPublished && *request.Status != models.WorkflowStatusArchived {
-			api.AbortProblem(c, 400, "invalid_request", "Invalid status", "Select draft, published or archived.")
-			return
-		}
-		fields["status"] = *request.Status
-	}
-	if len(fields) == 0 {
-		api.AbortProblem(c, 400, "invalid_request", "Empty update", "Provide a supported update field.")
-		return
-	}
-	updated, err := h.Service.Update(c.Request.Context(), a.WorkspaceID(), w.ID, fields)
+	row, replay, err := h.Service.Update(c.Request.Context(), a, id, req, c.GetHeader("Idempotency-Key"), expected, false)
 	if err != nil {
 		workflowError(c, err)
 		return
 	}
-	canEdit := a.Role().AllowsScope("workflows:write")
-	updated.CanEdit = &canEdit
-	if strings.HasSuffix(c.FullPath(), "/save") {
-		c.JSON(200, gin.H{"message": "Workflow saved successfully", "workflow": updated})
-		return
-	}
-	if strings.HasSuffix(c.FullPath(), "/status") {
-		c.JSON(200, gin.H{"message": "Workflow status updated", "workflow": updated})
-		return
-	}
-	c.JSON(200, updated)
+	workflowResult(c, row, replay, 200)
 }
-
 func (h *WorkspaceWorkflowHandler) Delete(c *gin.Context) {
-	w, a, ok := h.parent(c)
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid || !workflowNoBody(c) {
+		return
+	}
+	expected, ok := workflowExpected(c)
 	if !ok {
 		return
 	}
-	_, err := h.Service.Update(c.Request.Context(), a.WorkspaceID(), w.ID, bson.M{"deleted_at": time.Now().UTC()})
+	row, replay, err := h.Service.Update(c.Request.Context(), a, id, models.UpdateWorkspaceWorkflowRequest{}, c.GetHeader("Idempotency-Key"), expected, true)
 	if err != nil {
 		workflowError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "Workflow deleted successfully"})
+	workflowResult(c, row, replay, 200)
 }
-
 func (h *WorkspaceWorkflowHandler) Clone(c *gin.Context) {
-	w, a, ok := h.parent(c)
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid {
+		return
+	}
+	expected, ok := workflowExpected(c)
 	if !ok {
 		return
 	}
-	var request struct {
+	var req struct {
 		Name string `json:"name"`
 	}
-	if !workflowBody(c, &request) {
+	if !workflowBody(c, &req) {
 		return
 	}
-	if strings.TrimSpace(request.Name) == "" || len(request.Name) > 200 {
-		api.AbortProblem(c, 400, "invalid_request", "Invalid name", "Provide a workflow name of 1 to 200 characters.")
-		return
-	}
-	clone := &models.Workflow{Name: strings.TrimSpace(request.Name), Description: w.Description, Nodes: w.Nodes, Edges: w.Edges}
-	if err := h.Service.Create(c.Request.Context(), a.WorkspaceID(), a.UserID(), clone); err != nil {
+	row, replay, err := h.Service.Clone(c.Request.Context(), a, id, req.Name, c.GetHeader("Idempotency-Key"), expected)
+	if err != nil {
 		workflowError(c, err)
 		return
 	}
-	c.JSON(201, gin.H{"id": clone.ID.Hex(), "message": "Workflow cloned successfully", "workflow": clone})
+	workflowResult(c, row, replay, 201)
 }
-
+func (h *WorkspaceWorkflowHandler) Legacy(c *gin.Context) {
+	a, ok := workflowAuthorization(c)
+	if !ok || !workflowQuery(c, "limit", "cursor") {
+		return
+	}
+	limit, ok := workflowInt(c, "limit", 20, 50)
+	if !ok {
+		return
+	}
+	out, err := h.Service.Legacy(c.Request.Context(), a, limit, c.Query("cursor"))
+	if err != nil {
+		workflowError(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
 func (h *WorkspaceWorkflowHandler) Migrate(c *gin.Context) {
 	a, ok := workflowAuthorization(c)
 	if !ok {
 		return
 	}
-	if !a.Role().CanManageMembers() {
-		api.AbortProblem(c, 403, "permission_denied", "Permission denied", "Migration requires the original owner and an owner/admin workspace role.")
+	expected, ok := workflowExpected(c)
+	if !ok {
 		return
 	}
-	var request struct {
-		WorkflowID string `json:"workflow_id"`
-	}
-	if !workflowBody(c, &request) {
+	var req models.MigrateWorkspaceWorkflowRequest
+	if !workflowBody(c, &req) {
 		return
 	}
-	id, err := primitive.ObjectIDFromHex(request.WorkflowID)
+	row, replay, err := h.Service.Migrate(c.Request.Context(), a, req, c.GetHeader("Idempotency-Key"), expected)
 	if err != nil {
+		workflowError(c, err)
+		return
+	}
+	workflowResult(c, row, replay, 200)
+}
+func (h *WorkspaceWorkflowHandler) ArchiveLegacy(c *gin.Context) {
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid || !workflowNoBody(c) {
+		return
+	}
+	expected, ok := workflowExpected(c)
+	if !ok {
+		return
+	}
+	row, replay, err := h.Service.ArchiveLegacy(c.Request.Context(), a, id, c.GetHeader("Idempotency-Key"), expected)
+	if err != nil {
+		workflowError(c, err)
+		return
+	}
+	if replay {
+		c.Header("Idempotency-Replayed", "true")
+	}
+	c.JSON(200, gin.H{"workflow": row})
+}
+func (h *WorkspaceWorkflowHandler) Runtime(c *gin.Context) {
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid {
+		return
+	}
+	if _, err := h.Service.Get(c.Request.Context(), a, id); err != nil {
+		workflowError(c, err)
+		return
+	}
+	api.AbortProblem(c, 409, "workspace_workflow_runtime_unavailable", "Workflow execution and historical runtime evidence unavailable", "Saved definitions do not authorize deployment, live status, logs, diagnostics or execution.")
+}
+func (h *WorkspaceWorkflowHandler) Runs(c *gin.Context) { h.Runtime(c) }
+func (h *WorkspaceWorkflowHandler) history(c *gin.Context) ([]models.WorkspaceWorkflowSnapshot, bool) {
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid {
+		return nil, false
+	}
+	items, err := h.Service.History(c.Request.Context(), a, id)
+	if err != nil {
+		workflowError(c, err)
+		return nil, false
+	}
+	return items, true
+}
+func (h *WorkspaceWorkflowHandler) Versions(c *gin.Context) {
+	if !workflowQuery(c, "page", "limit") {
+		return
+	}
+	page, ok := workflowInt(c, "page", 1, 100)
+	if !ok {
+		return
+	}
+	limit, ok := workflowInt(c, "limit", 10, 50)
+	if !ok {
+		return
+	}
+	items, ok := h.history(c)
+	if !ok {
+		return
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Version > items[j].Version })
+	start := (page - 1) * limit
+	if start > len(items) {
+		start = len(items)
+	}
+	end := start + limit
+	if end > len(items) {
+		end = len(items)
+	}
+	c.JSON(200, gin.H{"versions": items[start:end], "total": len(items), "page": page, "limit": limit})
+}
+func workflowVersionNumber(c *gin.Context) (int, bool) {
+	raw := c.Param("version")
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 100 || strconv.Itoa(n) != raw {
+		workflowError(c, mongo.ErrNoDocuments)
+		return 0, false
+	}
+	return n, true
+}
+func (h *WorkspaceWorkflowHandler) Version(c *gin.Context) {
+	if !workflowQuery(c) {
+		return
+	}
+	number, ok := workflowVersionNumber(c)
+	if !ok {
+		return
+	}
+	items, ok := h.history(c)
+	if !ok {
+		return
+	}
+	if number > len(items) {
 		workflowError(c, mongo.ErrNoDocuments)
 		return
 	}
-	w, err := h.Service.Migrate(c.Request.Context(), a.WorkspaceID(), id, a.UserID())
-	if err != nil {
-		workflowError(c, err)
+	c.JSON(200, items[number-1])
+}
+func (h *WorkspaceWorkflowHandler) mutateVersion(c *gin.Context, operation string) {
+	a, ok := workflowAuthorization(c)
+	id, valid := workflowID(c)
+	if !ok || !valid {
 		return
 	}
-	c.JSON(200, gin.H{"message": "Workflow migrated; cluster binding requires workspace authorization", "workflow": w})
-}
-
-func (h *WorkspaceWorkflowHandler) Runs(c *gin.Context) {
-	w, a, ok := h.parent(c)
+	expected, ok := workflowExpected(c)
 	if !ok {
 		return
 	}
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	if limit < 1 || limit > 100 {
-		limit = 10
-	}
-	items, err := h.Service.RunsFor(c.Request.Context(), a.WorkspaceID(), w.ID, int64(limit))
-	if err != nil {
-		workflowError(c, err)
-		return
-	}
-	c.JSON(200, gin.H{"runs": items})
-}
-
-func (h *WorkspaceWorkflowHandler) runtimeUnavailable(c *gin.Context) {
-	api.AbortProblem(c, 409, "workspace_cluster_migration_required", "Cluster binding unavailable", "This workspace workflow can be edited and versioned. Execution, live status and diagnostics require a workspace-authorized cluster and namespace binding.")
-}
-func (h *WorkspaceWorkflowHandler) Runtime(c *gin.Context) {
-	if _, _, ok := h.parent(c); ok {
-		h.runtimeUnavailable(c)
-	}
-}
-
-func (h *WorkspaceWorkflowHandler) Versions(c *gin.Context) {
-	w, _, ok := h.parent(c)
-	if !ok {
-		return
-	}
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	if page < 1 {
-		page = 1
-	}
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	if limit < 1 || limit > 50 {
-		limit = 10
-	}
-	versions := append([]models.WorkflowVersionDoc{}, w.WorkspaceVersions...)
-	sort.Slice(versions, func(i, j int) bool { return versions[i].Version > versions[j].Version })
-	start := (page - 1) * limit
-	if start < 0 || start > len(versions) {
-		start = len(versions)
-	}
-	end := start + limit
-	if end > len(versions) {
-		end = len(versions)
-	}
-	c.JSON(200, services.VersionsResponse{Versions: versions[start:end], Total: int64(len(versions)), Page: page, Limit: limit})
-}
-
-func findWorkspaceVersion(w *models.Workflow, number int) (*models.WorkflowVersionDoc, error) {
-	for i := range w.WorkspaceVersions {
-		v := &w.WorkspaceVersions[i]
-		if v.Version == number && v.WorkspaceID == w.WorkspaceID && v.WorkflowID == w.ID {
-			return v, nil
+	number := 0
+	if operation != "snapshot" {
+		number, ok = workflowVersionNumber(c)
+		if !ok {
+			return
 		}
 	}
-	return nil, mongo.ErrNoDocuments
-}
-func (h *WorkspaceWorkflowHandler) Version(c *gin.Context) {
-	w, _, ok := h.parent(c)
-	if !ok {
+	var req models.WorkspaceWorkflowVersionRequest
+	if operation == "restore" {
+		if !workflowNoBody(c) {
+			return
+		}
+	} else if !workflowBody(c, &req) {
 		return
 	}
-	number, _ := strconv.Atoi(c.Param("version"))
-	v, err := findWorkspaceVersion(w, number)
+	v, row, replay, err := h.Service.VersionMutation(c.Request.Context(), a, id, number, req, c.GetHeader("Idempotency-Key"), expected, operation)
 	if err != nil {
 		workflowError(c, err)
 		return
 	}
-	c.JSON(200, v)
+	if replay {
+		c.Header("Idempotency-Replayed", "true")
+	}
+	status := 200
+	if operation == "snapshot" {
+		status = 201
+	}
+	c.JSON(status, gin.H{"version": v, "workflow": row, "message": "Saved workflow version updated"})
 }
-func (h *WorkspaceWorkflowHandler) CreateVersion(c *gin.Context) {
-	w, a, ok := h.parent(c)
-	if !ok {
-		return
-	}
-	var request struct {
-		Name        string `json:"name"`
-		Tag         string `json:"tag"`
-		Description string `json:"description"`
-	}
-	if !workflowBody(c, &request) {
-		return
-	}
-	v, _, err := h.Service.Snapshot(c.Request.Context(), a.WorkspaceID(), w.ID, a.UserID(), models.WorkflowVersionDoc{Name: request.Name, Tag: request.Tag, Description: request.Description}, nil)
-	if err != nil {
-		workflowError(c, err)
-		return
-	}
-	c.JSON(201, gin.H{"message": "Version created successfully", "version": v})
-}
+func (h *WorkspaceWorkflowHandler) CreateVersion(c *gin.Context) { h.mutateVersion(c, "snapshot") }
 func (h *WorkspaceWorkflowHandler) UpdateVersion(c *gin.Context) {
-	w, a, ok := h.parent(c)
-	if !ok {
-		return
-	}
-	number, _ := strconv.Atoi(c.Param("version"))
-	var request struct {
-		Name        *string `json:"name"`
-		Tag         *string `json:"tag"`
-		Description *string `json:"description"`
-	}
-	if !workflowBody(c, &request) {
-		return
-	}
-	fields := bson.M{}
-	if request.Name != nil {
-		fields["name"] = *request.Name
-	}
-	if request.Tag != nil {
-		fields["tag"] = *request.Tag
-	}
-	if request.Description != nil {
-		fields["description"] = *request.Description
-	}
-	v, err := h.Service.VersionMetadata(c.Request.Context(), a.WorkspaceID(), w.ID, number, fields)
-	if err != nil {
-		workflowError(c, err)
-		return
-	}
-	c.JSON(200, gin.H{"message": "Version updated successfully", "version": v})
+	h.mutateVersion(c, "version_metadata")
 }
-func (h *WorkspaceWorkflowHandler) Restore(c *gin.Context) {
-	w, a, ok := h.parent(c)
-	if !ok {
-		return
-	}
-	number, _ := strconv.Atoi(c.Param("version"))
-	v, updated, err := h.Service.Snapshot(c.Request.Context(), a.WorkspaceID(), w.ID, a.UserID(), models.WorkflowVersionDoc{}, &number)
-	if err != nil {
-		workflowError(c, err)
-		return
-	}
-	c.JSON(200, gin.H{"message": "Version restored successfully", "version": v, "workflow": updated})
-}
+func (h *WorkspaceWorkflowHandler) Restore(c *gin.Context) { h.mutateVersion(c, "restore") }
 func (h *WorkspaceWorkflowHandler) Compare(c *gin.Context) {
-	w, _, ok := h.parent(c)
+	if !workflowQuery(c, "v1", "v2") || c.Query("v1") == "" || c.Query("v2") == "" {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return
+	}
+	from, ok := workflowInt(c, "v1", 0, 100)
 	if !ok {
 		return
 	}
-	from, _ := strconv.Atoi(c.Query("v1"))
-	to, _ := strconv.Atoi(c.Query("v2"))
-	a, err := findWorkspaceVersion(w, from)
-	if err != nil {
-		workflowError(c, err)
+	to, ok := workflowInt(c, "v2", 0, 100)
+	if !ok {
 		return
 	}
-	b, err := findWorkspaceVersion(w, to)
-	if err != nil {
-		workflowError(c, err)
+	items, ok := h.history(c)
+	if !ok {
 		return
 	}
-	c.JSON(200, services.CompareVersionDocuments(a, b))
+	if from > len(items) || to > len(items) {
+		workflowError(c, mongo.ErrNoDocuments)
+		return
+	}
+	convert := func(v models.WorkspaceWorkflowSnapshot) *models.WorkflowVersionDoc {
+		return &models.WorkflowVersionDoc{Version: v.Version, Nodes: v.Nodes, Edges: v.Edges}
+	}
+	c.JSON(200, services.CompareVersionDocuments(convert(items[from-1]), convert(items[to-1])))
 }

@@ -12,33 +12,33 @@ const WorkspaceWorkflowVersionLimit = 100
 // This schema contains saved intent only. It never embeds a legacy Workflow,
 // execution result, credential, live status or implicit cluster selection.
 type WorkspaceWorkflowDocument struct {
-	ID             primitive.ObjectID          `bson:"_id"`
-	WorkspaceID    primitive.ObjectID          `bson:"workspace_id"`
-	EnvironmentID  primitive.ObjectID          `bson:"environment_id"`
-	Namespace      string                      `bson:"namespace"`
-	SchemaVersion  int                         `bson:"schema_version"`
-	OwnerID        primitive.ObjectID          `bson:"owner_id"`
-	Revision       int64                       `bson:"storage_revision"`
-	Name           string                      `bson:"name"`
-	Description    string                      `bson:"description"`
-	Status         WorkflowStatus              `bson:"status"`
-	Nodes          []WorkflowNode              `bson:"nodes"`
-	Edges          []WorkflowEdge              `bson:"edges"`
-	CurrentVersion int                         `bson:"current_version"`
-	Versions       []WorkspaceWorkflowSnapshot `bson:"workspace_versions"`
-	Receipts       []WorkspaceWorkflowReceipt  `bson:"workflow_receipts"`
-	CreatedAt      time.Time                   `bson:"created_at"`
-	UpdatedAt      time.Time                   `bson:"updated_at"`
-	ArchivedAt     *time.Time                  `bson:"archived_at,omitempty"`
+	ID             primitive.ObjectID          `bson:"_id" json:"-"`
+	WorkspaceID    primitive.ObjectID          `bson:"workspace_id" json:"-"`
+	EnvironmentID  primitive.ObjectID          `bson:"environment_id" json:"-"`
+	Namespace      string                      `bson:"namespace" json:"-"`
+	SchemaVersion  int                         `bson:"schema_version" json:"-"`
+	OwnerID        primitive.ObjectID          `bson:"owner_id" json:"-"`
+	Revision       int64                       `bson:"storage_revision" json:"-"`
+	Name           string                      `bson:"name" json:"-"`
+	Description    string                      `bson:"description" json:"-"`
+	Status         WorkflowStatus              `bson:"status" json:"-"`
+	Nodes          []WorkflowNode              `bson:"nodes" json:"-"`
+	Edges          []WorkflowEdge              `bson:"edges" json:"-"`
+	CurrentVersion int                         `bson:"current_version" json:"-"`
+	Versions       []WorkspaceWorkflowSnapshot `bson:"workspace_versions" json:"-"`
+	Receipts       []WorkspaceWorkflowReceipt  `bson:"workflow_receipts" json:"-"`
+	CreatedAt      time.Time                   `bson:"created_at" json:"-"`
+	UpdatedAt      time.Time                   `bson:"updated_at" json:"-"`
+	ArchivedAt     *time.Time                  `bson:"archived_at,omitempty" json:"-"`
 }
 
 type WorkspaceWorkflowReceipt struct {
-	Key       string             `bson:"key"`
-	Digest    string             `bson:"digest"`
-	ActorID   primitive.ObjectID `bson:"actor_id"`
-	Operation string             `bson:"operation"`
-	Revision  int64              `bson:"revision"`
-	Version   int                `bson:"version,omitempty"`
+	Key       string             `bson:"key" json:"-"`
+	Digest    string             `bson:"digest" json:"-"`
+	ActorID   primitive.ObjectID `bson:"actor_id" json:"-"`
+	Operation string             `bson:"operation" json:"-"`
+	Revision  int64              `bson:"revision" json:"-"`
+	Version   int                `bson:"version,omitempty" json:"-"`
 }
 
 type WorkspaceWorkflowSnapshot struct {

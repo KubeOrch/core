@@ -2,226 +2,280 @@ package services
 
 import (
 	"context"
-	"errors"
-	"os"
-	"strings"
-	"sync"
-	"testing"
-	"time"
-
+	"encoding/json"
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
+	"github.com/google/uuid"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"os"
+	"strings"
+	"testing"
+	"time"
 )
 
-func TestWorkspaceWorkflowMongoIsolationMigrationAndLimits(t *testing.T) {
+type workflowTestAccess struct {
+	w, u     primitive.ObjectID
+	role     models.MembershipRole
+	revision int64
+	scope    *models.ResourceAccessScope
+}
+
+func (a workflowTestAccess) WorkspaceID() primitive.ObjectID { return a.w }
+func (a workflowTestAccess) UserID() primitive.ObjectID      { return a.u }
+func (a workflowTestAccess) Role() models.MembershipRole     { return a.role }
+func (a workflowTestAccess) AccessScopeRevision() int64      { return a.revision }
+func (a workflowTestAccess) Restricted() bool                { return a.scope != nil }
+func (a workflowTestAccess) AllowsNamespace(e primitive.ObjectID, n string) bool {
+	return a.scope.AllowsNamespace(e, n)
+}
+func TestWorkspaceWorkflowMongoAuthorityHistoryAndLegacy(t *testing.T) {
 	uri := os.Getenv("WORKFLOW_TEST_MONGO_URI")
 	if uri == "" {
-		t.Skip("set WORKFLOW_TEST_MONGO_URI for disposable Mongo acceptance")
+		t.Skip("set WORKFLOW_TEST_MONGO_URI for actual disposable Mongo")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
 	require.NoError(t, client.Ping(ctx, nil))
-	db := client.Database("workflow_acceptance_" + primitive.NewObjectID().Hex())
 	defer client.Disconnect(context.Background())
+	db := client.Database("workflow_v2_" + primitive.NewObjectID().Hex())
 	defer db.Drop(context.Background())
-	oldW, oldV, oldR := database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl
-	database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl = db.Collection("workflows"), db.Collection("workflow_versions"), db.Collection("workflow_runs")
+	oldW, oldV, oldR, oldWS, oldE := database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl
+	database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl = db.Collection("workflows"), db.Collection("workflow_versions"), db.Collection("workflow_runs"), db.Collection("workspaces"), db.Collection("environments")
 	defer func() {
-		database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl = oldW, oldV, oldR
+		database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl = oldW, oldV, oldR, oldWS, oldE
 	}()
+	oldSecret := viper.Get("JWT_SECRET")
+	viper.Set("JWT_SECRET", "disposable-workflow-purpose-test-key")
+	defer viper.Set("JWT_SECRET", oldSecret)
+	a := workflowTestAccess{w: primitive.NewObjectID(), u: primitive.NewObjectID(), role: models.MembershipRoleOwner}
+	b := a
+	b.w = primitive.NewObjectID()
+	env := primitive.NewObjectID()
+	envB := primitive.NewObjectID()
+	members := func(access workflowTestAccess) models.Membership {
+		return models.Membership{ID: primitive.NewObjectID(), WorkspaceID: access.w, UserID: access.u, Role: access.role, Status: models.MembershipStatusActive, AccessScope: access.scope, AccessScopeRevision: access.revision}
+	}
+	viewer := a
+	viewer.u = primitive.NewObjectID()
+	viewer.role = models.MembershipRoleViewer
+	restricted := a
+	restricted.u = primitive.NewObjectID()
+	restricted.role = models.MembershipRoleOperator
+	restricted.scope = &models.ResourceAccessScope{Environments: []models.EnvironmentNamespaceGrant{{EnvironmentID: env.Hex(), Namespaces: []string{"allowed"}}}}
+	_, err = database.WorkspaceColl.InsertMany(ctx, []any{models.Workspace{ID: a.w, Memberships: []models.Membership{members(a), members(viewer), members(restricted)}}, models.Workspace{ID: b.w, Memberships: []models.Membership{members(b)}}})
+	require.NoError(t, err)
+	_, err = database.EnvironmentColl.InsertMany(ctx, []any{models.Environment{ID: env, WorkspaceID: a.w}, models.Environment{ID: envB, WorkspaceID: b.w}})
+	require.NoError(t, err)
 	s := NewWorkspaceWorkflowService()
-	a, b, owner, stranger := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
-	w := &models.Workflow{Name: "workspace A", Nodes: []models.WorkflowNode{{ID: "node", Type: "deployment", Data: map[string]interface{}{"image": "example:v1"}}}}
-	require.NoError(t, s.Create(ctx, a, owner, w))
-	_, err = s.Get(ctx, b, w.ID)
-	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, err = s.Update(ctx, b, w.ID, bson.M{"name": "attack"})
-	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, err = s.RunsFor(ctx, b, w.ID, 10)
-	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, _, err = s.Snapshot(ctx, b, w.ID, owner, models.WorkflowVersionDoc{}, nil)
-	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, err = GetWorkflowByID(w.ID)
-	require.Error(t, err)
-	_, err = UpdateWorkflow(w.ID, bson.M{"name": "legacy attack"})
-	require.Error(t, err)
-	_, err = CreateVersion(CreateVersionInput{WorkflowID: w.ID, UserID: owner})
-	require.Error(t, err)
-	_, err = CloneWorkflow(w.ID, "legacy clone", owner)
-	require.Error(t, err)
-	require.Error(t, UpdateWorkflowDeploymentImage(w.ID, "attacker:image"))
-	_, err = (&ImportService{}).ApplyImport(ctx, &models.ApplyImportRequest{WorkflowID: w.ID.Hex()}, owner)
-	require.Error(t, err)
-	_, err = (&BuildService{}).StartBuild(ctx, models.StartBuildRequest{WorkflowID: w.ID.Hex()}, owner)
-	require.ErrorIs(t, err, ErrLegacyBuildRetired)
-	search, err := searchWorkflows(ctx, owner, "workspace A")
+	key := uuid.NewString()
+	request := models.CreateWorkspaceWorkflowRequest{Name: "saved intent", EnvironmentID: env.Hex(), Namespace: "allowed"}
+	created, replay, err := s.Create(ctx, a, request, key, 0)
 	require.NoError(t, err)
-	require.Empty(t, search)
-	stats, err := computeStats()
+	require.False(t, replay)
+	require.EqualValues(t, 1, created.Revision)
+	_, replay, err = NewWorkspaceWorkflowService().Create(ctx, a, request, key, 0)
 	require.NoError(t, err)
-	require.Zero(t, stats.TotalWorkflows)
-	require.Error(t, GetResourceWatcherManager().StartWatcher(w.ID, "node", "resource", "default", "deployment", nil))
-	_, err = s.Update(ctx, a, w.ID, bson.M{"name": "updated"})
-	require.NoError(t, err)
-	// Preserve the identical BSON millisecond timestamp across a successful
-	// write: revision CAS must still reject a stale concurrent read.
-	stale, err := s.Get(ctx, a, w.ID)
-	require.NoError(t, err)
-	_, err = s.Update(ctx, a, w.ID, bson.M{"name": "new concurrent state"})
-	require.NoError(t, err)
-	_, err = s.Workflows.UpdateOne(ctx, bson.M{"_id": w.ID}, bson.M{"$set": bson.M{"updated_at": stale.UpdatedAt}})
-	require.NoError(t, err)
-	staleWrite, err := s.Workflows.UpdateOne(ctx, workflowRevisionFilter(a, w.ID, stale), bson.M{"$set": bson.M{"description": "stale state"}, "$inc": bson.M{"storage_revision": 1}})
-	require.NoError(t, err)
-	require.Zero(t, staleWrite.MatchedCount)
-	v, _, err := s.Snapshot(ctx, a, w.ID, owner, models.WorkflowVersionDoc{Name: "release"}, nil)
-	require.NoError(t, err)
-	require.Equal(t, 2, v.Version)
-	_, err = s.VersionMetadata(ctx, b, w.ID, 2, bson.M{"name": "attack"})
-	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, err = s.VersionMetadata(ctx, a, w.ID, 2, bson.M{"name": "renamed"})
-	require.NoError(t, err)
-	restore := 1
-	_, restored, err := s.Snapshot(ctx, a, w.ID, owner, models.WorkflowVersionDoc{}, &restore)
-	require.NoError(t, err)
-	require.Equal(t, 3, restored.CurrentVersion)
-	_, err = s.Runs.InsertOne(ctx, models.WorkflowRun{ID: primitive.NewObjectID(), WorkspaceID: b, WorkflowID: w.ID, Logs: []string{"foreign"}})
-	require.NoError(t, err)
-	runs, err := s.RunsFor(ctx, a, w.ID, 10)
-	require.NoError(t, err)
-	require.Empty(t, runs)
-
-	legacy := &models.Workflow{Name: "legacy", OwnerID: owner, ClusterID: "private-cluster"}
-	require.NoError(t, CreateWorkflow(legacy))
-	_, err = CloneWorkflow(legacy.ID, "foreign", stranger)
-	require.Error(t, err)
-	_, err = s.Migrate(ctx, a, legacy.ID, stranger)
-	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	release, err := AcquireLegacyWorkflowOperation(ctx, legacy.ID, owner)
-	require.NoError(t, err)
-	_, err = s.Migrate(ctx, a, legacy.ID, owner)
+	require.True(t, replay)
+	altered := request
+	altered.Name = "changed body"
+	_, _, err = s.Create(ctx, a, altered, key, 0)
 	require.ErrorIs(t, err, ErrWorkflowConflict)
-	release()
-	readRelease, err := AcquireLegacyWorkflowRead(ctx, legacy.ID, owner)
-	require.NoError(t, err)
-	runRelease, err := AcquireLegacyWorkflowOperation(ctx, legacy.ID, owner)
-	require.NoError(t, err)
-	runRelease()
-	_, err = s.Migrate(ctx, a, legacy.ID, owner)
-	require.ErrorIs(t, err, ErrWorkflowConflict)
-	readRelease()
-	_, err = database.WorkflowRunColl.InsertOne(ctx, models.WorkflowRun{ID: primitive.NewObjectID(), WorkflowID: legacy.ID, Status: models.WorkflowRunStatusRunning})
-	require.NoError(t, err)
-	_, err = s.Migrate(ctx, a, legacy.ID, owner)
-	require.ErrorIs(t, err, ErrWorkflowConflict)
-	_, err = database.WorkflowRunColl.UpdateMany(ctx, bson.M{"workflow_id": legacy.ID}, bson.M{"$set": bson.M{"status": models.WorkflowRunStatusCompleted}})
-	require.NoError(t, err)
-	legacyVersion, err := CreateVersion(CreateVersionInput{WorkflowID: legacy.ID, UserID: owner, Name: "before migration"})
-	require.NoError(t, err)
-	migrated, err := s.Migrate(ctx, a, legacy.ID, owner)
-	require.NoError(t, err)
-	require.Equal(t, a, migrated.WorkspaceID)
-	require.Empty(t, migrated.ClusterID)
-	require.Equal(t, "private-cluster", migrated.MigrationClusterID)
-	require.Len(t, migrated.WorkspaceVersions, 2)
-	require.Error(t, UpdateVersionRunStatus(legacyVersion.ID, primitive.NewObjectID(), "failed"))
-	_, err = s.Migrate(ctx, b, legacy.ID, owner)
+	_, err = s.Get(ctx, b, created.ID)
 	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, err = s.Migrate(ctx, a, legacy.ID, owner)
+	read, err := s.Get(ctx, viewer, created.ID)
 	require.NoError(t, err)
-	_, err = GetWorkflowByID(legacy.ID)
-	require.Error(t, err)
-	legacyList, err := ListWorkflows(owner)
+	require.False(t, read.CanEdit)
+	_, _, err = s.Create(ctx, viewer, request, uuid.NewString(), 0)
+	require.ErrorIs(t, err, ErrWorkflowAuthorization)
+	_, err = s.Get(ctx, restricted, created.ID)
 	require.NoError(t, err)
-	require.Empty(t, legacyList)
-	_, err = GetVersionByNumber(legacy.ID, 2)
-	require.Error(t, err)
-	legacyRuns, err := GetWorkflowRuns(legacy.ID, 10)
+	node := models.WorkflowNode{ID: "config", Type: "configmap", Data: map[string]any{"namespace": "allowed", "name": "config", "data": map[string]any{"_linkedService": "authored", "_status": "authored"}, "_status": map[string]any{"message": "PRIVATE_RUNTIME"}}}
+	nodes := []models.WorkflowNode{node}
+	updated, _, err := s.Update(ctx, restricted, created.ID, models.UpdateWorkspaceWorkflowRequest{Nodes: &nodes}, uuid.NewString(), 1, false)
 	require.NoError(t, err)
-	require.Empty(t, legacyRuns)
-	runs, err = s.RunsFor(ctx, a, legacy.ID, 10)
+	require.EqualValues(t, 2, updated.Revision)
+	require.NotContains(t, updated.Nodes[0].Data, "_status")
+	require.Equal(t, "authored", updated.Nodes[0].Data["data"].(map[string]any)["_linkedService"])
+	_, _, err = s.Update(ctx, a, created.ID, models.UpdateWorkspaceWorkflowRequest{Nodes: &nodes}, uuid.NewString(), 1, false)
+	require.ErrorIs(t, err, ErrWorkflowConflict)
+	snapshot, parent, _, err := s.VersionMutation(ctx, a, created.ID, 0, models.WorkspaceWorkflowVersionRequest{Name: "checkpoint"}, uuid.NewString(), 2, "snapshot")
 	require.NoError(t, err)
-	require.Len(t, runs, 1)
-
-	// A durable pending fence represents interruption after ownership claim.
-	pending := &models.Workflow{Name: "pending", OwnerID: owner}
-	require.NoError(t, CreateWorkflow(pending))
-	_, err = s.Workflows.UpdateOne(ctx, bson.M{"_id": pending.ID}, bson.M{"$set": bson.M{"workspace_id": a, "migration_pending": true}})
+	require.Equal(t, 2, snapshot.Version)
+	require.Equal(t, "allowed", snapshot.Namespace)
+	restored, parent, _, err := s.VersionMutation(ctx, a, created.ID, 2, models.WorkspaceWorkflowVersionRequest{}, uuid.NewString(), parent.Revision, "restore")
 	require.NoError(t, err)
-	_, err = s.Get(ctx, a, pending.ID)
+	require.Equal(t, 3, restored.Version)
+	require.Equal(t, env, restored.EnvironmentID)
+	metadata, parent, _, err := s.VersionMutation(ctx, a, created.ID, 2, models.WorkspaceWorkflowVersionRequest{Name: "edited", Tag: "safe", Description: "saved metadata"}, uuid.NewString(), parent.Revision, "version_metadata")
+	require.NoError(t, err)
+	require.Equal(t, "edited", metadata.Name)
+	history, err := s.History(ctx, viewer, created.ID)
+	require.NoError(t, err)
+	require.Len(t, history, 3)
+	list, err := s.List(ctx, restricted, 1, "")
+	require.NoError(t, err)
+	raw, err := json.Marshal(list)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "nodes")
+	require.NotContains(t, string(raw), "PRIVATE_RUNTIME")
+	require.Len(t, list.Workflows, 1)
+	second, _, err := s.Create(ctx, a, models.CreateWorkspaceWorkflowRequest{Name: "second", EnvironmentID: env.Hex(), Namespace: "other"}, uuid.NewString(), 0)
+	require.NoError(t, err)
+	list, err = s.List(ctx, a, 1, "")
+	require.NoError(t, err)
+	require.True(t, list.PageInfo.HasMore)
+	require.NotNil(t, list.PageInfo.NextCursor)
+	_, err = s.List(ctx, viewer, 1, *list.PageInfo.NextCursor)
+	require.ErrorIs(t, err, ErrWorkflowInvalid)
+	_, err = s.List(ctx, a, 2, *list.PageInfo.NextCursor)
+	require.ErrorIs(t, err, ErrWorkflowInvalid)
+	_, err = s.List(ctx, a, 1, *list.PageInfo.NextCursor+"bad")
+	require.ErrorIs(t, err, ErrWorkflowInvalid)
+	_, err = s.Workflows.UpdateOne(ctx, bson.M{"_id": second.ID}, bson.M{"$set": bson.M{"workspace_versions.0.namespace": "foreign"}})
+	require.NoError(t, err)
+	_, err = s.Get(ctx, a, second.ID)
+	require.ErrorIs(t, err, ErrWorkflowUnavailable)
+	_, err = s.History(ctx, a, second.ID)
+	require.ErrorIs(t, err, ErrWorkflowUnavailable)
+	_, _, _, err = s.VersionMutation(ctx, a, second.ID, 1, models.WorkspaceWorkflowVersionRequest{}, uuid.NewString(), 1, "restore")
+	require.ErrorIs(t, err, ErrWorkflowUnavailable)
+	list, err = s.List(ctx, restricted, 50, "")
+	require.NoError(t, err)
+	require.Len(t, list.Workflows, 1)
+	// Existing personal documents can be previewed only through a server-side
+	// metadata projection, and are replaced with explicitly fresh intent.
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	legacy := primitive.NewObjectID()
+	old := bson.M{"_id": legacy, "owner_id": a.u, "created_at": now, "updated_at": now, "name": "PRIVATE_LEGACY_NAME", "nodes": bson.A{bson.M{"raw": "PRIVATE_LEGACY_GRAPH"}}, "run_count": 19, "cluster_id": "FOREIGN_CLUSTER"}
+	_, err = s.Workflows.InsertOne(ctx, old)
+	require.NoError(t, err)
+	preview, err := s.Legacy(ctx, a, 20, "")
+	require.NoError(t, err)
+	encoded, _ := json.Marshal(preview)
+	require.NotContains(t, string(encoded), "PRIVATE_LEGACY")
+	require.NotContains(t, string(encoded), "nodes")
+	require.Len(t, preview.Workflows, 1)
+	migrate := models.MigrateWorkspaceWorkflowRequest{WorkflowID: legacy.Hex(), Name: "fresh", EnvironmentID: env.Hex(), Namespace: "allowed", Nodes: []models.WorkflowNode{}, Edges: []models.WorkflowEdge{}}
+	migrationKey := uuid.NewString()
+	fresh, _, err := s.Migrate(ctx, a, migrate, migrationKey, 0)
+	require.NoError(t, err)
+	require.Equal(t, legacy, fresh.ID)
+	require.Equal(t, 1, fresh.CurrentVersion)
+	rawDoc, err := s.Workflows.FindOne(ctx, bson.M{"_id": legacy}).Raw()
+	require.NoError(t, err)
+	require.NotContains(t, string(rawDoc), "PRIVATE_LEGACY")
+	require.NotContains(t, string(rawDoc), "cluster_id")
+	require.NotContains(t, string(rawDoc), "run_count")
+	_, replay, err = s.Migrate(ctx, a, migrate, migrationKey, 0)
+	require.NoError(t, err)
+	require.True(t, replay)
+	assigned := primitive.NewObjectID()
+	old["_id"], old["workspace_id"] = assigned, a.w
+	_, err = s.Workflows.InsertOne(ctx, old)
+	require.NoError(t, err)
+	migrate.WorkflowID = assigned.Hex()
+	_, _, err = s.Migrate(ctx, b, migrate, uuid.NewString(), 0)
 	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	_, err = GetWorkflowByID(pending.ID)
-	require.Error(t, err)
-	restarted := NewWorkspaceWorkflowService()
-	_, err = restarted.Migrate(ctx, a, pending.ID, owner)
-	require.NoError(t, err)
-
-	conflicted := &models.Workflow{Name: "conflicted", OwnerID: owner}
-	require.NoError(t, CreateWorkflow(conflicted))
-	_, err = s.Runs.InsertOne(ctx, models.WorkflowRun{ID: primitive.NewObjectID(), WorkflowID: conflicted.ID, WorkspaceID: b})
-	require.NoError(t, err)
-	_, err = s.Migrate(ctx, a, conflicted.ID, owner)
-	require.ErrorIs(t, err, ErrWorkflowMigrationConflict)
-	unchanged, err := GetWorkflowByID(conflicted.ID)
-	require.NoError(t, err)
-	require.True(t, unchanged.WorkspaceID.IsZero())
-
-	concurrent := &models.Workflow{Name: "concurrent", OwnerID: owner}
-	require.NoError(t, CreateWorkflow(concurrent))
-	var wg sync.WaitGroup
-	failures := make(chan error, 2)
-	for _, target := range []primitive.ObjectID{a, b} {
-		wg.Add(1)
-		go func(target primitive.ObjectID) {
-			defer wg.Done()
-			_, err := NewWorkspaceWorkflowService().Migrate(ctx, target, concurrent.ID, owner)
-			failures <- err
-		}(target)
-	}
-	wg.Wait()
-	close(failures)
-	success := 0
-	for err := range failures {
-		if err == nil {
-			success++
-		} else {
-			require.True(t, errors.Is(err, ErrWorkflowConflict) || errors.Is(err, mongo.ErrNoDocuments))
+	for _, field := range []string{"legacy_operation_id", "legacy_read_leases", "migration_pending", "running_child", "foreign_child"} {
+		id := primitive.NewObjectID()
+		doc := bson.M{"_id": id, "owner_id": a.u, "created_at": now, "updated_at": now, "nodes": bson.A{"SECRET"}}
+		switch field {
+		case "legacy_operation_id":
+			doc[field] = primitive.NewObjectID()
+		case "legacy_read_leases":
+			doc[field] = bson.A{primitive.NewObjectID()}
+		case "migration_pending":
+			doc[field] = true
 		}
-	}
-	require.Equal(t, 1, success)
-
-	// An actual Mongo document below 16 MiB must reject growth at our 12 MiB
-	// budget without partially incrementing its snapshot counter.
-	large := &models.Workflow{Name: "large", Nodes: []models.WorkflowNode{{ID: "large", Data: map[string]interface{}{"payload": strings.Repeat("x", 700<<10)}}}}
-	require.NoError(t, s.Create(ctx, a, owner, large))
-	for i := 0; i < 30; i++ {
-		_, _, err = s.Snapshot(ctx, a, large.ID, owner, models.WorkflowVersionDoc{}, nil)
-		if errors.Is(err, ErrWorkflowSizeLimit) {
-			break
-		}
+		_, err = s.Workflows.InsertOne(ctx, doc)
 		require.NoError(t, err)
+		if field == "running_child" {
+			_, err = s.Runs.InsertOne(ctx, bson.M{"workflow_id": id, "status": "running"})
+			require.NoError(t, err)
+		}
+		if field == "foreign_child" {
+			_, err = s.Versions.InsertOne(ctx, bson.M{"workflow_id": id, "workspace_id": b.w})
+			require.NoError(t, err)
+		}
+		migrate.WorkflowID = id.Hex()
+		_, _, err = s.Migrate(ctx, a, migrate, uuid.NewString(), 0)
+		require.ErrorIs(t, err, ErrWorkflowMigrationConflict, field)
+		_, _, err = s.ArchiveLegacy(ctx, a, id, uuid.NewString(), 0)
+		require.ErrorIs(t, err, ErrWorkflowMigrationConflict, field)
+		after, er := s.Workflows.FindOne(ctx, bson.M{"_id": id}).Raw()
+		require.NoError(t, er)
+		require.Contains(t, string(after), "SECRET")
 	}
+	// Legacy archives retain permanent receipts and omit any old TTL field.
+	_, err = s.Workflows.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "deleted_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(1)})
+	require.NoError(t, err)
+	archiveKey := uuid.NewString()
+	archived, replay, err := s.ArchiveLegacy(ctx, a, assigned, archiveKey, 0)
+	require.NoError(t, err)
+	require.False(t, replay)
+	require.Equal(t, "archived", archived.Status)
+	_, replay, err = s.ArchiveLegacy(ctx, a, assigned, archiveKey, 0)
+	require.NoError(t, err)
+	require.True(t, replay)
+	archRaw, err := s.Workflows.FindOne(ctx, bson.M{"_id": assigned}).Raw()
+	require.NoError(t, err)
+	require.NotContains(t, string(archRaw), "deleted_at")
+	require.NotContains(t, string(archRaw), "PRIVATE_LEGACY")
+	// Last receipt is reserved for a terminal archive, including after restart.
+	row, err := s.find(ctx, a.w, created.ID, nil)
+	require.NoError(t, err)
+	for row.Revision < 511 {
+		r := models.WorkspaceWorkflowReceipt{Key: importHash(uuid.NewString()), Digest: strings.Repeat("a", 64), ActorID: a.u, Operation: "update"}
+		require.NoError(t, workflowNext(&row, r, false))
+	}
+	_, err = s.Workflows.ReplaceOne(ctx, bson.M{"_id": row.ID}, row)
+	require.NoError(t, err)
+	name := "quota blocked"
+	_, _, err = s.Update(ctx, a, row.ID, models.UpdateWorkspaceWorkflowRequest{Name: &name}, uuid.NewString(), 511, false)
 	require.ErrorIs(t, err, ErrWorkflowSizeLimit)
-	before, err := s.Get(ctx, a, large.ID)
+	terminalKey := uuid.NewString()
+	terminal, _, err = s.Update(ctx, a, row.ID, models.UpdateWorkspaceWorkflowRequest{}, terminalKey, 511, true)
 	require.NoError(t, err)
-	_, _, err = s.Snapshot(ctx, a, large.ID, owner, models.WorkflowVersionDoc{}, nil)
-	require.ErrorIs(t, err, ErrWorkflowSizeLimit)
-	after, err := s.Get(ctx, a, large.ID)
+	require.EqualValues(t, 512, terminal.Revision)
+	require.False(t, terminal.CanEdit)
+	_, replay, err = NewWorkspaceWorkflowService().Update(ctx, a, row.ID, models.UpdateWorkspaceWorkflowRequest{}, terminalKey, 511, true)
 	require.NoError(t, err)
-	require.Equal(t, before.CurrentVersion, after.CurrentVersion)
-	over := &models.Workflow{ID: primitive.NewObjectID(), Name: "oversized legacy", OwnerID: owner, Nodes: []models.WorkflowNode{{ID: "large", Data: map[string]interface{}{"payload": strings.Repeat("x", 7<<20)}}}, Versions: []models.WorkflowVersion{{Version: 1, Nodes: []models.WorkflowNode{{ID: "large", Data: map[string]interface{}{"payload": strings.Repeat("x", 6<<20)}}}}}}
-	_, err = s.Workflows.InsertOne(ctx, over)
+	require.True(t, replay)
+	// Retired leases never allocate or clear a stored old lease.
+	_, err = AcquireLegacyWorkflowRead(ctx, legacy, a.u)
+	require.ErrorIs(t, err, ErrLegacyWorkflowRetired)
+	_, err = AcquireLegacyWorkflowOperation(ctx, legacy, a.u)
+	require.ErrorIs(t, err, ErrLegacyWorkflowRetired)
+}
+
+func TestWorkspaceWorkflowPositiveGraph(t *testing.T) {
+	node := func(kind string, data map[string]any) models.WorkflowNode {
+		data["namespace"] = "allowed"
+		return models.WorkflowNode{ID: "node", Type: kind, Data: data}
+	}
+	for _, kind := range []string{"deployment", "service", "ingress", "configmap", "secret", "persistentvolumeclaim", "statefulset", "job", "cronjob", "daemonset", "hpa", "networkpolicy"} {
+		_, _, err := NormalizeWorkspaceWorkflowGraph([]models.WorkflowNode{node(kind, map[string]any{})}, nil, "allowed")
+		require.NoError(t, err, kind)
+	}
+	for _, data := range []map[string]any{{"env": map[string]any{"PASSWORD": "private"}}, {"manifest": "raw"}, {"credentials": "raw"}, {"values": map[string]any{"key": "private"}}} {
+		_, _, err := NormalizeWorkspaceWorkflowGraph([]models.WorkflowNode{node("deployment", data)}, nil, "allowed")
+		require.ErrorIs(t, err, ErrWorkflowInvalid)
+	}
+	_, _, err := NormalizeWorkspaceWorkflowGraph([]models.WorkflowNode{node("plugin", map[string]any{})}, nil, "allowed")
+	require.ErrorIs(t, err, ErrWorkflowInvalid)
+	good := []models.WorkflowNode{node("service", map[string]any{"annotations": map[string]any{"_linkedWorkload": "authored"}, "labels": map[string]any{"_status": "authored"}, "_linkedDeployment": "runtime"})}
+	clean, _, err := NormalizeWorkspaceWorkflowGraph(good, nil, "allowed")
 	require.NoError(t, err)
-	_, err = s.Migrate(ctx, a, over.ID, owner)
-	require.ErrorIs(t, err, ErrWorkflowSizeLimit)
-	unchanged, err = GetWorkflowByID(over.ID)
+	require.NotContains(t, clean[0].Data, "_linkedDeployment")
+	require.Equal(t, "authored", clean[0].Data["annotations"].(map[string]any)["_linkedWorkload"])
+	raw, err := json.Marshal(models.WorkspaceWorkflowDocument{Receipts: []models.WorkspaceWorkflowReceipt{{Key: "private"}}})
 	require.NoError(t, err)
-	require.True(t, unchanged.WorkspaceID.IsZero())
+	require.JSONEq(t, "{}", string(raw))
 }
