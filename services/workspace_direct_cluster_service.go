@@ -115,6 +115,15 @@ func validDirectRow(row models.WorkspaceDirectCluster) bool {
 		if !validDirectReceipt(r, row.Revision) || seen[r.Key] || r.Revision != int64(i+1) {
 			return false
 		}
+		if i == 0 && ((r.Operation != "create" && r.Operation != "migrate") || r.ActorID != row.CreatedBy) {
+			return false
+		}
+		if i > 0 && r.Operation != "update" && r.Operation != "rotate" && r.Operation != "revoke" {
+			return false
+		}
+		if r.Operation == "revoke" && (i != len(row.Receipts)-1 || row.RevokedAt == nil) {
+			return false
+		}
 		seen[r.Key] = true
 	}
 	last := row.Receipts[len(row.Receipts)-1]
@@ -131,7 +140,7 @@ func directDTO(row models.WorkspaceDirectCluster) models.DirectClusterResponse {
 	return models.DirectClusterResponse{ID: row.ID.Hex(), WorkspaceID: row.WorkspaceID.Hex(), EnvironmentID: row.EnvironmentID.Hex(), Namespace: row.Namespace, Name: row.Name, Origin: row.Origin, Revision: row.Revision, Status: status, CredentialsConfigured: row.RevokedAt == nil, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, RevokedAt: row.RevokedAt}
 }
 func directBinding(row models.WorkspaceDirectCluster) string {
-	return "direct:v1:" + row.ID.Hex() + ":" + row.WorkspaceID.Hex() + ":" + row.EnvironmentID.Hex() + ":" + row.Namespace + ":" + row.Origin + ":" + strconv.FormatInt(row.Revision, 10)
+	return "direct:v1:" + row.ID.Hex() + ":" + row.WorkspaceID.Hex() + ":" + row.EnvironmentID.Hex() + ":" + row.CreatedBy.Hex() + ":" + row.Namespace + ":" + row.Origin + ":" + strconv.FormatInt(row.Revision, 10)
 }
 func (s *WorkspaceDirectClusterService) seal(row models.WorkspaceDirectCluster, c models.DirectClusterCredentials) (string, error) {
 	value, err := s.Cipher.Encrypt(map[string]string{"binding": directBinding(row), "token": c.Token, "caData": c.CAData})
@@ -284,6 +293,11 @@ func (s *WorkspaceDirectClusterService) Create(ctx context.Context, a ImportAcce
 	if err != nil {
 		return out, false, err
 	}
+	for _, existing := range rows {
+		if !validDirectRow(existing) {
+			return out, false, models.ErrDirectClusterUnavailable
+		}
+	}
 	if len(rows) >= models.DirectClusterLifetimeLimit {
 		return out, false, models.ErrDirectClusterLimit
 	}
@@ -382,6 +396,9 @@ func (s *WorkspaceDirectClusterService) Mutate(ctx context.Context, a ImportAcce
 	} else {
 		if operation == "update" {
 			next.Name = name
+			if _, err = ValidateDirectClusterOrigin(row.Origin); err != nil {
+				return out, false, err
+			}
 			creds, err = s.open(row)
 			if err != nil {
 				return out, false, err
@@ -437,6 +454,9 @@ func (s *WorkspaceDirectClusterService) Resources(ctx context.Context, a ImportA
 	if err = s.Store.Owns(ctx, row, token); err != nil {
 		return out, err
 	}
+	if _, err = ValidateDirectClusterOrigin(row.Origin); err != nil {
+		return out, err
+	}
 	creds, err := s.open(row)
 	if err != nil {
 		return out, err
@@ -452,6 +472,9 @@ func (s *WorkspaceDirectClusterService) Resources(ctx context.Context, a ImportA
 		return out, err
 	}
 	if err = s.permitted(ctx, a, m, row); err != nil {
+		return out, err
+	}
+	if _, err = ValidateDirectClusterOrigin(row.Origin); err != nil {
 		return out, err
 	}
 	return models.DirectClusterInventory{Cluster: directDTO(row), ObservedAt: time.Now().UTC().Truncate(time.Millisecond), Items: items}, nil

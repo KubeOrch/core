@@ -107,9 +107,10 @@ func TestWorkspaceWorkflowHTTPMongoAuthorization(t *testing.T) {
 	legacyPath := "/v1/api/workflows/" + w.ID.Hex()
 	request("GET", legacyPath, "", 404)
 	request("POST", legacyPath+"/save", `{"nodes":[],"edges":[]}`, 404)
-	request("POST", legacyPath+"/run", `{}`, 404)
+	request("POST", legacyPath+"/run", `{}`, 410)
 	request("GET", legacyPath+"/status/stream", "", 404)
-	request("GET", legacyPath+"/nodes/any/diagnostics", "", 404)
+	// Direct diagnostics are retired uniformly before any workflow/cluster lookup.
+	request("GET", legacyPath+"/nodes/any/diagnostics", "", 410)
 	request("POST", base+"/save", `{"nodes":[],"edges":[]}`, 403)
 	request("POST", base+"/versions", `{}`, 403)
 	request("POST", base+"/run", `{}`, 403)

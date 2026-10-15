@@ -272,7 +272,7 @@ func directClusterReadList(ctx context.Context, client *http.Client, origin, tok
 	if err != nil {
 		return nil, ErrDirectClusterTransportUnavailable
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK || response.ContentLength > directClusterResponseLimit {
 		return nil, ErrDirectClusterTransportUnavailable
 	}

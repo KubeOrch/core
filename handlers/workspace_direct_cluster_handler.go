@@ -13,10 +13,21 @@ import (
 	"github.com/KubeOrch/core/pkg/api"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 type WorkspaceDirectClusterHandler struct {
 	Service *services.WorkspaceDirectClusterService
+}
+
+func directID(c *gin.Context, key string) (primitive.ObjectID, bool) {
+	raw := c.Param(key)
+	id, err := primitive.ObjectIDFromHex(raw)
+	if err != nil || id.IsZero() || id.Hex() != raw {
+		directProblem(c, models.ErrDirectClusterNotFound)
+		return id, false
+	}
+	return id, true
 }
 
 func directProblem(c *gin.Context, err error) {
@@ -137,7 +148,7 @@ func (h *WorkspaceDirectClusterHandler) Get(c *gin.Context) {
 	if !ok || !directReadQuery(c) {
 		return
 	}
-	id, ok := alertID(c, "clusterId")
+	id, ok := directID(c, "clusterId")
 	if !ok {
 		return
 	}
@@ -153,7 +164,7 @@ func (h *WorkspaceDirectClusterHandler) Resources(c *gin.Context) {
 	if !ok || !directReadQuery(c) {
 		return
 	}
-	id, ok := alertID(c, "clusterId")
+	id, ok := directID(c, "clusterId")
 	if !ok {
 		return
 	}
@@ -175,10 +186,10 @@ func (h *WorkspaceDirectClusterHandler) create(c *gin.Context, migrate bool) {
 	if !directBody(c, &req, "environmentId", "namespace", "name", "origin", "credentials") {
 		return
 	}
-	var legacy = models.WorkspaceDirectCluster{}.ID
+	legacy := primitive.NilObjectID
 	if migrate {
 		var ok bool
-		legacy, ok = alertID(c, "legacyId")
+		legacy, ok = directID(c, "legacyId")
 		if !ok {
 			return
 		}
@@ -210,7 +221,7 @@ func (h *WorkspaceDirectClusterHandler) mutate(c *gin.Context, operation string)
 	if !ok {
 		return
 	}
-	id, ok := alertID(c, "clusterId")
+	id, ok := directID(c, "clusterId")
 	if !ok {
 		return
 	}
@@ -279,7 +290,7 @@ func (h *WorkspaceDirectClusterHandler) archiveLegacy(c *gin.Context, kind strin
 	if !ok {
 		return
 	}
-	id, ok := alertID(c, "legacyId")
+	id, ok := directID(c, "legacyId")
 	if !ok {
 		return
 	}

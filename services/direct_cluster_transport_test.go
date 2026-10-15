@@ -180,7 +180,7 @@ func TestDirectClusterOriginAndCredentialPolicy(t *testing.T) {
 			t.Error("invalid bearer token accepted")
 		}
 	}
-	for _, invalidCA := range []string{"", "C:/secret/ca.pem", "garbage" + ca, ca + "garbage", strings.Replace(ca, "CERTIFICATE", "PRIVATE KEY", -1), strings.Repeat("x", 65537)} {
+	for _, invalidCA := range []string{"", "C:/secret/ca.pem", "garbage" + ca, ca + "garbage", strings.ReplaceAll(ca, "CERTIFICATE", "PRIVATE KEY"), strings.Repeat("x", 65537)} {
 		if _, err := ValidateDirectClusterCredentials(server.URL, "token", invalidCA); !errors.Is(err, ErrDirectClusterTransportInvalid) {
 			t.Error("invalid inline trust accepted")
 		}

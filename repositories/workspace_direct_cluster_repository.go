@@ -256,6 +256,13 @@ func (r *WorkspaceDirectClusterRepository) ArchiveLegacy(ctx context.Context, ki
 	}
 	// No deletedAt/TTL-bearing field: the archive receipt is permanent.
 	replacement := bson.M{"_id": old.ID, owner: old.UserID, created: old.CreatedAt, updated: now, "direct_legacy_revision": int64(1), "direct_archived_at": now, "direct_archive_receipt": receipt}
+	if kind == "resources" {
+		// Upgraded databases retain the legacy unique compound resource index.
+		// Erasing every indexed resource dimension would give all archives by
+		// one owner the same null key. Keep an ID-derived internal discriminator,
+		// never an original name, namespace, type or cluster reference.
+		replacement["name"] = "kubeorch-archived-" + old.ID.Hex()
+	}
 	result, err := r.db.Collection(kind).ReplaceOne(ctx, f, replacement)
 	if err != nil {
 		return old, directError(err)

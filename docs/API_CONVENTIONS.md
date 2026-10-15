@@ -7,6 +7,10 @@ that contract rather than undocumented handler behavior.
 The public prefix remains `/v1/api/`. The `v1` prefix identifies the product
 API family; stability is declared per operation with `x-stability-level`.
 
+Community direct inventory has an explicit session-only namespace-bound
+contract in [direct-cluster-ownership.md](direct-cluster-ownership.md). It never
+uses historical shared/default names or the outbound Agent registration family.
+
 ## Resource Shape
 
 - Resource IDs are opaque strings using `ResourceId`. Clients must not parse an
