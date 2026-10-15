@@ -458,79 +458,9 @@ type RunWorkflowRequest struct {
 	TriggerData map[string]interface{} `json:"trigger_data"`
 }
 
-// RunWorkflowHandler creates a version snapshot and runs the workflow
+// RunWorkflowHandler retires direct execution before lookup, snapshot or run writes.
 func RunWorkflowHandler(c *gin.Context) {
-	userID, ok := getUserIDFromContext(c)
-	if !ok {
-		return
-	}
-
-	workflowID, err := primitive.ObjectIDFromHex(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid workflow ID"})
-		return
-	}
-
-	// Parse request body for runtime data (e.g., secrets)
-	var req RunWorkflowRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		// If no body provided, that's fine - just use empty trigger data
-		req.TriggerData = make(map[string]interface{})
-	}
-
-	// Check ownership
-	workflow, err := services.GetWorkflowByID(workflowID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Workflow not found"})
-		return
-	}
-
-	if workflow.OwnerID != userID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-		return
-	}
-
-	// Check if workflow is in a runnable state
-	if workflow.Status != models.WorkflowStatusPublished {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Workflow must be published to run"})
-		return
-	}
-
-	// Create a version snapshot before running
-	versionDescription := "Snapshot for run at " + time.Now().Format(time.RFC3339)
-	version, versionErr := services.SaveWorkflowVersion(workflowID, workflow.Nodes, workflow.Edges, versionDescription, userID)
-	if versionErr != nil {
-		logrus.Errorf("Failed to create workflow version snapshot: %v", versionErr)
-		// Continue with run even if version snapshot fails
-	}
-
-	// Execute workflow using the new executor with runtime data
-	executor := services.NewWorkflowExecutor()
-	workflowRun, err := executor.ExecuteWorkflow(c.Request.Context(), workflowID, userID, req.TriggerData)
-
-	// Update version with run info (regardless of success/failure)
-	if version != nil && workflowRun != nil {
-		runStatus := string(workflowRun.Status)
-		if updateErr := services.UpdateVersionRunStatus(version.ID, workflowRun.ID, runStatus); updateErr != nil {
-			logrus.Errorf("Failed to update version run status: %v", updateErr)
-		}
-	}
-
-	if err != nil {
-		logrus.Errorf("Failed to execute workflow: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to execute workflow",
-			"details": err.Error(),
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Workflow execution started",
-		"run_id":  workflowRun.ID,
-		"status":  workflowRun.Status,
-		"logs":    workflowRun.Logs,
-	})
+	RetiredDirectHandler(c)
 }
 
 // GetWorkflowRunsHandler gets the execution history of a workflow

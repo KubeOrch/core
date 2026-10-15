@@ -25,7 +25,7 @@ func roleTestRouter(role *models.MembershipRole, method, path string, called *in
 func TestRoleMiddlewareViewerCannotMutateAnyScopedDomain(t *testing.T) {
 	role := models.MembershipRoleViewer
 	for key, scope := range workspaceOperationScopes {
-		if scope == "inbox:self" || scope == "tokens:manage-self" || scope == "audit:read" || scope[len(scope)-5:] == ":read" {
+		if scope == "direct-clusters:legacy" || scope == "inbox:self" || scope == "tokens:manage-self" || scope == "audit:read" || scope[len(scope)-5:] == ":read" {
 			continue
 		}
 		method, path := splitRoleTestKey(key)
