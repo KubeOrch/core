@@ -357,7 +357,7 @@ func (s *WorkspaceAlertService) DeliverNext(parent context.Context) (outcome err
 	} else if err := s.Channels.deliverAutomatic(operation, NotificationChannelScope{WorkspaceID: rule.WorkspaceID, UserID: rule.UserID}, delivery.ChannelID, delivery.ChannelRevision, payload); err != nil {
 		status, code = workspaceAlertDeliveryError(err)
 		if errors.Is(err, ErrChannelConflict) && operation.Err() == nil {
-			current, lookupErr := s.Channels.Get(operation, NotificationChannelScope{WorkspaceID: rule.WorkspaceID, UserID: rule.UserID}, delivery.ChannelID)
+			current, lookupErr := s.Channels.getForAlert(operation, NotificationChannelScope{WorkspaceID: rule.WorkspaceID, UserID: rule.UserID}, delivery.ChannelID)
 			if lookupErr == nil && current.Revision == delivery.ChannelRevision {
 				code = "channel_unavailable"
 			}

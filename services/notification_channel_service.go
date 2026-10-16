@@ -3,12 +3,13 @@ package services
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/utils/config"
@@ -59,6 +60,7 @@ type NotificationChannelService struct {
 	cipher       CredentialCipher
 	decrypt      CredentialDecryptor
 	sender       *AlertService
+	Memberships  credentialMembershipReader
 	legacySource func(context.Context, primitive.ObjectID, models.AlertRuleType, map[string]interface{}) (func(), error)
 }
 
@@ -72,7 +74,11 @@ func newConfiguredNotificationChannels() *NotificationChannelService {
 		digest := sha256.Sum256([]byte(key))
 		cipher, _ = NewAESCredentialCipher(digest[:])
 	}
-	s := NewNotificationChannelService(repositories.NewNotificationChannelRepository(), cipher)
+	s := NewNotificationChannelService(nil, cipher)
+	if database.GetDB() != nil {
+		s.store = repositories.NewNotificationChannelRepository()
+		s.Memberships = repositories.NewWorkspaceRepository()
+	}
 	s.legacySource = acquireLegacyAlertSource
 	return s
 }
@@ -85,7 +91,11 @@ func channelDTO(ch models.NotificationChannel) NotificationChannelResponse {
 	return NotificationChannelResponse{ID: ch.ID, UserID: ch.UserID, WorkspaceID: workspaceID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Revision: ch.Revision, CredentialsConfigured: !replace, RequiresCredentialReplacement: replace, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt}
 }
 func channelBinding(ch models.NotificationChannel) string {
-	return "notification:v1:" + ch.ID.Hex() + ":" + ch.UserID.Hex() + ":" + ch.WorkspaceID.Hex() + ":" + string(ch.Type)
+	binding := "notification:v1:" + ch.ID.Hex() + ":" + ch.UserID.Hex() + ":" + ch.WorkspaceID.Hex() + ":" + string(ch.Type)
+	if ch.SchemaVersion == 2 {
+		binding += ":credential-v2:" + strconv.FormatInt(ch.CredentialRevision, 10)
+	}
+	return binding
 }
 func channelCreateBinding(ch models.NotificationChannel) string {
 	return "notification-create:v1:" + ch.ID.Hex() + ":" + ch.UserID.Hex() + ":" + ch.WorkspaceID.Hex()
@@ -133,198 +143,31 @@ func validateChannel(req NotificationChannelRequest) error {
 	return nil
 }
 func (s *NotificationChannelService) Get(ctx context.Context, scope NotificationChannelScope, id primitive.ObjectID) (NotificationChannelResponse, error) {
-	ch, err := s.store.Find(ctx, scope, id)
-	return channelDTO(ch), err
+	return NotificationChannelResponse{}, ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) List(ctx context.Context, scope NotificationChannelScope) ([]NotificationChannelResponse, error) {
-	rows, err := s.store.List(ctx, scope)
-	result := make([]NotificationChannelResponse, 0, len(rows))
-	for _, ch := range rows {
-		result = append(result, channelDTO(ch))
-	}
-	return result, err
+	return nil, ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) Create(ctx context.Context, scope NotificationChannelScope, key string, req NotificationChannelRequest) (NotificationChannelResponse, error) {
-	if scope.UserID.IsZero() || len(key) < 8 || len(key) > 128 || validateChannel(req) != nil || req.Config == nil {
-		return NotificationChannelResponse{}, ErrChannelInvalid
-	}
-	digest := sha256.Sum256([]byte("notification-create:" + scope.WorkspaceID.Hex() + ":" + scope.UserID.Hex() + ":" + key))
-	var id primitive.ObjectID
-	copy(id[:], digest[:12])
-	ch := models.NotificationChannel{ID: id, WorkspaceID: scope.WorkspaceID, UserID: scope.UserID, Name: strings.TrimSpace(req.Name), Type: req.Type, Enabled: true, Revision: 1, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), UpdatedAt: time.Now().UTC().Truncate(time.Millisecond)}
-	if req.Enabled != nil {
-		ch.Enabled = *req.Enabled
-	}
-	if err := validateNotificationConfig(req.Type, req.Config); err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	sealed, err := s.seal(ch, req.Config)
-	if err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	ch.EncryptedConfig = sealed
-	req.Name = strings.TrimSpace(req.Name)
-	raw, _ := json.Marshal(req)
-	hash := sha256.Sum256(raw)
-	snapshot, _ := json.Marshal(channelDTO(ch))
-	ch.CreateReceipt, err = s.cipher.Encrypt(map[string]string{"binding": channelCreateBinding(ch), "hash": hex.EncodeToString(hash[:]), "response": string(snapshot)})
-	if err != nil {
-		return NotificationChannelResponse{}, ErrChannelEncryption
-	}
-	if err = s.store.Insert(ctx, ch); err != nil {
-		existing, findErr := s.store.Find(ctx, scope, id)
-		if findErr != nil {
-			return NotificationChannelResponse{}, err
-		}
-		receipt, decErr := s.decrypt.Decrypt(existing.CreateReceipt)
-		if decErr != nil || receipt["binding"] != channelCreateBinding(existing) || receipt["hash"] != hex.EncodeToString(hash[:]) {
-			return NotificationChannelResponse{}, ErrChannelConflict
-		}
-		var original NotificationChannelResponse
-		if json.Unmarshal([]byte(receipt["response"]), &original) != nil {
-			return NotificationChannelResponse{}, ErrChannelConflict
-		}
-		original.CreateReplayed = true
-		return original, nil
-	}
-	return channelDTO(ch), nil
+	return NotificationChannelResponse{}, ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) Update(ctx context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, req NotificationChannelRequest) (NotificationChannelResponse, error) {
-	ch, err := s.store.Find(ctx, scope, id)
-	if err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	if ch.Revision != revision {
-		return NotificationChannelResponse{}, ErrChannelConflict
-	}
-	if validateChannel(req) != nil {
-		return NotificationChannelResponse{}, ErrChannelInvalid
-	}
-	if req.Config == nil {
-		if req.Type != ch.Type {
-			return NotificationChannelResponse{}, ErrChannelInvalid
-		}
-		if _, err = s.open(ch); err != nil {
-			return NotificationChannelResponse{}, err
-		}
-	} else {
-		if err = validateNotificationConfig(req.Type, req.Config); err != nil {
-			return NotificationChannelResponse{}, err
-		}
-		ch.Type = req.Type
-		ch.EncryptedConfig, err = s.seal(ch, req.Config)
-		if err != nil {
-			return NotificationChannelResponse{}, err
-		}
-	}
-	ch.Config = nil
-	ch.Name = strings.TrimSpace(req.Name)
-	if req.Enabled != nil {
-		ch.Enabled = *req.Enabled
-	}
-	ch.Revision++
-	ch.UpdatedAt = time.Now().UTC().Truncate(time.Millisecond)
-	if err = s.store.Swap(ctx, scope, revision, ch); err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	return channelDTO(ch), nil
+	return NotificationChannelResponse{}, ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) Revoke(ctx context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64) error {
-	ch, err := s.store.Find(ctx, scope, id)
-	if err != nil {
-		return err
-	}
-	if ch.Revision != revision {
-		return ErrChannelConflict
-	}
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	ch.RevokedAt = &now
-	ch.Enabled = false
-	ch.Config = nil
-	ch.EncryptedConfig = ""
-	ch.CreateReceipt = ""
-	ch.Revision++
-	ch.UpdatedAt = now
-	return s.store.Swap(ctx, scope, revision, ch)
+	return ErrCredentialManagementRetired
 }
 
 // Migrate is a one-record atomic ownership transfer. It never reads legacy
 // credentials and requires the original owner's complete replacement config.
 func (s *NotificationChannelService) Migrate(ctx context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, req NotificationChannelRequest) (NotificationChannelResponse, error) {
-	if scope.WorkspaceID.IsZero() || req.Config == nil || validateChannel(req) != nil {
-		return NotificationChannelResponse{}, ErrChannelInvalid
-	}
-	legacy := NotificationChannelScope{UserID: scope.UserID}
-	ch, err := s.store.Find(ctx, legacy, id)
-	if err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	if ch.Revision != revision {
-		return NotificationChannelResponse{}, ErrChannelConflict
-	}
-	if err = validateNotificationConfig(req.Type, req.Config); err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	ch.WorkspaceID = scope.WorkspaceID
-	ch.Name = strings.TrimSpace(req.Name)
-	ch.Type = req.Type
-	ch.Config = nil
-	ch.CreateReceipt = ""
-	ch.Enabled = false
-	if req.Enabled != nil {
-		ch.Enabled = *req.Enabled
-	}
-	ch.EncryptedConfig, err = s.seal(ch, req.Config)
-	if err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	ch.Revision++
-	ch.UpdatedAt = time.Now().UTC().Truncate(time.Millisecond)
-	if err = s.store.Swap(ctx, legacy, revision, ch); err != nil {
-		return NotificationChannelResponse{}, err
-	}
-	return channelDTO(ch), nil
+	return NotificationChannelResponse{}, ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) Test(ctx context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, key string) error {
-	if len(key) < 8 || len(key) > 128 {
-		return ErrChannelInvalid
-	}
-	event := &models.AlertEvent{RuleName: "Test Alert", RuleType: models.AlertRuleTypeCluster, Severity: models.AlertSeverityInfo, Message: "This is a test notification from KubeOrch", FiredAt: time.Now().UTC().Truncate(time.Millisecond)}
-	return s.deliver(ctx, scope, id, revision, "test:"+scope.UserID.Hex()+":"+key, event)
+	return ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) deliver(ctx context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, receipt string, event *models.AlertEvent) error {
-	// The Mongo claim serializes all servers against rotation, revocation and
-	// migration. Its 30-second lease outlives the hard 10-second HTTP deadline.
-	token := uuid.NewString()
-	digest := sha256.Sum256([]byte(receipt))
-	claimUntil := time.Now().Add(30 * time.Second)
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	ch, err := s.store.Claim(ctx, scope, id, revision, token, hex.EncodeToString(digest[:]), claimUntil)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = s.store.Release(cleanup, id, token)
-	}()
-	values, err := s.open(ch)
-	if err != nil {
-		return err
-	}
-	ch.Config = values
-	if err = validateNotificationConfig(ch.Type, values); err != nil {
-		return err
-	}
-	// A stalled goroutine may not start a send after its claim deadline.
-	if ctx.Err() != nil || !time.Now().Before(claimUntil.Add(-10*time.Second)) {
-		return ErrChannelConflict
-	}
-	if err = s.sender.dispatchToChannel(ctx, &ch, event); err != nil {
-		return ErrChannelDelivery
-	}
-	return nil
+	return ErrCredentialManagementRetired
 }
 func (s *NotificationChannelService) deliverLegacy(ctx context.Context, owner primitive.ObjectID, id primitive.ObjectID, event *models.AlertEvent) error {
 	return ErrAlertSourceUnauthorized
@@ -338,6 +181,9 @@ type automaticNotificationChannelStore interface {
 // consumes one event/channel/revision attempt. It intentionally has no retry,
 // and leaves configuration revision unchanged for later distinct source UIDs.
 func (s *NotificationChannelService) deliverAutomatic(parent context.Context, scope NotificationChannelScope, id primitive.ObjectID, revision int64, event *models.AlertEvent) error {
+	if err := currentCredentialConsumer(parent, s.Memberships, scope); err != nil {
+		return err
+	}
 	store, ok := s.store.(automaticNotificationChannelStore)
 	if !ok || scope.WorkspaceID.IsZero() || scope.UserID.IsZero() || event == nil || event.ID.IsZero() || s.sender == nil {
 		return ErrChannelDelivery
@@ -362,6 +208,12 @@ func (s *NotificationChannelService) deliverAutomatic(parent context.Context, sc
 	}()
 	if ch.ID != id || ch.WorkspaceID != scope.WorkspaceID || ch.Revision != revision || !ch.Enabled || ch.RevokedAt != nil {
 		return ErrChannelConflict
+	}
+	if err = s.validateConsumer(ch, scope, id, revision); err != nil {
+		return err
+	}
+	if err = currentCredentialConsumer(ctx, s.Memberships, scope); err != nil {
+		return err
 	}
 	values, err := s.open(ch)
 	if err != nil {
