@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KubeOrch/core/middleware"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/services"
@@ -60,6 +61,48 @@ func TestSecurityAuditAttemptFailurePreventsSecurityEffects(t *testing.T) {
 		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		require.NotContains(t, response.Body.String(), "PRIVATE_")
 	}
+}
+
+func TestSecurityAuditUnavailablePreservesUnauthenticatedProtected401(t *testing.T) {
+	store := &securityHandlerStore{reserveErr: errors.New("PRIVATE_STORAGE_ERROR")}
+	router := gin.New()
+	router.Use(SecurityAuditMiddleware(services.NewSecurityAuditService(store)))
+	called := false
+	router.GET("/v1/api/profile", middleware.AuthMiddleware(), func(c *gin.Context) {
+		called = true
+		c.JSON(http.StatusOK, gin.H{"profile": "PRIVATE_PROFILE"})
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/api/profile", nil))
+	require.Equal(t, http.StatusUnauthorized, response.Code)
+	require.False(t, called)
+	require.NotContains(t, response.Body.String(), "PRIVATE_")
+	require.Empty(t, store.events)
+}
+
+func TestSecurityAuditUnavailableStillFailsClosedForSuppliedProtectedCredential(t *testing.T) {
+	old := viper.Get("JWT_SECRET")
+	viper.Set("JWT_SECRET", "security-audit-auth-failure-fixture-key")
+	t.Cleanup(func() { viper.Set("JWT_SECRET", old) })
+	actor := primitive.NewObjectID()
+	token, err := services.GenerateJWTToken(actor, "private@example.test", models.RoleUser)
+	require.NoError(t, err)
+	store := &securityHandlerStore{reserveErr: errors.New("PRIVATE_STORAGE_ERROR")}
+	router := gin.New()
+	router.Use(SecurityAuditMiddleware(services.NewSecurityAuditService(store)))
+	called := false
+	router.GET("/v1/api/profile", middleware.AuthMiddleware(), func(c *gin.Context) {
+		called = true
+		c.JSON(http.StatusOK, gin.H{"profile": "PRIVATE_PROFILE"})
+	})
+	request := httptest.NewRequest(http.MethodGet, "/v1/api/profile", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.Equal(t, http.StatusServiceUnavailable, response.Code)
+	require.False(t, called)
+	require.NotContains(t, response.Body.String(), "PRIVATE_")
+	require.Empty(t, store.events)
 }
 
 func TestSecurityAuditCompletionFailureWithholdsCredentialsAndRedirect(t *testing.T) {

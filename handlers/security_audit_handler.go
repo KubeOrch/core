@@ -90,6 +90,13 @@ func SecurityAuditMiddleware(service *services.SecurityAuditService) gin.Handler
 		attempt, err := service.Begin(ctx, op.action, api.RequestID(c), actor)
 		cancel()
 		if err != nil {
+			// Preserve the established auth boundary for a request that carries no
+			// credential. The downstream AuthMiddleware will produce its normal 401;
+			// a supplied credential still fails closed with 503 before any handler.
+			if op.protected && strings.TrimSpace(c.GetHeader("Authorization")) == "" && c.Query("token") == "" {
+				c.Next()
+				return
+			}
 			api.AbortProblem(c, 503, "security_audit_unavailable", "Security evidence unavailable", "The action was not started because its security evidence capacity or storage is unavailable.")
 			return
 		}
