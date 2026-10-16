@@ -25,7 +25,7 @@ func roleTestRouter(role *models.MembershipRole, method, path string, called *in
 func TestRoleMiddlewareViewerCannotMutateAnyScopedDomain(t *testing.T) {
 	role := models.MembershipRoleViewer
 	for key, scope := range workspaceOperationScopes {
-		if scope == "workflows:legacy" || scope == "direct-clusters:legacy" || scope == "inbox:self" || scope == "tokens:manage-self" || scope == "audit:read" || scope[len(scope)-5:] == ":read" {
+		if scope == "registries:legacy" || scope == "notifications:legacy" || scope == "workflows:legacy" || scope == "direct-clusters:legacy" || scope == "inbox:self" || scope == "tokens:manage-self" || scope == "audit:read" || scope[len(scope)-5:] == ":read" {
 			continue
 		}
 		method, path := splitRoleTestKey(key)
@@ -35,6 +35,23 @@ func TestRoleMiddlewareViewerCannotMutateAnyScopedDomain(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequest(method, fillRoleTestPath(path), nil))
 		require.Equal(t, 403, w.Code, key)
 		require.Zero(t, calls, key)
+	}
+}
+
+func TestRoleMiddlewareViewerCanReviewAndArchiveOwnLegacyCredentials(t *testing.T) {
+	role := models.MembershipRoleViewer
+	for _, family := range []string{"registry-credentials", "notification-destinations"} {
+		for _, operation := range []struct{ method, suffix string }{
+			{"GET", "/legacy"}, {"POST", "/legacy/:id/archive"},
+		} {
+			calls := 0
+			path := "/v1/api/workspaces/:workspaceId/" + family + operation.suffix
+			router := roleTestRouter(&role, operation.method, path, &calls)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(operation.method, fillRoleTestPath(path), nil))
+			require.Equal(t, 204, response.Code)
+			require.Equal(t, 1, calls)
+		}
 	}
 }
 func TestRoleMiddlewareOperatorAndCompatibilityMember(t *testing.T) {
