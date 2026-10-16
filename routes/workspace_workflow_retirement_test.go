@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,8 +43,16 @@ func TestRetiredWorkspaceWorkflowRoutesBeforeLookupBodyAndAudit(t *testing.T) {
 				response := httptest.NewRecorder()
 				require.NotPanics(t, func() { r.ServeHTTP(response, request) })
 				require.Equal(t, http.StatusGone, response.Code)
-				require.Contains(t, response.Body.String(), "legacy_workflow_surface_retired")
-				require.NotContains(t, response.Body.String(), "malformed-workflow")
+				var problem struct {
+					Code, Title, Detail, Instance string
+				}
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+				require.Equal(t, "legacy_workflow_surface_retired", problem.Code)
+				require.Equal(t, "Use current workspace workflow definitions", problem.Title)
+				require.Empty(t, problem.Detail)
+				// Problem.instance identifies the caller's request path. It does
+				// not indicate that a parent existed or was looked up.
+				require.Equal(t, path, problem.Instance)
 			})
 		}
 	}
