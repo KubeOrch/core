@@ -57,7 +57,7 @@ func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
 		c.Next()
 	})
 	repo := repositories.NewWorkspaceRepository()
-	g := r.Group("/v1/api/workspaces/:workspaceId/workflows", middleware.WorkspaceAuthorizationMiddleware(repo), middleware.WorkspaceRoleMiddleware(), middleware.ResourceScopeMiddleware(nil), middleware.SessionIdentityOnly())
+	g := r.Group("/v1/api/workspaces/:workspaceId/workflow-definitions", middleware.WorkspaceAuthorizationMiddleware(repo), middleware.WorkspaceRoleMiddleware(), middleware.ResourceScopeMiddleware(nil), middleware.SessionIdentityOnly())
 	h := &WorkspaceWorkflowHandler{Service: services.NewWorkspaceWorkflowService()}
 	audit := services.NewAuditEventService(repositories.NewAuditEventRepository())
 	g.POST("", AuditedWorkflowMutation(audit, "workflow.created", h.Create))
@@ -83,7 +83,7 @@ func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
 		require.Equal(t, want, rec.Code, rec.Body.String())
 		return rec
 	}
-	base := "/v1/api/workspaces/" + w.Hex() + "/workflows"
+	base := "/v1/api/workspaces/" + w.Hex() + "/workflow-definitions"
 	create := `{"name":"fixture","description":"saved only","environmentId":"` + e.Hex() + `","namespace":"allowed"}`
 	request(http.MethodPost, base, create, uuid.NewString(), "", 428)
 	key := uuid.NewString()
@@ -101,7 +101,7 @@ func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
 	request(http.MethodPost, base+"/"+id+"/versions", `{"name":"version"}`, uuid.NewString(), "1", 201)
 	request(http.MethodGet, base+"/"+id+"/runs", "", "", "", 409)
 	request(http.MethodPost, base+"/"+id+"/run", `{}`, "", "", 409)
-	request(http.MethodGet, "/v1/api/workspaces/"+other.Hex()+"/workflows/"+id, "", "", "", 404)
+	request(http.MethodGet, "/v1/api/workspaces/"+other.Hex()+"/workflow-definitions/"+id, "", "", "", 404)
 	actor = viewer
 	request(http.MethodGet, base+"/"+id, "", "", "", 200)
 	request(http.MethodGet, base+"/"+id+"/versions", "", "", "", 200)
@@ -114,7 +114,7 @@ func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
 
 func TestWorkspaceWorkflowStrictBodies(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, body := range []string{`{}  {"trailing":true}`, `{}xxxxxxxxxxxxxxxxxxxx`, `[]`, `null`, `{"name":"a","name":"b"}`, `{"nodes":[{"data":{"x":1,"x":2}}]}`, strings.Repeat("[", 34) + strings.Repeat("]", 34)} {
+	for _, body := range []string{`{}  {"trailing":true}`, `{}xxxxxxxxxxxxxxxxxxxx`, `[]`, `null`, `{"name":"a","name":"b"}`, `{"name":"a","Name":"b"}`, `{"nodes":[{"ID":"a"}]}`, `{"nodes":[{"id":"a","position":{"X":1}}]}`, `{"edges":[{"Source":"a"}]}`, `{"nodes":[{"data":{"x":1,"x":2}}]}`, strings.Repeat("[", 34) + strings.Repeat("]", 34)} {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest("POST", "/", bytes.NewBufferString(body))
@@ -125,4 +125,14 @@ func TestWorkspaceWorkflowStrictBodies(t *testing.T) {
 			require.False(t, workflowBody(c, &v), body)
 		}
 	}
+	// Configuration keys are authored, case-sensitive data; strict structural
+	// keys must not accidentally collapse them or strip their values.
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"nodes":[{"id":"config","type":"configmap","position":{"x":0,"y":0},"data":{"namespace":"allowed","data":{"key":"lower","Key":"upper"}}}],"edges":[]}`))
+	var req models.UpdateWorkspaceWorkflowRequest
+	require.True(t, workflowBody(c, &req))
+	clean, _, err := services.NormalizeWorkspaceWorkflowGraph(*req.Nodes, *req.Edges, "allowed")
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"key": "lower", "Key": "upper"}, clean[0].Data["data"])
 }

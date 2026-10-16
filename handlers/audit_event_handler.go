@@ -123,11 +123,15 @@ func AuditedMutation(recorder services.AuditRecorder, action string, handler gin
 	return auditedMutationWithLimit(recorder, action, handler, maxAuditResponseBytes)
 }
 
-// Scoped workflows have a 12 MiB aggregate BSON budget. Restore returns both
-// definition and snapshot graphs; retain a bounded response budget that can
-// accommodate both, including JSON encoding overhead, before recording success.
+// Scoped workflows have a 12 MiB aggregate BSON budget. A history page can
+// include 50 snapshots. JSON can encode each stored string byte as six bytes
+// (control characters and HTML escaping), so allow that bounded expansion plus
+// envelope overhead. This budget applies only to the finite workflow family;
+// ordinary audited responses retain their independent 1 MiB limit.
+const maxWorkflowAuditResponseBytes = 80 << 20
+
 func AuditedWorkflowMutation(recorder services.AuditRecorder, action string, handler gin.HandlerFunc) gin.HandlerFunc {
-	return auditedMutationWithLimit(recorder, action, handler, 32<<20)
+	return auditedMutationWithLimit(recorder, action, handler, maxWorkflowAuditResponseBytes)
 }
 
 func auditedMutationWithLimit(recorder services.AuditRecorder, action string, handler gin.HandlerFunc, responseLimit int) gin.HandlerFunc {

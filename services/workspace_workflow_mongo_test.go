@@ -242,7 +242,7 @@ func TestWorkspaceWorkflowMongoAuthorityHistoryAndLegacy(t *testing.T) {
 	_, _, err = s.Update(ctx, a, row.ID, models.UpdateWorkspaceWorkflowRequest{Name: &name}, uuid.NewString(), 511, false)
 	require.ErrorIs(t, err, ErrWorkflowSizeLimit)
 	terminalKey := uuid.NewString()
-	terminal, _, err = s.Update(ctx, a, row.ID, models.UpdateWorkspaceWorkflowRequest{}, terminalKey, 511, true)
+	terminal, _, err := s.Update(ctx, a, row.ID, models.UpdateWorkspaceWorkflowRequest{}, terminalKey, 511, true)
 	require.NoError(t, err)
 	require.EqualValues(t, 512, terminal.Revision)
 	require.False(t, terminal.CanEdit)

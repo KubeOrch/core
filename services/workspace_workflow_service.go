@@ -281,7 +281,7 @@ func workflowResponse(row models.WorkspaceWorkflowDocument, a ImportAccess) mode
 }
 func workflowOperation(a ImportAccess, key, op string, id primitive.ObjectID, expected int64, payload any) (models.WorkspaceWorkflowReceipt, error) {
 	parsed, err := uuid.Parse(key)
-	if err != nil || parsed.String() != key || expected < 0 || expected > models.WorkspaceWorkflowReceiptLimit {
+	if err != nil || parsed == uuid.Nil || parsed.String() != key || expected < 0 || expected > models.WorkspaceWorkflowReceiptLimit {
 		return models.WorkspaceWorkflowReceipt{}, ErrWorkflowInvalid
 	}
 	return models.WorkspaceWorkflowReceipt{Key: importHash(key), Digest: importHash(struct {

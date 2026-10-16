@@ -13,8 +13,10 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"io"
 	"net/http"
+	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -88,6 +90,51 @@ func workflowUniqueJSON(d *json.Decoder, depth int) bool {
 	}
 	return false
 }
+
+// encoding/json accepts case-insensitive struct field names. Saved-definition
+// requests instead use the exact documented keys, including nodes and positions;
+// authored maps keep their case-sensitive keys for the positive graph validator.
+func workflowExactJSON(raw json.RawMessage, shape reflect.Type) bool {
+	if shape == nil {
+		return false
+	}
+	for shape.Kind() == reflect.Pointer {
+		shape = shape.Elem()
+	}
+	switch shape.Kind() {
+	case reflect.Struct:
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			return false
+		}
+		allowed := map[string]reflect.Type{}
+		for i := 0; i < shape.NumField(); i++ {
+			field := shape.Field(i)
+			name := strings.Split(field.Tag.Get("json"), ",")[0]
+			if field.IsExported() && name != "-" && name != "" {
+				allowed[name] = field.Type
+			}
+		}
+		for name, value := range fields {
+			field, ok := allowed[name]
+			if !ok || !workflowExactJSON(value, field) {
+				return false
+			}
+		}
+	case reflect.Slice:
+		var values []json.RawMessage
+		if json.Unmarshal(raw, &values) != nil {
+			return false
+		}
+		for _, value := range values {
+			if !workflowExactJSON(value, shape.Elem()) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func workflowBody(c *gin.Context, out any) bool {
 	if len(c.Request.URL.Query()) != 0 {
 		workflowError(c, services.ErrWorkflowInvalid)
@@ -111,6 +158,10 @@ func workflowBody(c *gin.Context, out any) bool {
 		return false
 	}
 	if _, err = unique.Token(); err != io.EOF {
+		workflowError(c, services.ErrWorkflowInvalid)
+		return false
+	}
+	if !workflowExactJSON(raw, reflect.TypeOf(out)) {
 		workflowError(c, services.ErrWorkflowInvalid)
 		return false
 	}

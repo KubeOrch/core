@@ -4396,123 +4396,229 @@ paths:
 
   /api/workflows:
     get:
-      tags: [Workflows]
+      tags:
+      - Workflows
       summary: List all workflows for the authenticated user
       operationId: listWorkflows
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [workflows:read]
+      x-kubeorch-required-scopes:
+      - workflows:read
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            default: 1
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 20
+      - name: page
+        in: query
+        schema:
+          type: integer
+          default: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 20
       responses:
-        "200":
+        '200':
           description: Paginated list of workflows
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
     post:
-      tags: [Workflows]
+      tags:
+      - Workflows
       summary: Create a new workflow
       operationId: createWorkflow
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [workflows:write]
+      x-kubeorch-required-scopes:
+      - workflows:write
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name]
+              required:
+              - name
               properties:
                 name:
                   type: string
                 description:
                   type: string
       responses:
-        "201":
+        '201':
           description: Workflow created
-
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
   /api/workflows/{id}:
     get:
-      tags: [Workflows]
+      tags:
+      - Workflows
       summary: Get a specific workflow
       operationId: getWorkflow
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [workflows:read]
+      x-kubeorch-required-scopes:
+      - workflows:read
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/WorkflowId"
+      - $ref: '#/components/parameters/WorkflowId'
       responses:
-        "200":
+        '200':
           description: Workflow details
-        "404":
+        '404':
           description: Workflow not found
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
     put:
-      tags: [Workflows]
+      tags:
+      - Workflows
       summary: Update workflow metadata
       operationId: updateWorkflow
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [workflows:write]
+      x-kubeorch-required-scopes:
+      - workflows:write
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/WorkflowId"
+      - $ref: '#/components/parameters/WorkflowId'
       responses:
-        "200":
+        '200':
           description: Workflow updated
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
     delete:
-      tags: [Workflows]
+      tags:
+      - Workflows
       summary: Delete a workflow
       operationId: deleteWorkflow
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [workflows:write]
+      x-kubeorch-required-scopes:
+      - workflows:write
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/WorkflowId"
+      - $ref: '#/components/parameters/WorkflowId'
       responses:
-        "200":
+        '200':
           description: Workflow deleted
-
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
   /api/workflows/{id}/run:
     post:
-      tags: [Workflows]
+      tags:
+      - Workflows
       summary: Execute the workflow
       operationId: runWorkflow
       deprecated: true
       x-kubeorch-deprecated-at: '2026-10-15'
       x-kubeorch-sunset-at: '2026-10-15'
-      x-kubeorch-deprecation-reason: Direct execution is retired before workflow snapshots or run writes.
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [workflows:execute]
+      x-kubeorch-required-scopes:
+      - workflows:execute
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/WorkflowId"
+      - $ref: '#/components/parameters/WorkflowId'
       responses:
-        "200":
+        '200':
           description: Workflow execution started
-        "410":
-          description: Legacy direct execution retired before any lookup, snapshot or run write.
-
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
   /api/clusters:
     get:
       tags:
@@ -4739,18 +4845,36 @@ paths:
 
   /api/dashboard/stats:
     get:
-      tags: [Dashboard]
+      tags:
+      - Dashboard
       summary: Get dashboard statistics
       operationId: getDashboardStats
       x-stability-level: beta
       x-kubeorch-workspace-boundary: legacy-user
-      x-kubeorch-required-scopes: [dashboard:read]
+      x-kubeorch-required-scopes:
+      - dashboard:read
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
+        '200':
           description: Dashboard stats
-
+        '410':
+          description: Personal workflow authority and global projections retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow data, execution, global projections and streams are retired;
+        use explicit workspace workflow-definitions for saved intent only.
+      description: 'Retired in every deployment mode before body parsing, personal graph/history, dashboard/search
+        lookup, leases, streams or persistence. Community sessions receive 410 legacy_workflow_surface_retired (the
+        previously retired direct-run operation retains legacy_direct_surface_retired); Hosted outer middleware retains
+        its finite 403 unavailable response. Historical request and success schemas are retained for contract compatibility
+        and do not advertise current behavior. Use /workspaces/{workspaceId}/workflow-definitions for saved intent;
+        execution, logs and live status remain unavailable. '
   /api/workspaces/{workspaceId}/api-tokens:
     get:
       tags: [Workspaces]
@@ -5457,15 +5581,13 @@ paths:
       - Workflows
       operationId: listWorkspaceWorkflows
       summary: List workspace workflow definitions
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -5476,27 +5598,9 @@ paths:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
-      - in: query
-        name: limit
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 50
-          default: 20
-      - in: query
-        name: cursor
-        schema:
-          type: string
-          maxLength: 2048
-        description: Five-minute purpose-signed keyset cursor bound to current actor, exact membership/grants, workspace,
-          limit and family.
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkspaceWorkflowListV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5511,209 +5615,39 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
     post:
       tags:
       - Workflows
       operationId: createWorkspaceWorkflow
       summary: Create a detached workspace workflow
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
-      x-kubeorch-session-only: true
-      security:
-      - bearerAuth: []
-      parameters:
-      - $ref: '#/components/parameters/WorkspaceId'
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                name:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-                description:
-                  type: string
-                  maxLength: 8192
-                environmentId:
-                  type: string
-                  pattern: ^[0-9a-f]{24}$
-                namespace:
-                  type: string
-                  minLength: 1
-                  maxLength: 63
-                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-              required:
-              - name
-              - environmentId
-              - namespace
-      responses:
-        '201':
-          description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
-        '400':
-          $ref: '#/components/responses/APIError'
-        '401':
-          $ref: '#/components/responses/APIError'
-        '403':
-          $ref: '#/components/responses/APIError'
-        '404':
-          $ref: '#/components/responses/APIError'
-        '409':
-          $ref: '#/components/responses/APIError'
-        '500':
-          $ref: '#/components/responses/APIError'
-        '503':
-          $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
-  /api/workspaces/{workspaceId}/workflows/legacy:
-    get:
-      tags:
-      - Workflows
-      operationId: listOwnedLegacyWorkflowsForMigration
-      summary: List bounded original-owner workflow metadata
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any role can preview/archive
-        its own unassigned rows or unattributed rows already assigned to this exact workspace. Other assigned workspaces
-        are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership, explicit environmentId/namespace
-        and a fresh supported graph; SAME ID starts fresh history and erases old parent graph/runtime metadata. Old
-        separate history/run rows are never exposed/copied. Existing operation/read leases, pending migration, running
-        runs or conflicting child ownership remain quarantined; no automatic lease clearing or inferred attribution.
-        Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
-      x-stability-level: beta
-      x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes:
-      - workflows:legacy
       x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
-      - in: query
-        name: limit
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 50
-          default: 20
-      - in: query
-        name: cursor
-        schema:
-          type: string
-          maxLength: 2048
-        description: Five-minute purpose-signed keyset cursor bound to current actor, exact membership/grants, workspace,
-          limit and family.
-      responses:
-        '200':
-          description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LegacyWorkflowListV2'
-        '400':
-          $ref: '#/components/responses/APIError'
-        '401':
-          $ref: '#/components/responses/APIError'
-        '403':
-          $ref: '#/components/responses/APIError'
-        '404':
-          $ref: '#/components/responses/APIError'
-        '409':
-          $ref: '#/components/responses/APIError'
-        '500':
-          $ref: '#/components/responses/APIError'
-        '503':
-          $ref: '#/components/responses/APIError'
-  /api/workspaces/{workspaceId}/workflows/migrate:
-    post:
-      tags:
-      - Workflows
-      operationId: migrateWorkspaceWorkflow
-      summary: Replace an original-owner workflow with explicitly fresh attributed intent
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any role can preview/archive
-        its own unassigned rows or unattributed rows already assigned to this exact workspace. Other assigned workspaces
-        are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership, explicit environmentId/namespace
-        and a fresh supported graph; SAME ID starts fresh history and erases old parent graph/runtime metadata. Old
-        separate history/run rows are never exposed/copied. Existing operation/read leases, pending migration, running
-        runs or conflicting child ownership remain quarantined; no automatic lease clearing or inferred attribution.
-        Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
-      x-stability-level: beta
-      x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes:
-      - workflows:write
-      x-kubeorch-idempotency: required
-      x-kubeorch-session-only: true
-      security:
-      - bearerAuth: []
-      parameters:
-      - $ref: '#/components/parameters/WorkspaceId'
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -5721,59 +5655,18 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              required:
+              - name
               properties:
-                workflow_id:
-                  type: string
-                  pattern: ^[0-9a-f]{24}$
                 name:
                   type: string
                   minLength: 1
                   maxLength: 200
                 description:
                   type: string
-                  maxLength: 8192
-                environmentId:
-                  type: string
-                  pattern: ^[0-9a-f]{24}$
-                namespace:
-                  type: string
-                  minLength: 1
-                  maxLength: 63
-                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-                nodes:
-                  type: array
-                  maxItems: 128
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
-                edges:
-                  type: array
-                  maxItems: 256
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
-              required:
-              - workflow_id
-              - name
-              - environmentId
-              - namespace
-              - nodes
-              - edges
       responses:
-        '200':
+        '201':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5788,25 +5681,151 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
+  /api/workspaces/{workspaceId}/workflows/legacy:
+    get:
+      tags:
+      - Workflows
+      operationId: listOwnedLegacyWorkflowsForMigration
+      summary: List original-owner Community workflows and pending same-target migrations
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Migration
+        requires owner/admin target membership plus original legacy ownership. No target is inferred. Pending migrations
+        stay hidden from both APIs and can only resume to the same target. Close legacy SSE streams and finish active
+        runs before migration. No Kubernetes resources are deleted.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
           $ref: '#/components/responses/APIError'
-        '413':
+        '401':
           $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
+  /api/workspaces/{workspaceId}/workflows/migrate:
+    post:
+      tags:
+      - Workflows
+      operationId: migrateWorkspaceWorkflow
+      summary: Explicitly migrate an owned Community workflow
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Migration
+        requires owner/admin target membership plus original legacy ownership. No target is inferred. Pending migrations
+        stay hidden from both APIs and can only resume to the same target. Close legacy SSE streams and finish active
+        runs before migration. No Kubernetes resources are deleted.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - workflow_id
+              properties:
+                workflow_id:
+                  type: string
+                  pattern: ^[a-fA-F0-9]{24}$
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}:
     get:
       tags:
       - Workflows
       operationId: getWorkspaceWorkflow
       summary: Read a workspace workflow
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -5825,10 +5844,6 @@ paths:
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkspaceWorkflowV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5843,25 +5858,34 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
     put:
       tags:
       - Workflows
       operationId: updateWorkspaceWorkflow
       summary: Update a workspace workflow
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5872,15 +5896,6 @@ paths:
         required: true
         schema:
           type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -5895,40 +5910,60 @@ paths:
                   maxLength: 200
                 description:
                   type: string
-                  maxLength: 8192
+                nodes:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - type
+                    - position
+                    - data
+                    properties:
+                      id:
+                        type: string
+                      type:
+                        type: string
+                      position:
+                        type: object
+                        properties:
+                          x:
+                            type: number
+                          y:
+                            type: number
+                      data:
+                        type: object
+                        additionalProperties: true
+                edges:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - source
+                    - target
+                    properties:
+                      id:
+                        type: string
+                      source:
+                        type: string
+                      target:
+                        type: string
+                      sourceHandle:
+                        type: string
+                      targetHandle:
+                        type: string
+                      type:
+                        type: string
                 status:
                   type: string
                   enum:
                   - draft
                   - published
                   - archived
-                nodes:
-                  type: array
-                  maxItems: 128
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
-                edges:
-                  type: array
-                  maxItems: 256
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -5943,29 +5978,34 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
     delete:
       tags:
       - Workflows
       operationId: deleteWorkspaceWorkflow
       summary: Soft delete a workspace workflow definition
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -5976,32 +6016,9 @@ paths:
         required: true
         schema:
           type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6016,30 +6033,35 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/clone:
     post:
       tags:
       - Workflows
       operationId: cloneWorkspaceWorkflow
       summary: Clone a workspace definition
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6050,15 +6072,6 @@ paths:
         required: true
         schema:
           type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -6076,20 +6089,6 @@ paths:
       responses:
         '201':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6104,30 +6103,35 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/save:
     post:
       tags:
       - Workflows
       operationId: saveWorkspaceWorkflow
       summary: Save a workspace graph without cluster mutations
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6138,15 +6142,6 @@ paths:
         required: true
         schema:
           type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -6161,40 +6156,60 @@ paths:
                   maxLength: 200
                 description:
                   type: string
-                  maxLength: 8192
+                nodes:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - type
+                    - position
+                    - data
+                    properties:
+                      id:
+                        type: string
+                      type:
+                        type: string
+                      position:
+                        type: object
+                        properties:
+                          x:
+                            type: number
+                          y:
+                            type: number
+                      data:
+                        type: object
+                        additionalProperties: true
+                edges:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - source
+                    - target
+                    properties:
+                      id:
+                        type: string
+                      source:
+                        type: string
+                      target:
+                        type: string
+                      sourceHandle:
+                        type: string
+                      targetHandle:
+                        type: string
+                      type:
+                        type: string
                 status:
                   type: string
                   enum:
                   - draft
                   - published
                   - archived
-                nodes:
-                  type: array
-                  maxItems: 128
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
-                edges:
-                  type: array
-                  maxItems: 256
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6209,30 +6224,35 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/status:
     put:
       tags:
       - Workflows
       operationId: changeWorkspaceWorkflowStatus
       summary: Publish or archive a definition without cluster mutations
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6243,15 +6263,6 @@ paths:
         required: true
         schema:
           type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -6266,40 +6277,60 @@ paths:
                   maxLength: 200
                 description:
                   type: string
-                  maxLength: 8192
+                nodes:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - type
+                    - position
+                    - data
+                    properties:
+                      id:
+                        type: string
+                      type:
+                        type: string
+                      position:
+                        type: object
+                        properties:
+                          x:
+                            type: number
+                          y:
+                            type: number
+                      data:
+                        type: object
+                        additionalProperties: true
+                edges:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                    - id
+                    - source
+                    - target
+                    properties:
+                      id:
+                        type: string
+                      source:
+                        type: string
+                      target:
+                        type: string
+                      sourceHandle:
+                        type: string
+                      targetHandle:
+                        type: string
+                      type:
+                        type: string
                 status:
                   type: string
                   enum:
                   - draft
                   - published
                   - archived
-                nodes:
-                  type: array
-                  maxItems: 128
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
-                edges:
-                  type: array
-                  maxItems: 256
-                  items:
-                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6314,28 +6345,30 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/runs:
     get:
       tags:
       - Workflows
       operationId: listWorkspaceWorkflowRuns
-      summary: Unavailable workflow runtime operation
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
-        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
-        created.
+      summary: Read workspace-isolated historical runs
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6352,6 +6385,8 @@ paths:
         schema:
           type: string
       responses:
+        '200':
+          description: Authorized workspace workflow response
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6366,24 +6401,31 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/run:
     post:
       tags:
       - Workflows
       operationId: runWorkspaceWorkflow
-      summary: Unavailable workflow runtime operation
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
-        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
-        created.
+      summary: Workspace cluster binding required
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns workspace_cluster_migration_required
+        until cluster/environment/namespace authorization is implemented; no legacy executor or watch is started.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6414,24 +6456,31 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/status/stream:
     get:
       tags:
       - Workflows
       operationId: streamWorkspaceWorkflowStatus
-      summary: Unavailable workflow runtime operation
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
-        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
-        created.
+      summary: Workspace cluster binding required
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns workspace_cluster_migration_required
+        until cluster/environment/namespace authorization is implemented; no legacy executor or watch is started.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6462,24 +6511,31 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/nodes/{nodeId}/diagnostics:
     get:
       tags:
       - Workflows
       operationId: diagnoseWorkspaceWorkflowNode
-      summary: Unavailable workflow runtime operation
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
-        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
-        created.
+      summary: Workspace cluster binding required
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns workspace_cluster_migration_required
+        until cluster/environment/namespace authorization is implemented; no legacy executor or watch is started.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6515,24 +6571,31 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/nodes/{nodeId}/fix-template/{fixType}:
     get:
       tags:
       - Workflows
       operationId: getWorkspaceWorkflowFixTemplate
-      summary: Unavailable workflow runtime operation
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
-        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
-        created.
+      summary: Workspace cluster binding required
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns workspace_cluster_migration_required
+        until cluster/environment/namespace authorization is implemented; no legacy executor or watch is started.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6573,24 +6636,31 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/nodes/{nodeId}/fix:
     post:
       tags:
       - Workflows
       operationId: fixWorkspaceWorkflowNode
-      summary: Unavailable workflow runtime operation
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
-        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
-        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
-        created.
+      summary: Workspace cluster binding required
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB. Returns workspace_cluster_migration_required
+        until cluster/environment/namespace authorization is implemented; no legacy executor or watch is started.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6626,21 +6696,30 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/versions:
     get:
       tags:
       - Workflows
       operationId: listWorkspaceWorkflowVersions
       summary: Read atomic workflow snapshots
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6673,29 +6752,6 @@ paths:
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  versions:
-                    type: array
-                    maxItems: 50
-                    items:
-                      $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
-                  total:
-                    type: integer
-                    minimum: 1
-                    maximum: 100
-                  page:
-                    type: integer
-                    minimum: 1
-                    maximum: 100
-                  limit:
-                    type: integer
-                    minimum: 1
-                    maximum: 50
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6710,25 +6766,34 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
     post:
       tags:
       - Workflows
       operationId: createWorkspaceWorkflowVersion
       summary: Create an atomic workflow snapshot
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6739,15 +6804,6 @@ paths:
         required: true
         schema:
           type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -6765,22 +6821,6 @@ paths:
       responses:
         '201':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
-                  version:
-                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6795,25 +6835,30 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/versions/{version}:
     get:
       tags:
       - Workflows
       operationId: getWorkspaceWorkflowVersion
       summary: Read one authorized workflow snapshot
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -6838,10 +6883,6 @@ paths:
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6856,25 +6897,34 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
     put:
       tags:
       - Workflows
       operationId: updateWorkspaceWorkflowVersion
       summary: Update snapshot metadata
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6891,15 +6941,6 @@ paths:
         schema:
           type: integer
           minimum: 1
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       requestBody:
         required: true
         content:
@@ -6917,22 +6958,6 @@ paths:
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
-                  version:
-                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -6947,30 +6972,35 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/versions/{version}/restore:
     post:
       tags:
       - Workflows
       operationId: restoreWorkspaceWorkflowVersion
       summary: Restore a snapshot and create a new atomic version
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
       - workflows:write
-      x-kubeorch-idempotency: required
+      x-kubeorch-idempotency: not-applicable
       x-kubeorch-session-only: true
       security:
       - bearerAuth: []
@@ -6987,34 +7017,9 @@ paths:
         schema:
           type: integer
           minimum: 1
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
       responses:
         '200':
           description: Authorized workspace workflow response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  id:
-                    type: string
-                    pattern: ^[0-9a-f]{24}$
-                  workflow:
-                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
-                  message:
-                    type: string
-                    maxLength: 8192
-                  version:
-                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
         '400':
           $ref: '#/components/responses/APIError'
         '401':
@@ -7029,25 +7034,30 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/workflows/{id}/versions/compare:
     get:
       tags:
       - Workflows
       operationId: compareWorkspaceWorkflowVersions
       summary: Compare authorized workspace versions
-      description: Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
-        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
-        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
-        may edit within current grants. Exact current membership is serialized with membership edits by the shared
-        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
-        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
-        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
-        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
-        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      description: Retired in every deployment mode. Authenticated sessions receive 410 legacy_workflow_surface_retired
+        before workspace lookup, request-body access, graph/history access, audit, leases or streams. API tokens remain
+        unavailable. Historical request and success schemas are retained for contract compatibility and do not advertise
+        current behavior. Use /workflow-definitions. Interactive session required; API tokens cannot access workflow
+        operations. Canonical workspace membership and role are checked on each request. Workspace-assigned records
+        are inaccessible to Community legacy APIs. Definitions are detached from legacy clusters. Version history
+        is limited to 100 snapshots and the aggregate document to 12 MiB; requests are limited to 1 MiB.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes:
@@ -7092,73 +7102,17 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
-  /api/workspaces/{workspaceId}/workflows/legacy/{id}/archive:
-    post:
-      tags:
-      - Workflows
-      operationId: archiveOwnedLegacyWorkflow
-      summary: Permanently archive original-owner unattributed workflow payload
-      description: Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any
-        role can preview/archive its own unassigned rows or unattributed rows already assigned to this exact workspace.
-        Other assigned workspaces are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership,
-        explicit environmentId/namespace and a fresh supported graph; SAME ID starts fresh history and erases old
-        parent graph/runtime metadata. Old separate history/run rows are never exposed/copied. Existing operation/read
-        leases, pending migration, running runs or conflicting child ownership remain quarantined; no automatic lease
-        clearing or inferred attribution. Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
-      x-stability-level: beta
-      x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes:
-      - workflows:legacy
-      x-kubeorch-idempotency: required
-      x-kubeorch-session-only: true
-      security:
-      - bearerAuth: []
-      parameters:
-      - $ref: '#/components/parameters/WorkspaceId'
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - in: header
-        name: If-Match
-        required: true
-        schema:
-          type: string
-          pattern: ^(0|[1-9][0-9]*)$
-        description: Current public revision; 0 for create/fresh legacy replacement. Exact retry retains key, body
-          and revision.
-      responses:
-        '200':
-          description: Authorized workspace workflow response
+        '410':
+          description: Workflow operation retired; use the explicit workspace workflow-definitions contract
           content:
-            application/json:
+            application/problem+json:
               schema:
-                type: object
-                additionalProperties: false
-                properties:
-                  workflow:
-                    $ref: '#/components/schemas/LegacyWorkflowMetadataV2'
-        '400':
-          $ref: '#/components/responses/APIError'
-        '401':
-          $ref: '#/components/responses/APIError'
-        '403':
-          $ref: '#/components/responses/APIError'
-        '404':
-          $ref: '#/components/responses/APIError'
-        '409':
-          $ref: '#/components/responses/APIError'
-        '500':
-          $ref: '#/components/responses/APIError'
-        '503':
-          $ref: '#/components/responses/APIError'
-        '428':
-          $ref: '#/components/responses/APIError'
-        '413':
-          $ref: '#/components/responses/APIError'
-
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Unattributed workflow contracts are retired; use the schema-v2 workspace workflow-definitions
+        operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/notification-channels:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -7677,6 +7631,1689 @@ paths:
         "502": { $ref: "#/components/responses/APIError" }
         "503": { $ref: "#/components/responses/APIError" }
 
+  /api/workspaces/{workspaceId}/workflow-definitions:
+    get:
+      tags:
+      - Workflows
+      operationId: listWorkspaceWorkflowsV2
+      summary: List workspace workflow definitions
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          maxLength: 2048
+        description: Five-minute purpose-signed keyset cursor bound to current actor, exact membership/grants, workspace,
+          limit and family.
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceWorkflowListV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Workflows
+      operationId: createWorkspaceWorkflowV2
+      summary: Create a detached workspace workflow
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                environmentId:
+                  type: string
+                  pattern: ^[0-9a-f]{24}$
+                namespace:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+              required:
+              - name
+              - environmentId
+              - namespace
+      responses:
+        '201':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/legacy:
+    get:
+      tags:
+      - Workflows
+      operationId: listOwnedLegacyWorkflowsForMigrationV2
+      summary: List bounded original-owner workflow metadata
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any role can preview/archive
+        its own unassigned rows or unattributed rows already assigned to this exact workspace. Other assigned workspaces
+        are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership, explicit environmentId/namespace
+        and a fresh supported graph; SAME ID starts fresh history and erases old parent graph/runtime metadata. Old
+        separate history/run rows are never exposed/copied. Existing operation/read leases, pending migration, running
+        runs or conflicting child ownership remain quarantined; no automatic lease clearing or inferred attribution.
+        Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:legacy
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          maxLength: 2048
+        description: Five-minute purpose-signed keyset cursor bound to current actor, exact membership/grants, workspace,
+          limit and family.
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyWorkflowListV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/migrate:
+    post:
+      tags:
+      - Workflows
+      operationId: migrateWorkspaceWorkflowV2
+      summary: Replace an original-owner workflow with explicitly fresh attributed intent
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any role can preview/archive
+        its own unassigned rows or unattributed rows already assigned to this exact workspace. Other assigned workspaces
+        are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership, explicit environmentId/namespace
+        and a fresh supported graph; SAME ID starts fresh history and erases old parent graph/runtime metadata. Old
+        separate history/run rows are never exposed/copied. Existing operation/read leases, pending migration, running
+        runs or conflicting child ownership remain quarantined; no automatic lease clearing or inferred attribution.
+        Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                workflow_id:
+                  type: string
+                  pattern: ^[0-9a-f]{24}$
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                environmentId:
+                  type: string
+                  pattern: ^[0-9a-f]{24}$
+                namespace:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+              required:
+              - workflow_id
+              - name
+              - environmentId
+              - namespace
+              - nodes
+              - edges
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}:
+    get:
+      tags:
+      - Workflows
+      operationId: getWorkspaceWorkflowV2
+      summary: Read a workspace workflow
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceWorkflowV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    put:
+      tags:
+      - Workflows
+      operationId: updateWorkspaceWorkflowV2
+      summary: Update a workspace workflow
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                status:
+                  type: string
+                  enum:
+                  - draft
+                  - published
+                  - archived
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+    delete:
+      tags:
+      - Workflows
+      operationId: deleteWorkspaceWorkflowV2
+      summary: Soft delete a workspace workflow definition
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/clone:
+    post:
+      tags:
+      - Workflows
+      operationId: cloneWorkspaceWorkflowV2
+      summary: Clone a workspace definition
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        '201':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/save:
+    post:
+      tags:
+      - Workflows
+      operationId: saveWorkspaceWorkflowV2
+      summary: Save a workspace graph without cluster mutations
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                status:
+                  type: string
+                  enum:
+                  - draft
+                  - published
+                  - archived
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/status:
+    put:
+      tags:
+      - Workflows
+      operationId: changeWorkspaceWorkflowStatusV2
+      summary: Publish or archive a definition without cluster mutations
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 8192
+                status:
+                  type: string
+                  enum:
+                  - draft
+                  - published
+                  - archived
+                nodes:
+                  type: array
+                  maxItems: 128
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedNodeV2'
+                edges:
+                  type: array
+                  maxItems: 256
+                  items:
+                    $ref: '#/components/schemas/WorkflowSavedEdgeV2'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/runs:
+    get:
+      tags:
+      - Workflows
+      operationId: listWorkspaceWorkflowRunsV2
+      summary: Unavailable workflow runtime operation
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/run:
+    post:
+      tags:
+      - Workflows
+      operationId: runWorkspaceWorkflowV2
+      summary: Unavailable workflow runtime operation
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/status/stream:
+    get:
+      tags:
+      - Workflows
+      operationId: streamWorkspaceWorkflowStatusV2
+      summary: Unavailable workflow runtime operation
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/nodes/{nodeId}/diagnostics:
+    get:
+      tags:
+      - Workflows
+      operationId: diagnoseWorkspaceWorkflowNodeV2
+      summary: Unavailable workflow runtime operation
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: nodeId
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/nodes/{nodeId}/fix-template/{fixType}:
+    get:
+      tags:
+      - Workflows
+      operationId: getWorkspaceWorkflowFixTemplateV2
+      summary: Unavailable workflow runtime operation
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: nodeId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: fixType
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/nodes/{nodeId}/fix:
+    post:
+      tags:
+      - Workflows
+      operationId: fixWorkspaceWorkflowNodeV2
+      summary: Unavailable workflow runtime operation
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+        Runtime/run history/live status/diagnostic/fix operations return 409 workspace_workflow_runtime_unavailable
+        after current object authorization. No graph snapshot, runtime row, watcher or direct/Agent connection is
+        created.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: nodeId
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          description: 'workspace_cluster_migration_required: cluster/environment/namespace ownership is unavailable.'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/versions:
+    get:
+      tags:
+      - Workflows
+      operationId: listWorkspaceWorkflowVersionsV2
+      summary: Read atomic workflow snapshots
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 1
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  versions:
+                    type: array
+                    maxItems: 50
+                    items:
+                      $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
+                  total:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                  page:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 50
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Workflows
+      operationId: createWorkspaceWorkflowVersionV2
+      summary: Create an atomic workflow snapshot
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                tag:
+                  type: string
+                  maxLength: 100
+                description:
+                  type: string
+                  maxLength: 8192
+      responses:
+        '201':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+                  version:
+                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/versions/{version}:
+    get:
+      tags:
+      - Workflows
+      operationId: getWorkspaceWorkflowVersionV2
+      summary: Read one authorized workflow snapshot
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    put:
+      tags:
+      - Workflows
+      operationId: updateWorkspaceWorkflowVersionV2
+      summary: Update snapshot metadata
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                tag:
+                  type: string
+                  maxLength: 100
+                description:
+                  type: string
+                  maxLength: 8192
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+                  version:
+                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/versions/{version}/restore:
+    post:
+      tags:
+      - Workflows
+      operationId: restoreWorkspaceWorkflowVersionV2
+      summary: Restore a snapshot and create a new atomic version
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:write
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  workflow:
+                    $ref: '#/components/schemas/WorkspaceWorkflowV2'
+                  message:
+                    type: string
+                    maxLength: 8192
+                  version:
+                    $ref: '#/components/schemas/WorkspaceWorkflowSnapshotV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/{id}/versions/compare:
+    get:
+      tags:
+      - Workflows
+      operationId: compareWorkspaceWorkflowVersionsV2
+      summary: Compare authorized workspace versions
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Session-only saved definitions, never runtime execution. Schema v2 has immutable canonical workspace,
+        environmentId and one namespace. Every current graph and all 100 historical snapshots must prove the same
+        binding before any content, counts or compare/restore. All roles may read current granted namespaces; operator/member/admin/owner
+        may edit within current grants. Exact current membership is serialized with membership edits by the shared
+        90-second Mongo-time policy fence; each operation is bounded to 15 seconds. At most 128 lifetime definitions
+        per workspace, 512 permanent receipts per definition (last reserved for terminal archive), 100 snapshots and
+        12 MiB aggregate BSON; 1 MiB strict JSON requests reject duplicate keys, unknown fields and excessive nesting.
+        Known canvas runtime caches are stripped, authored fields preserved. Literal environment/Secret values, arbitrary
+        manifests, plugin/cluster-scoped nodes and implicit cluster defaults are unavailable. See docs/workspace-workflows.md.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:read
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: v1
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: v2
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/workflow-definitions/legacy/{id}/archive:
+    post:
+      tags:
+      - Workflows
+      operationId: archiveOwnedLegacyWorkflowV2
+      summary: Permanently archive original-owner unattributed workflow payload
+      description: Schema-v2 saved-definition operation. The retired /workflows operations do not redirect or infer
+        authority. Original-owner ID/date/revision/status metadata only. An unrestricted current membership of any
+        role can preview/archive its own unassigned rows or unattributed rows already assigned to this exact workspace.
+        Other assigned workspaces are excluded. Fresh replacement requires unrestricted owner/admin AND original ownership,
+        explicit environmentId/namespace and a fresh supported graph; SAME ID starts fresh history and erases old
+        parent graph/runtime metadata. Old separate history/run rows are never exposed/copied. Existing operation/read
+        leases, pending migration, running runs or conflicting child ownership remain quarantined; no automatic lease
+        clearing or inferred attribution. Archive permanently replaces raw parent with a bounded receipt; no TTL tombstone.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - workflows:legacy
+      x-kubeorch-idempotency: required
+      x-kubeorch-session-only: true
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/WorkflowDefinitionOperationKey'
+      - $ref: '#/components/parameters/WorkflowDefinitionRevision'
+      responses:
+        '200':
+          description: Authorized workspace workflow response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  workflow:
+                    $ref: '#/components/schemas/LegacyWorkflowMetadataV2'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+  /api/search:
+    get:
+      tags:
+      - Workflows
+      summary: Retired personal search projection
+      operationId: retiredPersonalWorkflowSearch
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - search:read
+      security:
+      - bearerAuth: []
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal workflow search is retired; use explicit workspace workflow-definitions
+        metadata.
+      description: Constant retirement response for an authenticated identity; no tenant resource lookup occurs. Community
+        returns 410 legacy_workflow_surface_retired before query, body, database, audit or stream access; Hosted outer
+        middleware retains403 unavailable. No personal search success or replacement global projection is exposed.
+      responses:
+        '401':
+          description: Interactive authentication required
+        '403':
+          description: Hosted legacy surface unavailable
+        '410':
+          description: Personal workflow search retired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+
 components:
   securitySchemes:
     apiTokenAuth:
@@ -7691,6 +9328,28 @@ components:
       description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
+    WorkflowDefinitionOperationKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Canonical nonzero lowercase UUID permanently bound to actor, workspace, operation, exact request
+        and reviewed revision.
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        not:
+          enum:
+          - 00000000-0000-0000-0000-000000000000
+    WorkflowDefinitionRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Current decimal public revision 0..512, optionally double quoted; zero for creation and fresh legacy
+        replacement/archive. Exact retries retain the original revision.
+      schema:
+        type: string
+        pattern: ^(0|[1-9][0-9]?|[1-4][0-9]{2}|50[0-9]|51[0-2]|"(0|[1-9][0-9]?|[1-4][0-9]{2}|50[0-9]|51[0-2])")$
     DirectClusterId:
       name: clusterId
       in: path

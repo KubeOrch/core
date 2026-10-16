@@ -209,6 +209,7 @@ func SetupRouter() *gin.Engine {
 		buildHandler := &handlers.WorkspaceBuildHandler{Service: buildService}
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
+		registerRetiredWorkspaceWorkflowRoutes(workspaces)
 		{
 			workspaces.POST("", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "workspace.created", workspaceHandler.Create))
 			workspaces.GET("", middleware.SessionIdentityOnly(), workspaceHandler.List)
@@ -312,7 +313,7 @@ func SetupRouter() *gin.Engine {
 				channels.DELETE("/:id", handlers.AuditedMutation(auditService, "notification_channel.revoked", notificationHandler.DeleteChannel))
 				channels.POST("/:id/test", handlers.AuditedMutation(auditService, "notification_channel.tested", notificationHandler.TestChannel))
 				workflowHandler := &handlers.WorkspaceWorkflowHandler{Service: services.NewWorkspaceWorkflowService()}
-				workspaceWorkflows := workspaceScoped.Group("/workflows", middleware.SessionIdentityOnly())
+				workspaceWorkflows := workspaceScoped.Group("/workflow-definitions", middleware.SessionIdentityOnly())
 				workspaceWorkflows.GET("", handlers.AuditedWorkflowMutation(auditService, "workflow.definitions_read", workflowHandler.List))
 				workspaceWorkflows.GET("/legacy", handlers.AuditedWorkflowMutation(auditService, "workflow.legacy_read", workflowHandler.Legacy))
 				workspaceWorkflows.POST("/legacy/:id/archive", handlers.AuditedWorkflowMutation(auditService, "workflow.legacy_archived", workflowHandler.ArchiveLegacy))
@@ -580,6 +581,25 @@ func SetupRouter() *gin.Engine {
 	}
 
 	return r
+}
+
+// Existing workflow operations cannot accept the stronger definition contract
+// without breaking their Beta inputs. Keep their explicit routes retired before
+// workspace lookup, body parsing, audit or graph access; current definitions use
+// the separately versioned /workflow-definitions operation family.
+func registerRetiredWorkspaceWorkflowRoutes(workspaces *gin.RouterGroup) {
+	retired := workspaces.Group("/:workspaceId/workflows", middleware.SessionIdentityOnly())
+	for _, operation := range []struct{ method, path string }{
+		{"GET", ""}, {"POST", ""}, {"GET", "/legacy"}, {"POST", "/migrate"},
+		{"GET", "/:id"}, {"PUT", "/:id"}, {"DELETE", "/:id"},
+		{"POST", "/:id/clone"}, {"POST", "/:id/save"}, {"PUT", "/:id/status"},
+		{"GET", "/:id/runs"}, {"POST", "/:id/run"}, {"GET", "/:id/status/stream"},
+		{"GET", "/:id/nodes/:nodeId/diagnostics"}, {"GET", "/:id/nodes/:nodeId/fix-template/:fixType"}, {"POST", "/:id/nodes/:nodeId/fix"},
+		{"GET", "/:id/versions"}, {"POST", "/:id/versions"}, {"GET", "/:id/versions/compare"},
+		{"GET", "/:id/versions/:version"}, {"PUT", "/:id/versions/:version"}, {"POST", "/:id/versions/:version/restore"},
+	} {
+		retired.Handle(operation.method, operation.path, handlers.RetiredWorkflowHandler)
+	}
 }
 
 // parseAllowedOrigins splits a comma-separated string of origins.

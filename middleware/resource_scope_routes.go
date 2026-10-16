@@ -163,7 +163,7 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 }
 func workflowNamespaceOperation(method, path string) bool {
 	switch method + " " + path {
-	case "GET /workflows", "POST /workflows", "GET /workflows/:id", "PUT /workflows/:id", "DELETE /workflows/:id", "POST /workflows/:id/clone", "POST /workflows/:id/save", "PUT /workflows/:id/status", "GET /workflows/:id/runs", "POST /workflows/:id/run", "GET /workflows/:id/status/stream", "GET /workflows/:id/nodes/:nodeId/diagnostics", "GET /workflows/:id/nodes/:nodeId/fix-template/:fixType", "POST /workflows/:id/nodes/:nodeId/fix", "GET /workflows/:id/versions", "GET /workflows/:id/versions/compare", "GET /workflows/:id/versions/:version", "POST /workflows/:id/versions", "PUT /workflows/:id/versions/:version", "POST /workflows/:id/versions/:version/restore":
+	case "GET /workflow-definitions", "POST /workflow-definitions", "GET /workflow-definitions/:id", "PUT /workflow-definitions/:id", "DELETE /workflow-definitions/:id", "POST /workflow-definitions/:id/clone", "POST /workflow-definitions/:id/save", "PUT /workflow-definitions/:id/status", "GET /workflow-definitions/:id/runs", "POST /workflow-definitions/:id/run", "GET /workflow-definitions/:id/status/stream", "GET /workflow-definitions/:id/nodes/:nodeId/diagnostics", "GET /workflow-definitions/:id/nodes/:nodeId/fix-template/:fixType", "POST /workflow-definitions/:id/nodes/:nodeId/fix", "GET /workflow-definitions/:id/versions", "GET /workflow-definitions/:id/versions/compare", "GET /workflow-definitions/:id/versions/:version", "POST /workflow-definitions/:id/versions", "PUT /workflow-definitions/:id/versions/:version", "POST /workflow-definitions/:id/versions/:version/restore":
 		return true
 	default:
 		return false
