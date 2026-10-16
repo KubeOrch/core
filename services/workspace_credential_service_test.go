@@ -603,3 +603,100 @@ func TestMongoCredentialStartupUpgradeDropsOnlyProvenGlobalNameIndex(t *testing.
 	require.NoError(t, err)
 	require.ErrorIs(t, repositories.EnsureWorkspaceCredentialIndexes(t.Context(), f.db), ErrCredentialUnavailable)
 }
+
+func TestMongoCredentialConsumerCleanupCannotClearPersonalMalformedOrManualClaims(t *testing.T) {
+	for _, kind := range []string{CredentialRegistry, CredentialNotification} {
+		t.Run(kind, func(t *testing.T) {
+			f := credentialMongoFixture(t, kind)
+			tokenField, untilField := "use_token", "use_until"
+			if kind == CredentialNotification {
+				tokenField, untilField = "delivery_token", "delivery_until"
+			}
+			registry := repositories.NewWorkspaceRegistryRepositoryWithCollection(f.service.Collection)
+			channel := repositories.NewNotificationChannelRepositoryWithCollection(f.service.Collection)
+			release := func(id primitive.ObjectID, token string) error {
+				if kind == CredentialRegistry {
+					return registry.Release(t.Context(), id, token, "", false)
+				}
+				return channel.Release(t.Context(), id, token)
+			}
+			for _, assignment := range []any{nil, primitive.NilObjectID, "malformed-workspace", bson.A{f.actor.w}} {
+				id, token := primitive.NewObjectID(), uuid.NewString()
+				row := bson.M{"_id": id, tokenField: token, untilField: time.Now().Add(-time.Hour), "PRIVATE_RAW": "unchanged"}
+				if assignment != nil {
+					row["workspace_id"] = assignment
+				}
+				_, err := f.service.Collection.InsertOne(t.Context(), row)
+				require.NoError(t, err)
+				before, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+				require.NoError(t, err)
+				require.NoError(t, release(id, token))
+				after, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+				require.NoError(t, err)
+				require.Equal(t, before, after)
+			}
+			for _, token := range []string{"", "malformed-token", "manual:" + uuid.NewString(), uuid.Nil.String()} {
+				id := primitive.NewObjectID()
+				_, err := f.service.Collection.InsertOne(t.Context(), bson.M{"_id": id, "workspace_id": f.actor.w, tokenField: token, untilField: time.Now().Add(time.Hour)})
+				require.NoError(t, err)
+				before, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+				require.NoError(t, err)
+				require.Error(t, release(id, token))
+				after, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+				require.NoError(t, err)
+				require.Equal(t, before, after)
+			}
+			id, token := primitive.NewObjectID(), uuid.NewString()
+			_, err := f.service.Collection.InsertOne(t.Context(), bson.M{"_id": id, "workspace_id": f.actor.w, tokenField: token, untilField: time.Now().Add(time.Hour)})
+			require.NoError(t, err)
+			require.NoError(t, release(id, token))
+			stored, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+			require.NoError(t, err)
+			_, err = stored.LookupErr(tokenField)
+			require.Error(t, err)
+			_, err = stored.LookupErr(untilField)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestMongoCredentialLegacyOwnerAndWorkspaceMustBeExactScalarObjectIDs(t *testing.T) {
+	for _, kind := range []string{CredentialRegistry, CredentialNotification} {
+		t.Run(kind, func(t *testing.T) {
+			f := credentialMongoFixture(t, kind)
+			origin := "http://127.0.0.1:12345"
+			credentialSetOrigins(t, origin)
+			owner := "created_by"
+			if kind == CredentialNotification {
+				owner = "user_id"
+			}
+			for _, malformed := range []bson.M{
+				{owner: bson.A{f.actor.u, primitive.NewObjectID()}, "workspace_id": f.actor.w},
+				{owner: f.actor.u, "workspace_id": bson.A{f.actor.w, primitive.NewObjectID()}},
+				{owner: f.actor.u, "workspace_id": bson.A{primitive.NilObjectID}},
+				{owner: f.actor.u.Hex(), "workspace_id": f.actor.w},
+			} {
+				id := primitive.NewObjectID()
+				malformed["_id"], malformed["created_at"], malformed["revision"], malformed["PRIVATE_RAW"] = id, time.Now().UTC(), int64(1), "untouched"
+				_, err := f.service.Collection.InsertOne(t.Context(), malformed)
+				require.NoError(t, err)
+				before, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+				require.NoError(t, err)
+				_, _, err = f.service.LegacyReplace(t.Context(), f.actor, id, 1, uuid.NewString(), credentialTestPayload(kind, origin))
+				require.ErrorIs(t, err, mongo.ErrNoDocuments)
+				_, _, err = f.service.LegacyArchive(t.Context(), f.actor, id, 1, uuid.NewString())
+				require.ErrorIs(t, err, mongo.ErrNoDocuments)
+				after, err := f.service.Collection.FindOne(t.Context(), bson.M{"_id": id}).Raw()
+				require.NoError(t, err)
+				require.Equal(t, before, after)
+			}
+			listed, err := f.service.List(t.Context(), f.actor, 20, "", true)
+			require.NoError(t, err)
+			key := "registries"
+			if kind == CredentialNotification {
+				key = "channels"
+			}
+			require.Empty(t, listed[key], "malformed ownership cannot enter metadata catalog")
+		})
+	}
+}

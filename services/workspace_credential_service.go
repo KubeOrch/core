@@ -253,6 +253,9 @@ func (s *WorkspaceCredentialService) receipt(row models.WorkspaceCredentialDocum
 }
 
 func (s *WorkspaceCredentialService) validate(row models.WorkspaceCredentialDocument) error {
+	if row.BaseRevision > (1<<53-1)-models.WorkspaceCredentialReceiptLimit {
+		return ErrCredentialUnavailable
+	}
 	if row.ID.IsZero() || row.WorkspaceID.IsZero() || credentialOwner(row, s.Kind).IsZero() || row.SchemaVersion != 2 || row.BaseRevision < 0 || row.Revision < 1 || row.Revision >= 1<<53 || row.CredentialRevision < row.BaseRevision+1 || row.CredentialRevision > row.Revision || row.Revision != row.BaseRevision+int64(len(row.Receipts)) || len(row.Receipts) < 1 || len(row.Receipts) > models.WorkspaceCredentialReceiptLimit || row.Name != strings.TrimSpace(row.Name) || row.Name == "" || len(row.Name) > 120 || !utf8.ValidString(row.Name) || strings.ContainsAny(row.Name, "\x00\r\n") || !validDirectDate(row.CreatedAt) || !validDirectDate(row.UpdatedAt) || row.UpdatedAt.Before(row.CreatedAt) || row.IsDefault {
 		return ErrCredentialUnavailable
 	}
@@ -554,7 +557,9 @@ func (s *WorkspaceCredentialService) Mutate(ctx context.Context, a ImportAccess,
 			return nil, false, ErrCredentialConflict
 		}
 		attempt = &models.CredentialAttempt{Status: "unknown", Code: "credential_attempt_unknown"}
-		token, until := uuid.NewString(), row.UpdatedAt.Add(90*time.Second)
+		// Manual attempt claims cannot be cleared through the separate build or
+		// automatic-alert cleanup helpers, even if a caller knows their token.
+		token, until := "manual:"+uuid.NewString(), row.UpdatedAt.Add(90*time.Second)
 		if s.Kind == CredentialRegistry {
 			row.UseToken, row.UseUntil = token, until
 		} else {

@@ -28,7 +28,12 @@ func FindWorkspaceCredentialRaw(ctx context.Context, collection *mongo.Collectio
 	for key, value := range filter {
 		bounded[key] = value
 	}
-	bounded["$expr"] = bson.M{"$lte": bson.A{bson.M{"$bsonSize": "$$ROOT"}, int64(WorkspaceCredentialBSONLimit)}}
+	sizePredicate := bson.M{"$lte": bson.A{bson.M{"$bsonSize": "$$ROOT"}, int64(WorkspaceCredentialBSONLimit)}}
+	if existing, present := bounded["$expr"]; present {
+		bounded["$expr"] = bson.M{"$and": bson.A{existing, sizePredicate}}
+	} else {
+		bounded["$expr"] = sizePredicate
+	}
 	raw, err := collection.FindOne(ctx, bounded).Raw()
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		probe := collection.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()

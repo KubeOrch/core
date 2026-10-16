@@ -7,6 +7,7 @@ import (
 
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -28,6 +29,7 @@ func notificationChannelFilter(scope models.NotificationChannelScope) bson.M {
 		filter["workspace_id"] = bson.M{"$in": bson.A{nil, primitive.NilObjectID}}
 	} else {
 		filter["workspace_id"] = scope.WorkspaceID
+		filter["$and"] = bson.A{bson.M{"$expr": bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}}}
 	}
 	return filter
 }
@@ -98,6 +100,10 @@ func (r *NotificationChannelRepository) Release(ctx context.Context, id primitiv
 	if r == nil || r.coll == nil || id.IsZero() || token == "" {
 		return models.ErrNotificationChannelConflict
 	}
-	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "delivery_token": token, "workspace_id": bson.M{"$type": "objectId", "$ne": primitive.NilObjectID}}, bson.M{"$unset": bson.M{"delivery_token": "", "delivery_until": ""}})
+	parsed, parseErr := uuid.Parse(token)
+	if parseErr != nil || parsed == uuid.Nil || parsed.String() != token {
+		return models.ErrNotificationChannelConflict
+	}
+	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "delivery_token": token, "workspace_id": bson.M{"$ne": primitive.NilObjectID}, "$expr": bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}}, bson.M{"$unset": bson.M{"delivery_token": "", "delivery_until": ""}})
 	return err
 }

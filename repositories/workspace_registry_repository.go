@@ -7,6 +7,7 @@ import (
 
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -28,6 +29,7 @@ func registryScopeFilter(scope models.RegistryScope) bson.M {
 		filter["workspace_id"] = bson.M{"$in": bson.A{nil, primitive.NilObjectID}}
 	} else {
 		filter["workspace_id"] = scope.WorkspaceID
+		filter["$and"] = bson.A{bson.M{"$expr": bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}}}
 	}
 	return filter
 }
@@ -104,10 +106,14 @@ func (r *WorkspaceRegistryRepository) Release(ctx context.Context, id primitive.
 	if r == nil || r.coll == nil || id.IsZero() || token == "" {
 		return models.ErrRegistryConflict
 	}
+	parsed, parseErr := uuid.Parse(token)
+	if parseErr != nil || parsed == uuid.Nil || parsed.String() != token {
+		return models.ErrRegistryConflict
+	}
 	update := bson.M{"$unset": bson.M{"use_token": "", "use_until": ""}}
 	if tested {
 		update["$set"] = bson.M{"status": status, "last_check": time.Now().UTC().Truncate(time.Millisecond)}
 	}
-	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "use_token": token, "workspace_id": bson.M{"$type": "objectId", "$ne": primitive.NilObjectID}}, update)
+	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "use_token": token, "workspace_id": bson.M{"$ne": primitive.NilObjectID}, "$expr": bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}}, update)
 	return err
 }

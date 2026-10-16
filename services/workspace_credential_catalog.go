@@ -10,6 +10,7 @@ import (
 	"github.com/KubeOrch/core/utils/config"
 	"github.com/golang-jwt/jwt/v5"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/bsontype"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -71,11 +72,37 @@ func (s *WorkspaceCredentialService) legacyFilter(a ImportAccess, id primitive.O
 	if s.Kind == CredentialNotification {
 		owner = "user_id"
 	}
-	filter := bson.M{owner: a.UserID(), "schema_version": bson.M{"$ne": 2}, "$or": bson.A{bson.M{"workspace_id": a.WorkspaceID()}, bson.M{"workspace_id": bson.M{"$in": bson.A{nil, primitive.NilObjectID}}}}}
+	// Query equality alone also matches an array containing the ID. Original
+	// ownership and assignment require scalar BSON types before any projection.
+	filter := bson.M{owner: a.UserID(), "schema_version": bson.M{"$ne": 2}, "$expr": bson.M{"$and": bson.A{
+		bson.M{"$eq": bson.A{bson.M{"$type": "$" + owner}, "objectId"}},
+		bson.M{"$eq": bson.A{"$" + owner, a.UserID()}},
+		bson.M{"$or": bson.A{
+			bson.M{"$and": bson.A{bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}, bson.M{"$in": bson.A{"$workspace_id", bson.A{a.WorkspaceID(), primitive.NilObjectID}}}}},
+			bson.M{"$in": bson.A{bson.M{"$type": "$workspace_id"}, bson.A{"missing", "null"}}},
+		}},
+	}}}
 	if !id.IsZero() {
 		filter["_id"] = id
 	}
 	return filter
+}
+
+func (s *WorkspaceCredentialService) legacyAttribution(raw bson.Raw, a ImportAccess) bool {
+	owner := "created_by"
+	if s.Kind == CredentialNotification {
+		owner = "user_id"
+	}
+	id, valid := raw.Lookup(owner).ObjectIDOK()
+	if !valid || id != a.UserID() {
+		return false
+	}
+	assigned, err := raw.LookupErr("workspace_id")
+	if err != nil || assigned.Type == bsontype.Null {
+		return true
+	}
+	workspace, valid := assigned.ObjectIDOK()
+	return valid && (workspace.IsZero() || workspace == a.WorkspaceID())
 }
 
 func (s *WorkspaceCredentialService) List(ctx context.Context, a ImportAccess, limit int, cursor string, legacy bool) (out map[string]any, outcome error) {
@@ -187,6 +214,9 @@ func (s *WorkspaceCredentialService) LegacyReplace(ctx context.Context, a Import
 	if err != nil {
 		return nil, false, err
 	}
+	if expected > (1<<53-1)-models.WorkspaceCredentialReceiptLimit {
+		return nil, false, ErrCredentialLimit
+	}
 	if canonical, _, lookupErr := s.find(ctx, a.WorkspaceID(), id); lookupErr == nil {
 		return s.replay(canonical, r, digest)
 	} else if !errors.Is(lookupErr, mongo.ErrNoDocuments) {
@@ -195,6 +225,9 @@ func (s *WorkspaceCredentialService) LegacyReplace(ctx context.Context, a Import
 	raw, err := repositories.FindWorkspaceCredentialRaw(ctx, s.Collection, s.legacyFilter(a, id))
 	if err != nil {
 		return nil, false, err
+	}
+	if !s.legacyAttribution(raw, a) {
+		return nil, false, mongo.ErrNoDocuments
 	}
 	metadata, _, err := legacyCredentialMetadata(raw)
 	if err != nil {
@@ -252,6 +285,9 @@ func (s *WorkspaceCredentialService) LegacyArchive(ctx context.Context, a Import
 	raw, err := repositories.FindWorkspaceCredentialRaw(ctx, s.Collection, s.legacyFilter(a, id))
 	if err != nil {
 		return nil, false, err
+	}
+	if !s.legacyAttribution(raw, a) {
+		return nil, false, mongo.ErrNoDocuments
 	}
 	metadata, _, err := legacyCredentialMetadata(raw)
 	if err != nil {
