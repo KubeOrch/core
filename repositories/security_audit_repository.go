@@ -117,7 +117,15 @@ func (r *SecurityAuditRepository) CurrentUser(ctx context.Context, id primitive.
 		return nil, mongo.ErrNoDocuments
 	}
 	var user models.User
-	err := r.users.FindOne(ctx, bson.M{"_id": id, "deleted_at": nil}, options.FindOne().SetProjection(bson.M{"_id": 1, "role": 1})).Decode(&user)
+	// Query equality/type predicates can match an array element. Expression
+	// $type checks the exact BSON field before projection can hide malformed state.
+	filter := bson.M{"_id": id, "$expr": bson.M{"$and": bson.A{
+		bson.M{"$eq": bson.A{bson.M{"$type": "$_id"}, "objectId"}},
+		bson.M{"$eq": bson.A{bson.M{"$type": "$role"}, "string"}},
+		bson.M{"$in": bson.A{"$role", bson.A{"admin", "user"}}},
+		bson.M{"$in": bson.A{bson.M{"$type": "$deleted_at"}, bson.A{"missing", "null"}}},
+	}}}
+	err := r.users.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1, "role": 1})).Decode(&user)
 	return &user, err
 }
 

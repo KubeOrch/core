@@ -86,6 +86,17 @@ func TestSecurityAuditInvalidEvidenceCannotBeCompleted(t *testing.T) {
 		func(e *models.SecurityAuditEvent) {
 			e.ExpiresAt = e.CreatedAt.Add(models.SecurityAuditRetention + time.Hour)
 		},
+		func(e *models.SecurityAuditEvent) {
+			e.CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+			e.ExpiresAt = e.CreatedAt.Add(models.SecurityAuditRetention)
+		},
+		func(e *models.SecurityAuditEvent) {
+			e.CreatedAt = time.Date(9999, 12, 1, 0, 0, 0, 0, time.UTC)
+			e.ExpiresAt = e.CreatedAt.Add(models.SecurityAuditRetention)
+		},
+		func(e *models.SecurityAuditEvent) {
+			e.CreatedAt = e.CreatedAt.In(time.FixedZone("not-UTC", 3600))
+		},
 	} {
 		bad := attempt
 		corrupt(&bad)

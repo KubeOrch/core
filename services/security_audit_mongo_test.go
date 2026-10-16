@@ -173,3 +173,107 @@ func TestSecurityAuditMongoScopeBeforeDecodeAndCurrentRoleOnCursor(t *testing.T)
 	_, err = service.List(t.Context(), actor, false, models.SecurityAuditQuery{Limit: 1})
 	require.ErrorIs(t, err, ErrSecurityAuditUnauthorized)
 }
+
+func TestSecurityAuditMongoRejectsUnrepresentableCurrentAndLookaheadDates(t *testing.T) {
+	db := securityAuditMongo(t)
+	store := repositories.NewSecurityAuditRepository(db)
+	service := NewSecurityAuditService(store)
+	actor := primitive.NewObjectID()
+	_, err := db.Collection("users").InsertOne(t.Context(), models.User{ID: actor, Role: models.RoleAdmin})
+	require.NoError(t, err)
+	old := viper.Get("JWT_SECRET")
+	viper.Set("JWT_SECRET", "security-audit-mongo-fixture-signing-key")
+	t.Cleanup(func() { viper.Set("JWT_SECRET", old) })
+	attempt, err := service.Begin(t.Context(), "account.profile_read", uuid.NewString(), actor)
+	require.NoError(t, err)
+	_, err = db.Collection("security_audit_events").DeleteMany(t.Context(), bson.M{})
+	require.NoError(t, err)
+	for _, test := range []struct {
+		name      string
+		created   time.Time
+		expires   time.Time
+		lookahead bool
+	}{
+		{"current_year_10000", time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(10000, 2, 1, 0, 0, 0, 0, time.UTC), false},
+		{"lookahead_expiry_year_10000", time.Date(9999, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bad := attempt
+			bad.ID, bad.OperationID = primitive.NewObjectID(), primitive.NewObjectID()
+			bad.CreatedAt, bad.ExpiresAt = test.created, test.expires
+			_, err := db.Collection("security_audit_events").InsertOne(t.Context(), bad)
+			require.NoError(t, err)
+			if test.lookahead {
+				// A representable newer row puts the invalid expiry in the actual
+				// Mongo lookahead rather than relying on a mocked ordering.
+				good := attempt
+				good.ID, good.OperationID = primitive.NewObjectID(), primitive.NewObjectID()
+				good.CreatedAt = time.Date(9999, 12, 1, 0, 0, 0, 0, time.UTC)
+				good.ExpiresAt = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+				require.True(t, ValidSecurityAuditEvent(good))
+				_, err = db.Collection("security_audit_events").InsertOne(t.Context(), good)
+				require.NoError(t, err)
+			}
+			for _, platform := range []bool{false, true} {
+				response, listErr := service.List(t.Context(), actor, platform, models.SecurityAuditQuery{Limit: 1})
+				require.Error(t, listErr)
+				require.Empty(t, response.Items)
+				require.False(t, response.PageInfo.HasMore)
+				require.Nil(t, response.PageInfo.NextCursor)
+			}
+			_, err = db.Collection("security_audit_events").DeleteMany(t.Context(), bson.M{})
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestSecurityAuditMongoRejectsMalformedCurrentAccountBeforeProjection(t *testing.T) {
+	db := securityAuditMongo(t)
+	store := repositories.NewSecurityAuditRepository(db)
+	service := NewSecurityAuditService(store)
+	actor := primitive.NewObjectID()
+	for _, document := range []bson.M{
+		{"_id": actor, "role": "admin"},
+		{"_id": actor, "role": "user", "deleted_at": nil},
+	} {
+		_, err := db.Collection("users").ReplaceOne(t.Context(), bson.M{"_id": actor}, document, options.Replace().SetUpsert(true))
+		require.NoError(t, err)
+		user, err := service.CurrentUser(t.Context(), actor)
+		require.NoError(t, err)
+		require.Equal(t, actor, user.ID)
+	}
+	for _, test := range []struct {
+		name     string
+		document bson.M
+	}{
+		{"deleted_array_containing_null", bson.M{"_id": actor, "role": "admin", "deleted_at": bson.A{nil, time.Now()}}},
+		{"deleted_empty_array", bson.M{"_id": actor, "role": "admin", "deleted_at": bson.A{}}},
+		{"deleted_object", bson.M{"_id": actor, "role": "admin", "deleted_at": bson.M{"value": nil}}},
+		{"deleted_string", bson.M{"_id": actor, "role": "admin", "deleted_at": "null"}},
+		{"deleted_timestamp", bson.M{"_id": actor, "role": "admin", "deleted_at": time.Now()}},
+		{"role_array", bson.M{"_id": actor, "role": bson.A{"admin"}}},
+		{"role_null", bson.M{"_id": actor, "role": nil}},
+		{"role_missing", bson.M{"_id": actor}},
+		{"role_object", bson.M{"_id": actor, "role": bson.M{"role": "admin"}}},
+		{"role_number", bson.M{"_id": actor, "role": int64(1)}},
+		{"role_workspace_owner", bson.M{"_id": actor, "role": "owner"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := db.Collection("users").ReplaceOne(t.Context(), bson.M{"_id": actor}, test.document)
+			require.NoError(t, err)
+			_, err = service.CurrentUser(t.Context(), actor)
+			require.ErrorIs(t, err, ErrSecurityAuditUnauthorized)
+			for _, platform := range []bool{false, true} {
+				response, listErr := service.List(t.Context(), actor, platform, models.SecurityAuditQuery{Limit: 20})
+				require.ErrorIs(t, listErr, ErrSecurityAuditUnauthorized)
+				require.Empty(t, response.Items)
+			}
+		})
+	}
+	_, err := db.Collection("users").DeleteOne(t.Context(), bson.M{"_id": actor})
+	require.NoError(t, err)
+	_, err = db.Collection("users").InsertOne(t.Context(), bson.M{"_id": actor.Hex(), "role": "admin"})
+	require.NoError(t, err)
+	_, err = service.CurrentUser(t.Context(), actor)
+	require.ErrorIs(t, err, ErrSecurityAuditUnauthorized)
+}

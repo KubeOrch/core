@@ -98,12 +98,19 @@ func ValidSecurityAuditEvent(e models.SecurityAuditEvent) bool {
 	requestID, err := uuid.Parse(e.RequestID)
 	if err != nil || requestID == uuid.Nil || e.RequestID != requestID.String() || e.ID.IsZero() || e.OperationID.IsZero() ||
 		!models.ValidSecurityAuditAction(e.Action) || !models.ValidSecurityAuditReason(e.Outcome, e.Reason) ||
-		e.CreatedAt.IsZero() || e.ExpiresAt.IsZero() || !e.ExpiresAt.After(e.CreatedAt) || e.ExpiresAt.Sub(e.CreatedAt) > models.SecurityAuditRetention ||
+		!validSecurityAuditTime(e.CreatedAt) || !validSecurityAuditTime(e.ExpiresAt) || !e.ExpiresAt.After(e.CreatedAt) || e.ExpiresAt.Sub(e.CreatedAt) > models.SecurityAuditRetention ||
 		(e.Outcome == "attempted" && e.Phase != "attempted") || (e.Outcome != "attempted" && e.Phase != "completed") {
 		return false
 	}
 	return (e.ActorType == "anonymous" && e.ActorID.IsZero() && e.SubjectID.IsZero()) ||
 		(e.ActorType == "human" && !e.ActorID.IsZero() && e.ActorID == e.SubjectID)
+}
+
+// BSON dates can represent years that JSON/RFC3339 cannot. Validate both dates
+// before pagination or response serialization, including the lookahead record.
+func validSecurityAuditTime(at time.Time) bool {
+	_, offset := at.Zone()
+	return !at.IsZero() && at.Year() >= 1 && at.Year() <= 9999 && offset == 0
 }
 
 type securityAuditCursor struct {
