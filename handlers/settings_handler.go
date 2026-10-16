@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
@@ -11,12 +13,7 @@ import (
 )
 
 func GetInviteCodeHandler(c *gin.Context) {
-	// Check if user is admin
-	role, exists := c.Get("userRole")
-	if !exists || role != "admin" {
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": "Admin access required",
-		})
+	if !requireCurrentPlatformAdmin(c) {
 		return
 	}
 
@@ -25,7 +22,7 @@ func GetInviteCodeHandler(c *gin.Context) {
 		// Generate new code if it doesn't exist
 		inviteCode = generateInviteCode()
 		if err := updateConfig("INVITE_CODE", inviteCode); err != nil {
-			logrus.Errorf("Error updating config: %v", err)
+			logrus.Error("Error updating config")
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"error": "Failed to generate invite code",
 			})
@@ -40,18 +37,13 @@ func GetInviteCodeHandler(c *gin.Context) {
 }
 
 func GenerateInviteCodeHandler(c *gin.Context) {
-	// Check if user is admin
-	role, exists := c.Get("userRole")
-	if !exists || role != "admin" {
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": "Admin access required",
-		})
+	if !requireCurrentPlatformAdmin(c) {
 		return
 	}
 
 	inviteCode := generateInviteCode()
 	if err := updateConfig("INVITE_CODE", inviteCode); err != nil {
-		logrus.Errorf("Error updating config: %v", err)
+		logrus.Error("Error updating config")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to generate invite code",
 		})
@@ -59,7 +51,7 @@ func GenerateInviteCodeHandler(c *gin.Context) {
 	}
 
 	viper.Set("INVITE_CODE", inviteCode)
-	logrus.Infof("New invite code generated: %s", inviteCode)
+	logrus.Info("New invite code generated")
 
 	c.JSON(http.StatusOK, gin.H{
 		"inviteCode": inviteCode,
@@ -67,12 +59,7 @@ func GenerateInviteCodeHandler(c *gin.Context) {
 }
 
 func GetRegenerateSettingHandler(c *gin.Context) {
-	// Check if user is admin
-	role, exists := c.Get("userRole")
-	if !exists || role != "admin" {
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": "Admin access required",
-		})
+	if !requireCurrentPlatformAdmin(c) {
 		return
 	}
 
@@ -80,17 +67,12 @@ func GetRegenerateSettingHandler(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"regenerateAfterSignup": regenerateSetting,
-		"inviteCode": viper.GetString("INVITE_CODE"),
+		"inviteCode":            viper.GetString("INVITE_CODE"),
 	})
 }
 
 func UpdateRegenerateSettingHandler(c *gin.Context) {
-	// Check if user is admin
-	role, exists := c.Get("userRole")
-	if !exists || role != "admin" {
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": "Admin access required",
-		})
+	if !requireCurrentPlatformAdmin(c) {
 		return
 	}
 
@@ -106,7 +88,7 @@ func UpdateRegenerateSettingHandler(c *gin.Context) {
 	}
 
 	if err := updateConfig("REGENERATE_INVITE_AFTER_SIGNUP", req.RegenerateAfterSignup); err != nil {
-		logrus.Errorf("Error updating config: %v", err)
+		logrus.Error("Error updating config")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update setting",
 		})
@@ -119,6 +101,21 @@ func UpdateRegenerateSettingHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"regenerateAfterSignup": req.RegenerateAfterSignup,
 	})
+}
+
+// A JWT role can outlive a downgrade. Platform settings never derive current
+// authority from that cached claim or from any workspace membership role.
+func requireCurrentPlatformAdmin(c *gin.Context) bool {
+	id, ok := authenticatedUserID(c)
+	if !ok {
+		return false
+	}
+	u, err := services.GetUserByID(id)
+	if err != nil || u == nil || !u.IsActive() || u.Role != models.RoleAdmin {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+		return false
+	}
+	return true
 }
 
 func updateConfig(key string, value interface{}) error {

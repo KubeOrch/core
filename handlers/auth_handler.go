@@ -50,7 +50,7 @@ func RegisterHandler(c *gin.Context) {
 	// Check if user already exists
 	exists, err := services.UserExistsByEmail(req.Email)
 	if err != nil {
-		logrus.Errorf("Error checking user existence: %v", err)
+		logrus.Error("Error checking user existence")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Registration failed",
 		})
@@ -67,7 +67,7 @@ func RegisterHandler(c *gin.Context) {
 	// Check if this is the first user (admin) or validate invite code
 	userCount, err := services.GetUserCount()
 	if err != nil {
-		logrus.Errorf("Error checking user count: %v", err)
+		logrus.Error("Error checking user count")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Registration failed",
 		})
@@ -83,7 +83,7 @@ func RegisterHandler(c *gin.Context) {
 		if viper.GetString("JWT_SECRET") == "" {
 			jwtSecret, err := generateJWTSecret()
 			if err != nil {
-				logrus.Errorf("Error generating JWT secret: %v", err)
+				logrus.Error("Error generating JWT secret")
 				c.JSON(http.StatusInternalServerError, gin.H{
 					"error": "Registration failed",
 				})
@@ -91,7 +91,7 @@ func RegisterHandler(c *gin.Context) {
 			}
 
 			if err := updateConfig("JWT_SECRET", jwtSecret); err != nil {
-				logrus.Errorf("Error saving JWT secret: %v", err)
+				logrus.Error("Error saving JWT secret")
 				c.JSON(http.StatusInternalServerError, gin.H{
 					"error": "Registration failed",
 				})
@@ -105,7 +105,7 @@ func RegisterHandler(c *gin.Context) {
 		if viper.GetString("ENCRYPTION_KEY") == "" {
 			encryptionKey, err := generateEncryptionKey()
 			if err != nil {
-				logrus.Errorf("Error generating encryption key: %v", err)
+				logrus.Error("Error generating encryption key")
 				c.JSON(http.StatusInternalServerError, gin.H{
 					"error": "Registration failed",
 				})
@@ -113,7 +113,7 @@ func RegisterHandler(c *gin.Context) {
 			}
 
 			if err := updateConfig("ENCRYPTION_KEY", encryptionKey); err != nil {
-				logrus.Errorf("Error saving encryption key: %v", err)
+				logrus.Error("Error saving encryption key")
 				c.JSON(http.StatusInternalServerError, gin.H{
 					"error": "Registration failed",
 				})
@@ -123,13 +123,13 @@ func RegisterHandler(c *gin.Context) {
 			logrus.Info("Encryption key generated and saved")
 		}
 
-// Generate invite code for the organization
+		// Generate invite code for the organization
 		inviteCode := generateInviteCode()
 		if err := updateConfig("INVITE_CODE", inviteCode); err != nil {
-			logrus.Warnf("Error saving initial invite code: %v", err)
+			logrus.Warn("Error saving initial invite code")
 		} else {
 			viper.Set("INVITE_CODE", inviteCode)
-			logrus.Infof("Initial invite code generated: %s", inviteCode)
+			logrus.Info("Initial invite code generated")
 		}
 	} else {
 		// Require valid invite code for non-admin users
@@ -146,7 +146,7 @@ func RegisterHandler(c *gin.Context) {
 	// Hash password
 	hashedPassword, err := services.HashPassword(req.Password)
 	if err != nil {
-		logrus.Errorf("Error hashing password: %v", err)
+		logrus.Error("Error hashing password")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Registration failed",
 		})
@@ -162,17 +162,18 @@ func RegisterHandler(c *gin.Context) {
 	}
 
 	if err := services.CreateUser(user); err != nil {
-		logrus.Errorf("Error creating user: %v", err)
+		logrus.Error("Error creating user")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Registration failed",
 		})
 		return
 	}
+	securityAuditResolvedAccount(c, user.ID)
 
 	// Generate JWT token
 	token, err := services.GenerateJWTToken(user.ID, user.Email, user.Role)
 	if err != nil {
-		logrus.Errorf("Error generating token: %v", err)
+		logrus.Error("Error generating token")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Registration failed",
 		})
@@ -183,14 +184,14 @@ func RegisterHandler(c *gin.Context) {
 	if role == models.RoleUser && viper.GetBool("REGENERATE_INVITE_AFTER_SIGNUP") {
 		newInviteCode := generateInviteCode()
 		if err := updateConfig("INVITE_CODE", newInviteCode); err != nil {
-			logrus.Warnf("Failed to regenerate invite code after signup: %v", err)
+			logrus.Warn("Failed to regenerate invite code after signup")
 		} else {
 			viper.Set("INVITE_CODE", newInviteCode)
-			logrus.Infof("Invite code regenerated after signup: %s", newInviteCode)
+			logrus.Info("Invite code regenerated after signup")
 		}
 	}
 
-	logrus.Infof("New user registered: %s with role: %s", user.Email, user.Role)
+	logrus.Info("New user registered")
 
 	c.JSON(http.StatusCreated, gin.H{
 		"token": token,
@@ -239,11 +240,12 @@ func LoginHandler(c *gin.Context) {
 		})
 		return
 	}
+	securityAuditResolvedAccount(c, user.ID)
 
 	// Generate JWT token
 	token, err := services.GenerateJWTToken(user.ID, user.Email, user.Role)
 	if err != nil {
-		logrus.Errorf("Error generating token: %v", err)
+		logrus.Error("Error generating token")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Login failed",
 		})
@@ -296,7 +298,6 @@ func generateInviteCode() string {
 	num := int(b[0])<<16 | int(b[1])<<8 | int(b[2])
 	return fmt.Sprintf("%06d", num%1000000)
 }
-
 
 func GetProfileHandler(c *gin.Context) {
 	userIDStr, exists := c.Get("userID")
@@ -417,7 +418,7 @@ func RefreshTokenHandler(c *gin.Context) {
 	// Generate new JWT token
 	token, err := services.GenerateJWTToken(user.ID, user.Email, user.Role)
 	if err != nil {
-		logrus.Errorf("Error generating refresh token: %v", err)
+		logrus.Error("Error generating refresh token")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to refresh token",
 		})
@@ -493,7 +494,7 @@ func ChangePasswordHandler(c *gin.Context) {
 	// Hash new password
 	hashedPassword, err := services.HashPassword(req.NewPassword)
 	if err != nil {
-		logrus.Errorf("Error hashing password: %v", err)
+		logrus.Error("Error hashing password")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update password",
 		})
@@ -502,7 +503,7 @@ func ChangePasswordHandler(c *gin.Context) {
 
 	// Update password in database
 	if err := services.UpdateUserPassword(userID, hashedPassword); err != nil {
-		logrus.Errorf("Error updating password: %v", err)
+		logrus.Error("Error updating password")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update password",
 		})

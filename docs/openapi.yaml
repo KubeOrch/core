@@ -11120,6 +11120,87 @@ paths:
         required: true
         schema:
           $ref: '#/components/schemas/ResourceId'
+  /api/account/security-events:
+    get:
+      operationId: listAccountSecurityEvents
+      tags: [Auth]
+      summary: List this current account's trusted security evidence
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes: [account-security:read]
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deployment-modes: [community, hosted]
+      security: [{bearerAuth: []}]
+      description: >-
+        Current active interactive account only, with no account selector and no
+        workspace-derived authority. The server filters trusted actor/subject IDs
+        before decode or lookahead. Failed email/password attempts are anonymous
+        and do not enter a guessed account's stream. Append-only evidence expires
+        after 90 days. The read itself has durable attempted/completion evidence.
+        Cursor order is descending creation time then ID; five-minute signed
+        cursors bind account, current platform role, boundary, filters and limit.
+        Duplicate, empty or unknown query parameters are rejected. Audit capacity
+        or storage failure returns safe 503; no event payload or response body is
+        recorded. See docs/security-audit.md for admission and failure semantics.
+      parameters:
+      - {$ref: '#/components/parameters/SecurityEventLimit'}
+      - {$ref: '#/components/parameters/SecurityEventCursor'}
+      - {$ref: '#/components/parameters/SecurityEventAction'}
+      - {$ref: '#/components/parameters/SecurityEventOutcome'}
+      - {$ref: '#/components/parameters/SecurityEventFrom'}
+      - {$ref: '#/components/parameters/SecurityEventTo'}
+      responses:
+        '200':
+          description: Current account's positive security evidence only
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SecurityAuditEventList'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+  /api/platform/security-events:
+    get:
+      operationId: listPlatformSecurityEvents
+      tags: [Auth]
+      summary: List platform security evidence with current platform admin authority
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-current-platform-role: admin
+      x-kubeorch-required-scopes: [platform-security:read]
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deployment-modes: [community, hosted]
+      security: [{bearerAuth: []}]
+      description: >-
+        Fresh active database platform-admin authority is required on every page;
+        JWT role, workspace owner/admin and API tokens do not grant this boundary.
+        All authorized positive evidence includes anonymous fixed-label failures,
+        never guessed email identities. No global account mutation is exposed.
+        Retention, bounded pagination, signed five-minute cursors, query validation
+        and fail-closed read audit are the same as listAccountSecurityEvents.
+      parameters:
+      - {$ref: '#/components/parameters/SecurityEventLimit'}
+      - {$ref: '#/components/parameters/SecurityEventCursor'}
+      - {$ref: '#/components/parameters/SecurityEventAction'}
+      - {$ref: '#/components/parameters/SecurityEventOutcome'}
+      - {$ref: '#/components/parameters/SecurityEventFrom'}
+      - {$ref: '#/components/parameters/SecurityEventTo'}
+      responses:
+        '200':
+          description: Positive platform security evidence; no credential or untrusted text
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SecurityAuditEventList'}
+        '400': {$ref: '#/components/responses/APIError'}
+        '401': {$ref: '#/components/responses/APIError'}
+        '403': {$ref: '#/components/responses/APIError'}
+        '503': {$ref: '#/components/responses/APIError'}
+
 components:
   securitySchemes:
     apiTokenAuth:
@@ -11348,6 +11429,38 @@ components:
         maxLength: 128
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
+    SecurityEventLimit:
+      in: query
+      name: limit
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+      description: Finite page size, bound into the signed cursor.
+    SecurityEventCursor:
+      in: query
+      name: cursor
+      required: false
+      schema: {type: string, minLength: 1, maxLength: 2048}
+      description: Five-minute signed purpose/account/current-role/boundary/filter/limit cursor.
+    SecurityEventAction:
+      in: query
+      name: action
+      required: false
+      schema: {$ref: '#/components/schemas/SecurityAuditAction'}
+    SecurityEventOutcome:
+      in: query
+      name: outcome
+      required: false
+      schema: {type: string, enum: [attempted, succeeded, failed]}
+    SecurityEventFrom:
+      in: query
+      name: from
+      required: false
+      schema: {$ref: '#/components/schemas/Timestamp'}
+    SecurityEventTo:
+      in: query
+      name: to
+      required: false
+      schema: {$ref: '#/components/schemas/Timestamp'}
   schemas:
     RegistryCredential:
       type: object
@@ -16684,6 +16797,50 @@ components:
         error:
           type: string
 
+    SecurityAuditAction:
+      type: string
+      enum:
+      - account.registered
+      - account.password_login
+      - account.token_refreshed
+      - account.oauth_authorized
+      - account.oauth_callback
+      - account.oauth_exchanged
+      - account.profile_read
+      - account.profile_updated
+      - account.password_changed
+      - account.security_events_read
+      - platform.invite_read
+      - platform.invite_rotated
+      - platform.invite_policy_read
+      - platform.invite_policy_updated
+      - platform.security_events_read
+    SecurityAuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, operationId, requestId, actorType, action, outcome, reason, createdAt, expiresAt]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        operationId: {$ref: '#/components/schemas/ResourceId'}
+        requestId: {type: string, format: uuid}
+        actorType: {type: string, enum: [anonymous, human]}
+        actorId: {$ref: '#/components/schemas/ResourceId'}
+        subjectId: {$ref: '#/components/schemas/ResourceId'}
+        action: {$ref: '#/components/schemas/SecurityAuditAction'}
+        outcome: {type: string, enum: [attempted, succeeded, failed]}
+        reason: {type: string, enum: [started, completed, rejected, invalid_request, unavailable, denied]}
+        createdAt: {$ref: '#/components/schemas/Timestamp'}
+        expiresAt: {$ref: '#/components/schemas/Timestamp'}
+    SecurityAuditEventList:
+      type: object
+      additionalProperties: false
+      required: [items, pageInfo]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: {$ref: '#/components/schemas/SecurityAuditEvent'}
+        pageInfo: {$ref: '#/components/schemas/PageInfo'}
   responses:
     WorkspaceExtensionMutation:
       description: Workspace-owned preference or exact original operation result

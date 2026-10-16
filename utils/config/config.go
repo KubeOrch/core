@@ -117,7 +117,7 @@ func GetOAuthProviders() []models.OAuthProvider {
 		Providers []models.OAuthProvider `mapstructure:"PROVIDERS"`
 	}
 	if err := viper.UnmarshalKey("AUTH", &authConfig); err != nil {
-		log.Errorf("Failed to decode OAuth providers config: %v", err)
+		log.Error("Failed to decode OAuth providers configuration")
 		return nil
 	}
 	return authConfig.Providers

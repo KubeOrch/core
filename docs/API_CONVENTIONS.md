@@ -52,6 +52,13 @@ Every operation declares one of these boundaries:
 must be workspace-scoped unless an approved architecture decision documents a
 different global administrative boundary.
 
+[Account and platform security evidence](security-audit.md) is an explicit
+identity-boundary decision: self evidence is bound to the current active account,
+and platform evidence additionally requires its current database platform-admin
+role. Workspace roles and cached JWT roles cannot grant platform access. These
+additive identity operations never invent a workspace ID or alter workspace
+AuditEvent schemas.
+
 ## Authentication And Scopes
 
 Protected operations declare their security scheme and a non-empty
