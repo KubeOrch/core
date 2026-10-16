@@ -88,6 +88,7 @@ func workspaceAlertWorkerFixture(t *testing.T) alertWorkerFixture {
 	require.NoError(t, jobs.Insert(t.Context(), rule))
 	audit := &alertWorkerAudit{}
 	s := &WorkspaceAlertService{Jobs: jobs, Memberships: memberships, Environments: alertWorkerEnvironment{models.Environment{ID: rule.EnvironmentID, WorkspaceID: rule.WorkspaceID}}, Agents: agents, Observations: NewAgentObservationService(agents, store), Channels: NewNotificationChannelService(repositories.NewNotificationChannelRepositoryWithCollection(db.Collection("notification_channels")), notificationTestCipher(t)), Audit: audit}
+	s.Channels.Memberships = memberships
 	return alertWorkerFixture{s, db, store, memberships, rule, state, object, audit}
 }
 
@@ -208,7 +209,8 @@ func TestWorkspaceAlertMongoPermanentAttemptAndDistinctUIDDelivery(t *testing.T)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(http.StatusNoContent) }))
 	defer receiver.Close()
 	t.Setenv("NOTIFICATION_ALLOWED_ORIGINS", receiver.URL)
-	channel, err := f.service.Channels.Create(t.Context(), NotificationChannelScope{WorkspaceID: f.rule.WorkspaceID, UserID: f.rule.UserID}, "worker-channel-key", notificationFixtureRequest(receiver.URL))
+	channel := insertPreupgradeChannelFixture(t, f.service.Channels, f.database.Collection("notification_channels"), NotificationChannelScope{WorkspaceID: f.rule.WorkspaceID, UserID: f.rule.UserID}, notificationFixtureRequest(receiver.URL))
+	var err error
 	require.NoError(t, err)
 	f.rule.Channels = []models.WorkspaceAlertChannelRef{{ID: channel.ID, Revision: channel.Revision}}
 	_, err = f.database.Collection("alert_rules").UpdateOne(t.Context(), bson.M{"_id": f.rule.ID}, bson.M{"$set": bson.M{"channels": f.rule.Channels}})
@@ -237,7 +239,7 @@ func TestWorkspaceAlertMongoPermanentAttemptAndDistinctUIDDelivery(t *testing.T)
 	require.NoError(t, f.service.EvaluateNext(t.Context()))
 	require.NoError(t, second.DeliverNext(t.Context()))
 	require.Equal(t, int64(2), calls.Load())
-	current, err := f.service.Channels.Get(t.Context(), NotificationChannelScope{WorkspaceID: f.rule.WorkspaceID, UserID: f.rule.UserID}, channel.ID)
+	current, err := f.service.Channels.store.Find(t.Context(), NotificationChannelScope{WorkspaceID: f.rule.WorkspaceID, UserID: f.rule.UserID}, channel.ID)
 	require.NoError(t, err)
 	require.Equal(t, channel.Revision, current.Revision)
 	// A crash immediately after the durable attempt claim cannot replay HTTP.

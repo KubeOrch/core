@@ -95,7 +95,9 @@ func (s *WorkspaceAlertService) beginActor(ctx context.Context, w, u primitive.O
 		}
 		return ctx, nil, err
 	}
+	ctx, retireProof := withCredentialConsumerPolicy(ctx, m)
 	return ctx, func(outcome error) {
+		retireProof()
 		defer cancel()
 		if ctx.Err() != nil || !alertDefinitive(outcome) {
 			return
@@ -178,7 +180,7 @@ func (s *WorkspaceAlertService) channels(ctx context.Context, row models.Workspa
 		return models.ErrWorkspaceAlertUnavailable
 	}
 	for _, ref := range row.Channels {
-		ch, err := s.Channels.Get(ctx, NotificationChannelScope{WorkspaceID: row.WorkspaceID, UserID: row.UserID}, ref.ID)
+		ch, err := s.Channels.getForAlert(ctx, NotificationChannelScope{WorkspaceID: row.WorkspaceID, UserID: row.UserID}, ref.ID)
 		if err != nil {
 			return models.ErrWorkspaceAlertNotFound
 		}

@@ -12,6 +12,36 @@ permissions:
   contents: read
 
 jobs:
+  scoped-credential-mongo:
+    name: Credential authority, permanent attempts and compatibility retirement
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      REGISTRY_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+      NOTIFICATION_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+      ALERT_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+      BUILD_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25'
+          cache: true
+      - name: Verify credential authority, provider attempts and retired entry points
+        run: go test -race -count=1 -timeout=10m ./services ./repositories ./handlers ./middleware ./routes ./docs -run 'Credential|Registry|Notification|WorkspaceAlert|APITokenRouteScopeMatchesEveryWorkspaceOperationPolicy'
+
   scoped-workflow-mongo:
     name: Workflow definition ownership and legacy retirement Mongo acceptance
     runs-on: ubuntu-latest

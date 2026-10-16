@@ -7,6 +7,7 @@ import (
 
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -28,6 +29,7 @@ func registryScopeFilter(scope models.RegistryScope) bson.M {
 		filter["workspace_id"] = bson.M{"$in": bson.A{nil, primitive.NilObjectID}}
 	} else {
 		filter["workspace_id"] = scope.WorkspaceID
+		filter["$and"] = bson.A{bson.M{"$expr": bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}}}
 	}
 	return filter
 }
@@ -38,16 +40,17 @@ func registryRevisionFilter(revision int64) any {
 	return revision
 }
 func registryUseExpired() bson.M {
-	return bson.M{"$lte": bson.A{bson.M{"$ifNull": bson.A{"$use_until", time.Unix(0, 0)}}, "$$NOW"}}
+	// Expiry does not establish whether a credentialed operation completed.
+	// Normal completion removes both fields; every leftover claim quarantines.
+	return bson.M{"$and": bson.A{bson.M{"$eq": bson.A{bson.M{"$type": "$use_token"}, "missing"}}, bson.M{"$eq": bson.A{bson.M{"$type": "$use_until"}, "missing"}}}}
 }
 func (r *WorkspaceRegistryRepository) Insert(ctx context.Context, row models.WorkspaceRegistry) error {
-	_, err := r.coll.InsertOne(ctx, row)
-	if mongo.IsDuplicateKeyError(err) {
-		return models.ErrRegistryConflict
-	}
-	return err
+	return ErrWorkspaceCredentialManagementRetired
 }
 func (r *WorkspaceRegistryRepository) Find(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID) (models.WorkspaceRegistry, error) {
+	if r == nil || r.coll == nil || scope.WorkspaceID.IsZero() || scope.UserID.IsZero() || id.IsZero() {
+		return models.WorkspaceRegistry{}, models.ErrRegistryNotFound
+	}
 	filter := registryScopeFilter(scope)
 	filter["_id"] = id
 	var row models.WorkspaceRegistry
@@ -58,40 +61,21 @@ func (r *WorkspaceRegistryRepository) Find(ctx context.Context, scope models.Reg
 	return row, err
 }
 func (r *WorkspaceRegistryRepository) List(ctx context.Context, scope models.RegistryScope) ([]models.WorkspaceRegistry, error) {
-	cursor, err := r.coll.Find(ctx, registryScopeFilter(scope), options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}).SetLimit(201))
-	if err != nil {
-		return nil, err
-	}
-	defer cursor.Close(ctx)
-	rows := []models.WorkspaceRegistry{}
-	err = cursor.All(ctx, &rows)
-	if len(rows) > 200 {
-		return nil, errors.New("registry list limit exceeded")
-	}
-	return rows, err
+	return nil, ErrWorkspaceCredentialManagementRetired
 }
 func (r *WorkspaceRegistryRepository) Swap(ctx context.Context, scope models.RegistryScope, revision int64, row models.WorkspaceRegistry) error {
-	filter := registryScopeFilter(scope)
-	filter["_id"] = row.ID
-	filter["revision"] = registryRevisionFilter(revision)
-	filter["$expr"] = registryUseExpired()
-	set := bson.M{"workspace_id": row.WorkspaceID, "name": row.Name, "registry_type": row.RegistryType, "registry_url": row.RegistryURL, "revision": row.Revision, "status": row.Status, "encrypted_config": row.EncryptedConfig, "create_receipt": row.CreateReceipt, "updated_at": row.UpdatedAt, "is_default": row.IsDefault}
-	if row.RevokedAt != nil {
-		set["revoked_at"] = row.RevokedAt
-	}
-	result, err := r.coll.UpdateOne(ctx, filter, bson.M{"$set": set, "$unset": bson.M{"credentials": "", "use_token": "", "use_until": ""}})
-	if err != nil {
-		return err
-	}
-	if result.MatchedCount != 1 {
-		return models.ErrRegistryConflict
-	}
-	return nil
+	return ErrWorkspaceCredentialManagementRetired
 }
 
 // Claim uses Mongo's server clock and serializes all Core instances. A test
 // consumes a revision; a build leases the captured revision without rotating it.
 func (r *WorkspaceRegistryRepository) Claim(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64, token, receipt string, build bool) (models.WorkspaceRegistry, error) {
+	if !build {
+		return models.WorkspaceRegistry{}, ErrWorkspaceCredentialManagementRetired
+	}
+	if r == nil || r.coll == nil || scope.WorkspaceID.IsZero() || scope.UserID.IsZero() || id.IsZero() || revision < 1 || token == "" {
+		return models.WorkspaceRegistry{}, models.ErrRegistryConflict
+	}
 	filter := registryScopeFilter(scope)
 	filter["_id"] = id
 	filter["revision"] = registryRevisionFilter(revision)
@@ -116,10 +100,20 @@ func (r *WorkspaceRegistryRepository) Claim(ctx context.Context, scope models.Re
 	return row, err
 }
 func (r *WorkspaceRegistryRepository) Release(ctx context.Context, id primitive.ObjectID, token string, status models.RegistryStatus, tested bool) error {
+	if tested || status != "" {
+		return ErrWorkspaceCredentialManagementRetired
+	}
+	if r == nil || r.coll == nil || id.IsZero() || token == "" {
+		return models.ErrRegistryConflict
+	}
+	parsed, parseErr := uuid.Parse(token)
+	if parseErr != nil || parsed == uuid.Nil || parsed.String() != token {
+		return models.ErrRegistryConflict
+	}
 	update := bson.M{"$unset": bson.M{"use_token": "", "use_until": ""}}
 	if tested {
 		update["$set"] = bson.M{"status": status, "last_check": time.Now().UTC().Truncate(time.Millisecond)}
 	}
-	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "use_token": token}, update)
+	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "use_token": token, "workspace_id": bson.M{"$ne": primitive.NilObjectID}, "$expr": bson.M{"$eq": bson.A{bson.M{"$type": "$workspace_id"}, "objectId"}}}, update)
 	return err
 }

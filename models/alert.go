@@ -115,10 +115,14 @@ type AlertEvent struct {
 
 // NotificationChannel represents a user notification endpoint
 type NotificationChannel struct {
-	ID     primitive.ObjectID      `bson:"_id,omitempty" json:"id"`
-	UserID primitive.ObjectID      `bson:"user_id" json:"userId"`
-	Name   string                  `bson:"name" json:"name"`
-	Type   NotificationChannelType `bson:"type" json:"type"`
+	SchemaVersion      int                          `bson:"schema_version,omitempty" json:"-"`
+	BaseRevision       int64                        `bson:"credential_base_revision,omitempty" json:"-"`
+	CredentialRevision int64                        `bson:"credential_revision,omitempty" json:"-"`
+	CredentialReceipts []WorkspaceCredentialReceipt `bson:"credential_receipts,omitempty" json:"-"`
+	ID                 primitive.ObjectID           `bson:"_id,omitempty" json:"id"`
+	UserID             primitive.ObjectID           `bson:"user_id" json:"userId"`
+	Name               string                       `bson:"name" json:"name"`
+	Type               NotificationChannelType      `bson:"type" json:"type"`
 	// Config is legacy plaintext or ephemeral decrypted configuration. It is
 	// never exposed in JSON; secure writes explicitly unset it in MongoDB.
 	Config           map[string]interface{} `bson:"config,omitempty" json:"-"`

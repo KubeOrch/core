@@ -843,75 +843,10 @@ func (e *WorkflowExecutor) prepareServiceTemplateValues(node *models.WorkflowNod
 	return values
 }
 
-// handleImagePullSecret creates an image pull secret if the image requires private registry credentials
-// Returns the secret name if created, empty string if no credentials needed
-func (e *WorkflowExecutor) handleImagePullSecret(ctx context.Context, manifestApplier *applier.ManifestApplier, image string, deploymentData map[string]interface{}, run *models.WorkflowRun) (string, error) {
-	// Detect the registry type from the image
-	registryType := models.DetectRegistryType(image)
-
-	e.logger.WithFields(logrus.Fields{
-		"image":         image,
-		"registry_type": registryType,
-	}).Debug("Checking for registry credentials")
-
-	// Look up registry credentials
-	registry, err := e.registryService.GetRegistryForImage(ctx, image)
-	if err != nil {
-		return "", fmt.Errorf("failed to lookup registry: %w", err)
-	}
-
-	if registry == nil {
-		// No credentials configured for this registry type, which is fine for public images
-		e.logger.WithField("registry_type", registryType).Debug("No registry credentials configured for this image type")
-		return "", nil
-	}
-
-	// Generate the docker config JSON
-	dockerConfigJSON, err := e.registryService.GenerateDockerConfigJSON(ctx, registry)
-	if err != nil {
-		return "", fmt.Errorf("failed to generate docker config: %w", err)
-	}
-
-	// Get the namespace for the deployment
-	namespace := "default"
-	if ns, ok := deploymentData["namespace"].(string); ok && ns != "" {
-		namespace = ns
-	}
-
-	// Create a unique secret name based on the registry
-	secretName := fmt.Sprintf("kubeorch-registry-%s", registry.Name)
-	// Sanitize the name (lowercase, alphanumeric and hyphens only)
-	secretName = strings.ToLower(secretName)
-	secretName = strings.ReplaceAll(secretName, " ", "-")
-	secretName = strings.ReplaceAll(secretName, "_", "-")
-
-	// Create the Kubernetes secret YAML
-	secretYAML := fmt.Sprintf(`apiVersion: v1
-kind: Secret
-metadata:
-  name: %s
-  namespace: %s
-  labels:
-    managed-by: kubeorch
-    registry-type: %s
-type: kubernetes.io/dockerconfigjson
-data:
-  .dockerconfigjson: %s
-`, secretName, namespace, registry.RegistryType, e.base64Encode(dockerConfigJSON))
-
-	// Apply the secret
-	_, err = manifestApplier.ApplyYAML(ctx, []byte(secretYAML))
-	if err != nil {
-		return "", fmt.Errorf("failed to create image pull secret: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"secret_name":   secretName,
-		"namespace":     namespace,
-		"registry_name": registry.Name,
-	}).Info("Created image pull secret for private registry")
-
-	return secretName, nil
+// handleImagePullSecret cannot revive personal/default registry lookup or
+// generate/apply a Kubernetes Secret through a stale executor callback.
+func (*WorkflowExecutor) handleImagePullSecret(context.Context, *applier.ManifestApplier, string, map[string]interface{}, *models.WorkflowRun) (string, error) {
+	return "", ErrLegacyRegistryRetired
 }
 
 // base64Encode encodes bytes to base64 string

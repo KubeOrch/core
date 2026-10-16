@@ -3,12 +3,12 @@ package services
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/KubeOrch/core/utils/config"
@@ -62,18 +62,11 @@ type WorkspaceRegistryService struct {
 	cipher    CredentialCipher
 	decrypt   CredentialDecryptor
 	authorize func(context.Context, models.RegistryScope) error
-	probe     func(context.Context, models.WorkspaceRegistry, map[string]string) error
-	policy    func(context.Context, models.RegistryScope) (func(), error)
 }
 
 func NewWorkspaceRegistryService(store WorkspaceRegistryStore, cipher CredentialCipher) *WorkspaceRegistryService {
 	d, _ := cipher.(CredentialDecryptor)
-	return &WorkspaceRegistryService{store: store, cipher: cipher, decrypt: d, authorize: func(_ context.Context, scope models.RegistryScope) error {
-		if scope.UserID.IsZero() {
-			return ErrRegistryActor
-		}
-		return nil
-	}, probe: probeWorkspaceRegistry}
+	return &WorkspaceRegistryService{store: store, cipher: cipher, decrypt: d, authorize: func(context.Context, models.RegistryScope) error { return ErrRegistryActor }}
 }
 func configuredWorkspaceRegistries() *WorkspaceRegistryService {
 	var cipher CredentialCipher = UnconfiguredCredentialCipher{}
@@ -81,66 +74,33 @@ func configuredWorkspaceRegistries() *WorkspaceRegistryService {
 		digest := sha256.Sum256([]byte(key))
 		cipher, _ = NewAESCredentialCipher(digest[:])
 	}
-	s := NewWorkspaceRegistryService(repositories.NewWorkspaceRegistryRepository(), cipher)
+	s := NewWorkspaceRegistryService(nil, cipher)
+	if database.GetDB() == nil {
+		return s
+	}
+	s.store = repositories.NewWorkspaceRegistryRepository()
 	s.authorize = func(ctx context.Context, scope models.RegistryScope) error {
-		if scope.UserID.IsZero() {
+		if scope.UserID.IsZero() || scope.WorkspaceID.IsZero() {
 			return ErrRegistryActor
 		}
-		if scope.WorkspaceID.IsZero() {
-			return nil
-		}
 		member, found, err := repositories.NewWorkspaceRepository().FindMembership(ctx, scope.WorkspaceID, scope.UserID)
-		if err != nil || !found || member.WorkspaceID != scope.WorkspaceID || member.UserID != scope.UserID || member.Status != models.MembershipStatusActive || !member.Role.CanManageMembers() || member.AccessScope != nil {
+		if err != nil || !found || member.ID.IsZero() || member.WorkspaceID != scope.WorkspaceID || member.UserID != scope.UserID || member.Status != models.MembershipStatusActive || !member.Role.CanManageMembers() || member.AccessScope != nil {
 			return ErrRegistryActor
 		}
 		return nil
 	}
-	s.policy = func(ctx context.Context, scope models.RegistryScope) (func(), error) {
-		if scope.WorkspaceID.IsZero() {
-			return func() {}, nil
-		}
-		claim := primitive.NewObjectID()
-		repo := repositories.NewWorkspaceRepository()
-		if err := repo.AcquireBuildPublicationPolicy(ctx, scope.WorkspaceID, scope.UserID, claim); err != nil {
-			if errors.Is(err, repositories.ErrBuildPublicationConflict) {
-				return nil, models.ErrRegistryConflict
-			}
-			return nil, err
-		}
-		return func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = repo.ReleaseBuildPublicationPolicy(cleanup, scope.WorkspaceID, claim)
-		}, nil
-	}
 	return s
-}
-
-// Every management mutation and test is a bounded current-policy critical
-// section. A concurrent membership demotion cannot authorize a stale write.
-func (s *WorkspaceRegistryService) begin(ctx context.Context, scope models.RegistryScope) (context.Context, func(), error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	if err := s.authorize(ctx, scope); err != nil {
-		cancel()
-		return ctx, nil, err
-	}
-	release := func() {}
-	if s.policy != nil {
-		var err error
-		release, err = s.policy(ctx, scope)
-		if err != nil {
-			cancel()
-			return ctx, nil, err
-		}
-	}
-	return ctx, func() { defer cancel(); release() }, nil
 }
 
 func GetWorkspaceRegistryService() *WorkspaceRegistryService {
 	return configuredWorkspaceRegistries()
 }
 func registryBinding(row models.WorkspaceRegistry) string {
-	return "registry:v1:" + row.ID.Hex() + ":" + row.CreatedBy.Hex() + ":" + row.WorkspaceID.Hex() + ":" + string(row.RegistryType) + ":" + row.RegistryURL
+	binding := "registry:v1:" + row.ID.Hex() + ":" + row.CreatedBy.Hex() + ":" + row.WorkspaceID.Hex() + ":" + string(row.RegistryType) + ":" + row.RegistryURL
+	if row.SchemaVersion == 2 {
+		binding += ":credential-v2:" + strconv.FormatInt(row.CredentialRevision, 10)
+	}
+	return binding
 }
 func registryReceiptBinding(row models.WorkspaceRegistry) string {
 	return "registry-create:v1:" + row.ID.Hex() + ":" + row.CreatedBy.Hex() + ":" + row.WorkspaceID.Hex()
@@ -218,209 +178,29 @@ func (s *WorkspaceRegistryService) open(row models.WorkspaceRegistry) (map[strin
 	return values, nil
 }
 func (s *WorkspaceRegistryService) List(ctx context.Context, scope models.RegistryScope) ([]WorkspaceRegistryResponse, error) {
-	if err := s.authorize(ctx, scope); err != nil {
-		return nil, err
-	}
-	rows, err := s.store.List(ctx, scope)
-	result := []WorkspaceRegistryResponse{}
-	for _, row := range rows {
-		result = append(result, workspaceRegistryDTO(row))
-	}
-	return result, err
+	return nil, ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) Get(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID) (WorkspaceRegistryResponse, error) {
-	if err := s.authorize(ctx, scope); err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	row, err := s.store.Find(ctx, scope, id)
-	return workspaceRegistryDTO(row), err
+	return WorkspaceRegistryResponse{}, ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) Create(ctx context.Context, scope models.RegistryScope, key string, req WorkspaceRegistryRequest) (WorkspaceRegistryResponse, error) {
-	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
-	if policyErr != nil {
-		return WorkspaceRegistryResponse{}, policyErr
-	}
-	defer releasePolicy()
-	if len(key) < 8 || len(key) > 128 {
-		return WorkspaceRegistryResponse{}, ErrRegistryInvalid
-	}
-	req, err := normalizeRegistryRequest(req)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	hash := sha256.Sum256([]byte("registry-create:" + scope.WorkspaceID.Hex() + ":" + scope.UserID.Hex() + ":" + key))
-	var id primitive.ObjectID
-	copy(id[:], hash[:12])
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	row := models.WorkspaceRegistry{ID: id, WorkspaceID: scope.WorkspaceID, CreatedBy: scope.UserID, Name: req.Name, RegistryType: req.RegistryType, RegistryURL: req.RegistryURL, Revision: 1, Status: models.RegistryStatusUnknown, CreatedAt: now, UpdatedAt: now}
-	row.EncryptedConfig, err = s.seal(row, req)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	raw, _ := json.Marshal(req)
-	requestHash := sha256.Sum256(raw)
-	snapshot, _ := json.Marshal(workspaceRegistryDTO(row))
-	row.CreateReceipt, err = s.cipher.Encrypt(map[string]string{"binding": registryReceiptBinding(row), "hash": hex.EncodeToString(requestHash[:]), "response": string(snapshot)})
-	if err != nil {
-		return WorkspaceRegistryResponse{}, ErrRegistryEncryption
-	}
-	if err = s.store.Insert(ctx, row); err != nil {
-		existing, findErr := s.store.Find(ctx, scope, id)
-		if findErr != nil {
-			return WorkspaceRegistryResponse{}, err
-		}
-		receipt, decErr := s.decrypt.Decrypt(existing.CreateReceipt)
-		if decErr != nil || receipt["binding"] != registryReceiptBinding(existing) || receipt["hash"] != hex.EncodeToString(requestHash[:]) {
-			return WorkspaceRegistryResponse{}, models.ErrRegistryConflict
-		}
-		var original WorkspaceRegistryResponse
-		if json.Unmarshal([]byte(receipt["response"]), &original) != nil {
-			return WorkspaceRegistryResponse{}, models.ErrRegistryConflict
-		}
-		original.CreateReplayed = true
-		return original, nil
-	}
-	return workspaceRegistryDTO(row), nil
+	return WorkspaceRegistryResponse{}, ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) Update(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64, req WorkspaceRegistryRequest) (WorkspaceRegistryResponse, error) {
-	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
-	if policyErr != nil {
-		return WorkspaceRegistryResponse{}, policyErr
-	}
-	defer releasePolicy()
-	req, err := normalizeRegistryRequest(req)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	row, err := s.store.Find(ctx, scope, id)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	if row.Revision != revision {
-		return WorkspaceRegistryResponse{}, models.ErrRegistryConflict
-	}
-	row.Name = req.Name
-	row.RegistryType = req.RegistryType
-	row.RegistryURL = req.RegistryURL
-	row.Credentials = nil
-	row.Status = models.RegistryStatusUnknown
-	row.Revision++
-	row.UpdatedAt = time.Now().UTC().Truncate(time.Millisecond)
-	row.EncryptedConfig, err = s.seal(row, req)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	if err = s.store.Swap(ctx, scope, revision, row); err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	return workspaceRegistryDTO(row), nil
+	return WorkspaceRegistryResponse{}, ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) Migrate(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64, req WorkspaceRegistryRequest) (WorkspaceRegistryResponse, error) {
-	if scope.WorkspaceID.IsZero() {
-		return WorkspaceRegistryResponse{}, ErrRegistryInvalid
-	}
-	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
-	if policyErr != nil {
-		return WorkspaceRegistryResponse{}, policyErr
-	}
-	defer releasePolicy()
-	req, err := normalizeRegistryRequest(req)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	legacy := models.RegistryScope{UserID: scope.UserID}
-	row, err := s.store.Find(ctx, legacy, id)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	if row.CreatedBy != scope.UserID || row.Revision != revision {
-		return WorkspaceRegistryResponse{}, models.ErrRegistryConflict
-	}
-	row.WorkspaceID = scope.WorkspaceID
-	row.Name = req.Name
-	row.RegistryType = req.RegistryType
-	row.RegistryURL = req.RegistryURL
-	row.Credentials = nil
-	row.CreateReceipt = ""
-	row.IsDefault = false
-	row.Status = models.RegistryStatusUnknown
-	row.Revision++
-	row.UpdatedAt = time.Now().UTC().Truncate(time.Millisecond)
-	row.EncryptedConfig, err = s.seal(row, req)
-	if err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	if err = s.store.Swap(ctx, legacy, revision, row); err != nil {
-		return WorkspaceRegistryResponse{}, err
-	}
-	return workspaceRegistryDTO(row), nil
+	return WorkspaceRegistryResponse{}, ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) Revoke(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64) error {
-	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
-	if policyErr != nil {
-		return policyErr
-	}
-	defer releasePolicy()
-	row, err := s.store.Find(ctx, scope, id)
-	if err != nil {
-		return err
-	}
-	if row.Revision != revision {
-		return models.ErrRegistryConflict
-	}
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	row.RevokedAt = &now
-	row.Credentials = nil
-	row.EncryptedConfig = ""
-	row.CreateReceipt = ""
-	row.IsDefault = false
-	row.Status = models.RegistryStatusDisconnected
-	row.Revision++
-	row.UpdatedAt = now
-	return s.store.Swap(ctx, scope, revision, row)
+	return ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) Test(ctx context.Context, scope models.RegistryScope, id primitive.ObjectID, revision int64, key string) error {
-	ctx, releasePolicy, policyErr := s.begin(ctx, scope)
-	if policyErr != nil {
-		return policyErr
-	}
-	defer releasePolicy()
-	if len(key) < 8 || len(key) > 128 {
-		return ErrRegistryInvalid
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	token := uuid.NewString()
-	hash := sha256.Sum256([]byte(scope.UserID.Hex() + ":" + key))
-	row, err := s.store.Claim(ctx, scope, id, revision, token, hex.EncodeToString(hash[:]), false)
-	if err != nil {
-		return err
-	}
-	status := models.RegistryStatusError
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = s.store.Release(cleanup, id, token, status, true)
-	}()
-	if err = s.authorize(ctx, scope); err != nil {
-		return err
-	}
-	values, err := s.open(row)
-	if err != nil {
-		return err
-	}
-	if ctx.Err() != nil {
-		return models.ErrRegistryConflict
-	}
-	if err = s.probe(ctx, row, values); err != nil {
-		return ErrRegistryAuthentication
-	}
-	status = models.RegistryStatusConnected
-	return nil
+	return ErrCredentialManagementRetired
 }
 func (s *WorkspaceRegistryService) WithBuildRegistry(ctx context.Context, workspaceID, actorID primitive.ObjectID, ref models.BuildCredentialReference, callback func(context.Context, RegistryBuildCredential) error) error {
 	id, valid := ref.RegistryID()
-	if !valid || workspaceID.IsZero() || callback == nil {
+	if !valid || workspaceID.IsZero() || actorID.IsZero() || callback == nil || s == nil || s.authorize == nil || s.store == nil {
 		return ErrRegistryInvalid
 	}
 	scope := models.RegistryScope{WorkspaceID: workspaceID, UserID: actorID}
@@ -435,11 +215,17 @@ func (s *WorkspaceRegistryService) WithBuildRegistry(ctx context.Context, worksp
 		return err
 	}
 	defer func() {
+		if ctx.Err() != nil {
+			return
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = s.store.Release(cleanup, id, token, "", false)
 	}()
 	if err = s.authorize(ctx, scope); err != nil {
+		return err
+	}
+	if err = s.validateConsumer(row, scope, id, ref.Revision); err != nil {
 		return err
 	}
 	values, err := s.open(row)
