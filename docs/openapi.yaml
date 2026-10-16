@@ -11375,21 +11375,21 @@ components:
           pattern: ^[0-9a-f]{24}$
         name:
           type: string
+          minLength: 1
+          maxLength: 120
         registryType:
           type: string
           enum:
           - dockerhub
           - ghcr
           - custom
-          - ecr
-          - gcr
-          - acr
         registryUrl:
           type: string
+          maxLength: 2048
         revision:
           type: integer
           format: int64
-          minimum: 0
+          minimum: 1
         status:
           type: string
           enum:
@@ -11399,11 +11399,14 @@ components:
           - error
         isDefault:
           type: boolean
-          description: Legacy display metadata. Builds require explicit stored references.
+          enum:
+          - false
         credentialsConfigured:
           type: boolean
         requiresCredentialReplacement:
           type: boolean
+          enum:
+          - false
         lastCheck:
           type: string
           format: date-time
@@ -11456,11 +11459,13 @@ components:
         revision:
           type: integer
           format: int64
-          minimum: 0
+          minimum: 1
         credentialsConfigured:
           type: boolean
         requiresCredentialReplacement:
           type: boolean
+          enum:
+          - false
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         updatedAt:
