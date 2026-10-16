@@ -16,6 +16,10 @@ uses historical shared/default names or the outbound Agent registration family.
 - Resource IDs are opaque strings using `ResourceId`. Clients must not parse an
   ID, infer its storage format, or sort by it.
 - JSON properties and path parameters use `lowerCamelCase`.
+  The `/workflow-definitions` saved-canvas compatibility profile retains its
+  documented snake_case graph and metadata identity fields and adds explicit
+  `environmentId`, `namespace`, and `revision`; other Beta operations keep the
+  default naming convention.
 - Timestamps use `Timestamp`: RFC 3339 in UTC, emitted with a trailing `Z`.
 - Resource responses expose stable IDs and timestamps, not database field names.
 - Unknown request fields must produce a documented error or be preserved when a
