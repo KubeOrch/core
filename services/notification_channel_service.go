@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -328,20 +327,7 @@ func (s *NotificationChannelService) deliver(ctx context.Context, scope Notifica
 	return nil
 }
 func (s *NotificationChannelService) deliverLegacy(ctx context.Context, owner primitive.ObjectID, id primitive.ObjectID, event *models.AlertEvent) error {
-	scope := NotificationChannelScope{UserID: owner}
-	ch, err := s.store.Find(ctx, scope, id)
-	if err != nil {
-		return err
-	}
-	if s.legacySource == nil {
-		return ErrAlertSourceUnauthorized
-	}
-	release, err := s.legacySource(ctx, owner, event.RuleType, map[string]interface{}{"workflow_id": event.WorkflowID, "cluster_id": event.ClusterID, "cluster_name": event.ClusterName})
-	if err != nil {
-		return err
-	}
-	defer release()
-	return s.deliver(ctx, scope, id, ch.Revision, fmt.Sprintf("event:%s", event.ID.Hex()), event)
+	return ErrAlertSourceUnauthorized
 }
 
 type automaticNotificationChannelStore interface {

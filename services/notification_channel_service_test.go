@@ -230,7 +230,7 @@ func TestNotificationMongoDeliveryFencingAndMigration(t *testing.T) {
 	require.ErrorIs(t, s.Test(t.Context(), target, first.ID, migrated.Revision, "disabled-test-key"), ErrChannelConflict)
 	_, err = s.Get(t.Context(), scope, first.ID)
 	require.ErrorIs(t, err, ErrChannelNotFound)
-	require.ErrorIs(t, s.deliverLegacy(t.Context(), scope.UserID, first.ID, &models.AlertEvent{ID: primitive.NewObjectID()}), ErrChannelNotFound)
+	require.ErrorIs(t, s.deliverLegacy(t.Context(), scope.UserID, first.ID, &models.AlertEvent{ID: primitive.NewObjectID()}), ErrAlertSourceUnauthorized)
 	require.NoError(t, s.Revoke(t.Context(), target, first.ID, migrated.Revision))
 	_, err = s.Create(t.Context(), scope, "fixture-delivery-key", req)
 	require.ErrorIs(t, err, ErrChannelConflict)
@@ -295,61 +295,29 @@ func TestNotificationMongoPersistenceFailureDoesNotSend(t *testing.T) {
 	require.Zero(t, calls.Load())
 }
 
-func TestNotificationMongoAutomaticDeliveryProvesCanonicalSourceAndFencesMigration(t *testing.T) {
+func TestNotificationMongoLegacyDeliveryCannotReadClaimOrSend(t *testing.T) {
 	s, coll := notificationMongoFixture(t)
+	owner, workflow := primitive.NewObjectID(), primitive.NewObjectID()
 	workflows := coll.Database().Collection("workflows")
-	clusters := coll.Database().Collection("clusters")
-	owner, foreignOwner := primitive.NewObjectID(), primitive.NewObjectID()
-	workflow := primitive.NewObjectID()
-	_, err := workflows.InsertOne(t.Context(), bson.M{"_id": workflow, "owner_id": owner})
+	lease := primitive.NewObjectID()
+	original := bson.D{{Key: "_id", Value: workflow}, {Key: "owner_id", Value: owner}, {Key: "legacy_read_leases", Value: bson.A{lease}}, {Key: "private", Value: "old-graph-must-not-be-read"}}
+	_, err := workflows.InsertOne(t.Context(), original)
 	require.NoError(t, err)
-	source := map[string]interface{}{"workflow_id": workflow.Hex()}
-	release, err := acquireLegacyAlertSourceCollections(t.Context(), workflows, clusters, owner, models.AlertRuleTypeWorkflow, source)
+	before, err := workflows.FindOne(t.Context(), bson.M{"_id": workflow}).Raw()
 	require.NoError(t, err)
-	// The same canonical migration condition as workspace workflows cannot claim
-	// a definition while notification delivery has a shared read lease.
-	result, err := workflows.UpdateOne(t.Context(), LegacyWorkflowFilter(bson.M{"_id": workflow, "legacy_read_leases.0": bson.M{"$exists": false}}), bson.M{"$set": bson.M{"workspace_id": primitive.NewObjectID()}})
-	require.NoError(t, err)
-	require.Zero(t, result.MatchedCount)
-	release()
-	_, err = acquireLegacyAlertSourceCollections(t.Context(), workflows, clusters, foreignOwner, models.AlertRuleTypeWorkflow, source)
-	require.ErrorIs(t, err, ErrAlertSourceUnauthorized)
-	_, err = acquireLegacyAlertSourceCollections(t.Context(), workflows, clusters, owner, models.AlertRuleTypeWorkflow, map[string]interface{}{})
-	require.ErrorIs(t, err, ErrAlertSourceUnauthorized)
-	var calls atomic.Int64
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(204) }))
-	defer receiver.Close()
-	t.Setenv("NOTIFICATION_ALLOWED_ORIGINS", receiver.URL)
-	s.legacySource = func(ctx context.Context, owner primitive.ObjectID, kind models.AlertRuleType, details map[string]interface{}) (func(), error) {
-		return acquireLegacyAlertSourceCollections(ctx, workflows, clusters, owner, kind, details)
+	var sourceCalls atomic.Int64
+	s.legacySource = func(context.Context, primitive.ObjectID, models.AlertRuleType, map[string]interface{}) (func(), error) {
+		sourceCalls.Add(1)
+		return nil, errors.New("must not consult legacy authority")
 	}
-	channel, err := s.Create(t.Context(), NotificationChannelScope{UserID: owner}, "source-create-key", notificationFixtureRequest(receiver.URL))
-	require.NoError(t, err)
-	event := &models.AlertEvent{ID: primitive.NewObjectID(), RuleType: models.AlertRuleTypeWorkflow, WorkflowID: workflow.Hex(), Message: "Authorized fixture event", FiredAt: time.Now().UTC()}
-	require.NoError(t, s.deliverLegacy(t.Context(), owner, channel.ID, event))
-	require.Equal(t, int64(1), calls.Load())
-	foreignWorkflow := primitive.NewObjectID()
-	_, err = workflows.InsertOne(t.Context(), bson.M{"_id": foreignWorkflow, "owner_id": foreignOwner})
-	require.NoError(t, err)
-	event.WorkflowID = foreignWorkflow.Hex()
-	event.ID = primitive.NewObjectID()
-	require.ErrorIs(t, s.deliverLegacy(t.Context(), owner, channel.ID, event), ErrAlertSourceUnauthorized)
-	_, err = workflows.UpdateOne(t.Context(), bson.M{"_id": workflow}, bson.M{"$set": bson.M{"workspace_id": primitive.NewObjectID()}})
-	require.NoError(t, err)
-	event.WorkflowID = workflow.Hex()
-	require.ErrorIs(t, s.deliverLegacy(t.Context(), owner, channel.ID, event), ErrAlertSourceUnauthorized)
-	require.Equal(t, int64(1), calls.Load())
-	cluster := primitive.NewObjectID()
-	_, err = clusters.InsertOne(t.Context(), bson.M{"_id": cluster, "user_id": owner, "name": "fixture-cluster"})
-	require.NoError(t, err)
-	source = map[string]interface{}{"cluster_id": cluster.Hex()}
-	release, err = acquireLegacyAlertSourceCollections(t.Context(), workflows, clusters, owner, models.AlertRuleTypeCluster, source)
-	require.NoError(t, err)
-	release()
-	_, err = acquireLegacyAlertSourceCollections(t.Context(), workflows, clusters, foreignOwner, models.AlertRuleTypeCluster, source)
+	// Even a nil store/event cannot cause a lookup or old source lease acquisition.
+	s.store = nil
+	require.ErrorIs(t, s.deliverLegacy(t.Context(), owner, primitive.NewObjectID(), nil), ErrAlertSourceUnauthorized)
+	release, err := acquireLegacyAlertSourceCollections(t.Context(), workflows, nil, owner, models.AlertRuleTypeWorkflow, map[string]interface{}{"workflow_id": workflow.Hex()})
 	require.ErrorIs(t, err, ErrAlertSourceUnauthorized)
-	_, err = clusters.UpdateOne(t.Context(), bson.M{"_id": cluster}, bson.M{"$set": bson.M{"workspace_id": primitive.NewObjectID()}})
+	require.Nil(t, release)
+	after, err := workflows.FindOne(t.Context(), bson.M{"_id": workflow}).Raw()
 	require.NoError(t, err)
-	_, err = acquireLegacyAlertSourceCollections(t.Context(), workflows, clusters, owner, models.AlertRuleTypeCluster, source)
-	require.ErrorIs(t, err, ErrAlertSourceUnauthorized)
+	require.Equal(t, before, after, "old read leases and raw graph must remain unchanged")
+	require.Zero(t, sourceCalls.Load())
 }

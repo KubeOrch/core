@@ -46,6 +46,12 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 			api.AbortProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "This operation is outside the current environment and namespace grants.")
 		}
 		suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
+		// The finite saved-definition service proves the current parent and
+		// every historical namespace under the exact membership policy fence.
+		if workflowNamespaceOperation(c.Request.Method, suffix) {
+			c.Next()
+			return
+		}
 		if c.Request.Method == "GET" && (suffix == "/direct-clusters" || suffix == "/direct-clusters/:clusterId" || suffix == "/direct-clusters/:clusterId/resources") {
 			c.Next()
 			return
@@ -147,12 +153,20 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 				}
 			}
 		default:
-			// Artifacts, plan evidence, integrations, audit, workflows and agent lifecycle
+			// Artifacts, plan evidence, integrations, audit and agent lifecycle
 			// lack complete namespace attribution and remain unavailable under restriction.
 			deny()
 			return
 		}
 		c.Next()
+	}
+}
+func workflowNamespaceOperation(method, path string) bool {
+	switch method + " " + path {
+	case "GET /workflow-definitions", "POST /workflow-definitions", "GET /workflow-definitions/:id", "PUT /workflow-definitions/:id", "DELETE /workflow-definitions/:id", "POST /workflow-definitions/:id/clone", "POST /workflow-definitions/:id/save", "PUT /workflow-definitions/:id/status", "GET /workflow-definitions/:id/runs", "POST /workflow-definitions/:id/run", "GET /workflow-definitions/:id/status/stream", "GET /workflow-definitions/:id/nodes/:nodeId/diagnostics", "GET /workflow-definitions/:id/nodes/:nodeId/fix-template/:fixType", "POST /workflow-definitions/:id/nodes/:nodeId/fix", "GET /workflow-definitions/:id/versions", "GET /workflow-definitions/:id/versions/compare", "GET /workflow-definitions/:id/versions/:version", "POST /workflow-definitions/:id/versions", "PUT /workflow-definitions/:id/versions/:version", "POST /workflow-definitions/:id/versions/:version/restore":
+		return true
+	default:
+		return false
 	}
 }
 func scopeRequestBody(c *gin.Context, out any) bool {

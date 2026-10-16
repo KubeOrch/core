@@ -2,398 +2,392 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"fmt"
-	"sort"
-	"time"
-
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/repositories"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/bsonrw"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"strings"
+	"time"
 )
 
-var ErrWorkflowConflict = errors.New("workflow changed; reload and retry")
-var ErrWorkflowMigrationConflict = errors.New("workflow migration is quarantined; retry the same explicit target after resolving conflicting children")
-var ErrWorkflowSizeLimit = errors.New("workflow and version history exceed the 12 MiB storage budget; reduce the graph or history before retrying")
+var ErrWorkflowConflict = errors.New("workflow changed or policy busy")
+var ErrWorkflowBusy = errors.New("workflow policy in use")
+var ErrWorkflowMigrationConflict = errors.New("legacy workflow requires operator reconciliation")
+var ErrWorkflowSizeLimit = errors.New("workflow permanent history quota reached")
+var ErrWorkflowInvalid = errors.New("unsupported workflow saved definition")
+var ErrWorkflowAuthorization = errors.New("current workflow authority required")
+var ErrWorkflowUnavailable = errors.New("workflow saved definition unavailable")
 
 const workflowBSONBudget = 12 << 20
 
-func workflowDocumentBudget(w *models.Workflow, fields bson.M, snapshot *models.WorkflowVersionDoc) error {
-	encoded, err := bson.Marshal(w)
-	if err != nil {
-		return err
-	}
-	var document bson.M
-	if err := bson.Unmarshal(encoded, &document); err != nil {
-		return err
-	}
-	for key, value := range fields {
-		document[key] = value
-	}
-	if snapshot != nil {
-		history := append(append([]models.WorkflowVersionDoc{}, w.WorkspaceVersions...), *snapshot)
-		document["workspace_versions"] = history
-	}
-	encoded, err = bson.Marshal(document)
-	if err != nil {
-		return err
-	}
-	if len(encoded) > workflowBSONBudget {
-		return ErrWorkflowSizeLimit
-	}
-	return nil
-}
+// A minimal terminal archive adds one fixed-size receipt, archived_at and a
+// slightly longer status. Reserve considerably more than their encoded size.
+const workflowArchiveHeadroom = 1024
 
-// LegacyWorkflowFilter fences assigned and quarantined objects from every
-// Community consumer. It is also used for legacy version/run collection filters.
+// Existing persisted leases deliberately remain untouched. Retired adapters
+// cannot acquire new leases or use elapsed time as proof a process has stopped.
 func LegacyWorkflowFilter(filter bson.M) bson.M {
 	filter["workspace_id"] = bson.M{"$in": bson.A{nil, primitive.NilObjectID}}
 	return filter
 }
-
-// AcquireLegacyWorkflowOperation serializes cluster operations against explicit
-// migration. There is deliberately no time-based expiry: an expired timer cannot
-// prove a former process stopped applying to Kubernetes. A crashed operation
-// requires operator reconciliation before its lease can be cleared.
-func AcquireLegacyWorkflowOperation(ctx context.Context, id, user primitive.ObjectID) (func(), error) {
-	lease := primitive.NewObjectID()
-	filter := LegacyWorkflowFilter(bson.M{"_id": id, "owner_id": user, "deleted_at": nil, "legacy_operation_id": bson.M{"$in": bson.A{nil, primitive.NilObjectID}}})
-	result, err := database.WorkflowColl.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"legacy_operation_id": lease}})
-	if err != nil {
-		return nil, err
-	}
-	if result.MatchedCount != 1 {
-		return nil, ErrWorkflowConflict
-	}
-	return func() {
-		releaseCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = database.WorkflowColl.UpdateOne(releaseCtx, LegacyWorkflowFilter(bson.M{"_id": id, "legacy_operation_id": lease}), bson.M{"$unset": bson.M{"legacy_operation_id": ""}})
-	}, nil
+func AcquireLegacyWorkflowOperation(context.Context, primitive.ObjectID, primitive.ObjectID) (func(), error) {
+	return nil, ErrLegacyWorkflowRetired
 }
-
-// Read leases coexist with a run and fence migration while legacy SSE or
-// diagnostics still observe resources. The owner must close streams first.
-func AcquireLegacyWorkflowRead(ctx context.Context, id, user primitive.ObjectID) (func(), error) {
-	lease := primitive.NewObjectID()
-	filter := LegacyWorkflowFilter(bson.M{"_id": id, "owner_id": user, "deleted_at": nil})
-	result, err := database.WorkflowColl.UpdateOne(ctx, filter, bson.M{"$push": bson.M{"legacy_read_leases": lease}})
-	if err != nil {
-		return nil, err
-	}
-	if result.MatchedCount != 1 {
-		return nil, ErrWorkflowConflict
-	}
-	return func() {
-		releaseCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = database.WorkflowColl.UpdateOne(releaseCtx, LegacyWorkflowFilter(bson.M{"_id": id}), bson.M{"$pull": bson.M{"legacy_read_leases": lease}})
-	}, nil
+func AcquireLegacyWorkflowRead(context.Context, primitive.ObjectID, primitive.ObjectID) (func(), error) {
+	return nil, ErrLegacyWorkflowRetired
 }
 
 type WorkspaceWorkflowService struct {
-	Workflows *mongo.Collection
-	Versions  *mongo.Collection
-	Runs      *mongo.Collection
+	Workflows    *mongo.Collection
+	Versions     *mongo.Collection
+	Runs         *mongo.Collection
+	Memberships  DirectClusterMemberships
+	Environments ImportEnvironmentStore
 }
 
 func NewWorkspaceWorkflowService() *WorkspaceWorkflowService {
-	return &WorkspaceWorkflowService{database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl}
-}
-
-func scopedWorkflowFilter(workspace, id primitive.ObjectID) bson.M {
-	return bson.M{"_id": id, "workspace_id": workspace, "deleted_at": nil, "migration_pending": bson.M{"$ne": true}}
-}
-
-func workflowRevisionFilter(workspace, id primitive.ObjectID, w *models.Workflow) bson.M {
-	filter := scopedWorkflowFilter(workspace, id)
-	if w.StorageRevision == 0 {
-		filter["storage_revision"] = bson.M{"$in": bson.A{nil, int64(0)}}
-	} else {
-		filter["storage_revision"] = w.StorageRevision
+	s := &WorkspaceWorkflowService{Workflows: database.WorkflowColl, Versions: database.WorkflowVersionColl, Runs: database.WorkflowRunColl}
+	if database.WorkspaceColl != nil {
+		s.Memberships = repositories.NewWorkspaceRepository()
 	}
-	return filter
+	if database.EnvironmentColl != nil {
+		s.Environments = repositories.NewEnvironmentApplicationRepository()
+	}
+	return s
 }
-
-func (s *WorkspaceWorkflowService) Get(ctx context.Context, workspace, id primitive.ObjectID) (*models.Workflow, error) {
-	var w models.Workflow
-	err := s.Workflows.FindOne(ctx, scopedWorkflowFilter(workspace, id)).Decode(&w)
-	return &w, err
-}
-
-func (s *WorkspaceWorkflowService) List(ctx context.Context, workspace primitive.ObjectID) ([]models.Workflow, error) {
-	filter := bson.M{"workspace_id": workspace, "deleted_at": nil, "migration_pending": bson.M{"$ne": true}}
-	cur, err := s.Workflows.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "updated_at", Value: -1}}))
+func (s *WorkspaceWorkflowService) authorize(ctx context.Context, a ImportAccess, write bool) (models.Membership, error) {
+	if s == nil || s.Workflows == nil || s.Versions == nil || s.Runs == nil || s.Memberships == nil || s.Environments == nil {
+		return models.Membership{}, ErrWorkflowUnavailable
+	}
+	if a == nil || a.WorkspaceID().IsZero() || a.UserID().IsZero() {
+		return models.Membership{}, ErrWorkflowAuthorization
+	}
+	m, found, err := s.Memberships.FindMembership(ctx, a.WorkspaceID(), a.UserID())
 	if err != nil {
-		return nil, err
+		return m, err
 	}
-	defer cur.Close(ctx)
-	items := []models.Workflow{}
-	err = cur.All(ctx, &items)
-	return items, err
+	if !found || m.ID.IsZero() || m.WorkspaceID != a.WorkspaceID() || m.UserID != a.UserID() || m.Status != models.MembershipStatusActive || !m.Role.IsValid() || m.Role != a.Role() || m.AccessScopeRevision != a.AccessScopeRevision() || m.AccessScope.Validate() != nil || write && !m.Role.AllowsScope("workflows:write") {
+		return m, ErrWorkflowAuthorization
+	}
+	if original, ok := a.(interface{ MembershipID() primitive.ObjectID }); ok && original.MembershipID() != m.ID {
+		return m, ErrWorkflowAuthorization
+	}
+	return m, nil
 }
-
-func (s *WorkspaceWorkflowService) Create(ctx context.Context, workspace, user primitive.ObjectID, w *models.Workflow) error {
-	if workspace.IsZero() || user.IsZero() || w.ClusterID != "" {
-		return errors.New("workspace cluster binding is unavailable")
+func (s *WorkspaceWorkflowService) begin(ctx context.Context, a ImportAccess, write bool) (context.Context, models.Membership, func(error), error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	m, err := s.authorize(ctx, a, write)
+	if err != nil {
+		cancel()
+		return ctx, m, nil, err
 	}
-	now := time.Now().UTC()
-	w.ID, w.WorkspaceID, w.OwnerID = primitive.NewObjectID(), workspace, user
-	w.StorageRevision = 1
-	w.CreatedAt, w.UpdatedAt, w.Status, w.CurrentVersion = now, now, models.WorkflowStatusDraft, 1
-	if w.Nodes == nil {
-		w.Nodes = []models.WorkflowNode{}
+	claim := primitive.NewObjectID()
+	if _, err = s.Memberships.AcquireInboxPolicy(ctx, m, claim); err != nil {
+		cancel()
+		return ctx, m, nil, ErrWorkflowBusy
 	}
-	if w.Edges == nil {
-		w.Edges = []models.WorkflowEdge{}
+	return ctx, m, func(outcome error) {
+		defer cancel()
+		if ctx.Err() != nil || !workflowDefinitive(outcome) {
+			return
+		}
+		clean, done := context.WithTimeout(context.Background(), 3*time.Second)
+		defer done()
+		_ = s.Memberships.ReleaseBuildPublicationPolicy(clean, a.WorkspaceID(), claim)
+	}, nil
+}
+func workflowDefinitive(err error) bool {
+	return err == nil || errors.Is(err, mongo.ErrNoDocuments) || errors.Is(err, ErrWorkflowConflict) || errors.Is(err, ErrWorkflowBusy) || errors.Is(err, ErrWorkflowMigrationConflict) || errors.Is(err, ErrWorkflowInvalid) || errors.Is(err, ErrWorkflowAuthorization) || errors.Is(err, ErrWorkflowSizeLimit) || errors.Is(err, ErrWorkflowUnavailable) || errors.Is(err, ErrLegacyWorkflowRetired)
+}
+func workflowScope(f bson.M, scope *models.ResourceAccessScope) {
+	if scope == nil {
+		return
 	}
-	w.Tags, w.Versions = []string{}, []models.WorkflowVersion{}
-	w.WorkspaceVersions = []models.WorkflowVersionDoc{{ID: primitive.NewObjectID(), WorkspaceID: workspace, WorkflowID: w.ID, Version: 1, Nodes: w.Nodes, Edges: w.Edges, Description: "Initial version", CreatedAt: now, CreatedBy: user}}
-	if err := workflowDocumentBudget(w, nil, nil); err != nil {
+	allowed := bson.A{}
+	for _, g := range scope.Environments {
+		id, err := primitive.ObjectIDFromHex(g.EnvironmentID)
+		if err == nil {
+			allowed = append(allowed, bson.M{"environment_id": id, "namespace": bson.M{"$in": g.Namespaces}})
+		}
+	}
+	if len(allowed) == 0 {
+		f["_id"] = primitive.NilObjectID
+	} else {
+		f["$or"] = allowed
+	}
+}
+func workflowFilter(w, id primitive.ObjectID, scope *models.ResourceAccessScope) bson.M {
+	f := bson.M{"workspace_id": w, "schema_version": 2}
+	if !id.IsZero() {
+		f["_id"] = id
+	}
+	workflowScope(f, scope)
+	return f
+}
+func (s *WorkspaceWorkflowService) find(ctx context.Context, w, id primitive.ObjectID, scope *models.ResourceAccessScope) (models.WorkspaceWorkflowDocument, error) {
+	var row models.WorkspaceWorkflowDocument
+	f := workflowFilter(w, id, scope)
+	f["$expr"] = bson.M{"$lte": bson.A{bson.M{"$bsonSize": "$$ROOT"}, int64(workflowBSONBudget)}}
+	raw, err := s.Workflows.FindOne(ctx, f).Raw()
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		delete(f, "$expr")
+		probe := s.Workflows.FindOne(ctx, f, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+		if probe == nil {
+			return row, ErrWorkflowUnavailable
+		}
+		if !errors.Is(probe, mongo.ErrNoDocuments) {
+			return row, probe
+		}
+	}
+	if err != nil {
+		return row, err
+	}
+	decoder, err := bson.NewDecoder(bsonrw.NewBSONDocumentReader(raw))
+	if err != nil {
+		return row, err
+	}
+	decoder.DefaultDocumentM()
+	if err = decoder.Decode(&row); err != nil {
+		return row, ErrWorkflowUnavailable
+	}
+	row.Nodes, row.Edges, err = NormalizeWorkspaceWorkflowGraph(row.Nodes, row.Edges, row.Namespace)
+	if err != nil {
+		return row, ErrWorkflowUnavailable
+	}
+	for i := range row.Versions {
+		row.Versions[i].Nodes, row.Versions[i].Edges, err = NormalizeWorkspaceWorkflowGraph(row.Versions[i].Nodes, row.Versions[i].Edges, row.Namespace)
+		if err != nil {
+			return row, ErrWorkflowUnavailable
+		}
+	}
+	if err = validWorkspaceWorkflow(row); err != nil {
+		return row, err
+	}
+	return row, nil
+}
+func workflowText(s string, limit int, nonempty bool) bool {
+	return len(s) <= limit && wfString(s) && (!nonempty || s != "" && s == strings.TrimSpace(s))
+}
+func workflowBudget(row models.WorkspaceWorkflowDocument) error {
+	encoded, err := bson.Marshal(row)
+	if err != nil {
+		return ErrWorkflowInvalid
+	}
+	budget := workflowBSONBudget
+	if row.ArchivedAt == nil {
+		budget -= workflowArchiveHeadroom
+	}
+	if len(encoded) > budget {
+		return ErrWorkflowSizeLimit
+	}
+	return nil
+}
+func validWorkspaceWorkflow(row models.WorkspaceWorkflowDocument) error {
+	if row.ID.IsZero() || row.WorkspaceID.IsZero() || row.EnvironmentID.IsZero() || row.OwnerID.IsZero() || row.SchemaVersion != 2 || !workflowText(row.Name, 200, true) || !workflowText(row.Description, 8192, false) || !validDirectDate(row.CreatedAt) || !validDirectDate(row.UpdatedAt) || row.UpdatedAt.Before(row.CreatedAt) || row.Revision < 1 || row.Revision > models.WorkspaceWorkflowReceiptLimit || len(row.Receipts) != int(row.Revision) || len(row.Versions) < 1 || len(row.Versions) > models.WorkspaceWorkflowVersionLimit || row.CurrentVersion != len(row.Versions) {
+		return ErrWorkflowUnavailable
+	}
+	if row.Status != models.WorkflowStatusDraft && row.Status != models.WorkflowStatusPublished && row.Status != models.WorkflowStatusArchived {
+		return ErrWorkflowUnavailable
+	}
+	if (row.Status == models.WorkflowStatusArchived) != (row.ArchivedAt != nil) || row.ArchivedAt != nil && (!validDirectDate(*row.ArchivedAt) || !row.ArchivedAt.Equal(row.UpdatedAt)) {
+		return ErrWorkflowUnavailable
+	}
+	_, _, err := NormalizeWorkspaceWorkflowGraph(row.Nodes, row.Edges, row.Namespace)
+	if err != nil {
+		return ErrWorkflowUnavailable
+	}
+	for i, v := range row.Versions {
+		if v.ID.IsZero() || v.WorkspaceID != row.WorkspaceID || v.WorkflowID != row.ID || v.EnvironmentID != row.EnvironmentID || v.Namespace != row.Namespace || v.Version != i+1 || v.CreatedBy.IsZero() || !validDirectDate(v.CreatedAt) || v.CreatedAt.Before(row.CreatedAt) || v.CreatedAt.After(row.UpdatedAt) || !workflowText(v.Name, 200, false) || !workflowText(v.Tag, 100, false) || !workflowText(v.Description, 8192, false) || v.RestoredFrom != nil && (*v.RestoredFrom < 1 || *v.RestoredFrom >= v.Version) {
+			return ErrWorkflowUnavailable
+		}
+		_, _, er := NormalizeWorkspaceWorkflowGraph(v.Nodes, v.Edges, row.Namespace)
+		if er != nil {
+			return ErrWorkflowUnavailable
+		}
+	}
+	seen := map[string]bool{}
+	versionCounter := 1
+	for i, r := range row.Receipts {
+		if len(r.Key) != 64 || !buildCommit.MatchString(r.Key) || len(r.Digest) != 64 || !buildCommit.MatchString(r.Digest) || r.ActorID.IsZero() || r.Revision != int64(i+1) || seen[r.Key] || r.Version < 0 || r.Version > row.CurrentVersion {
+			return ErrWorkflowUnavailable
+		}
+		if i == 0 {
+			if r.Operation != "create" && r.Operation != "migrate" && r.Operation != "clone" || r.ActorID != row.OwnerID || r.Version != 1 {
+				return ErrWorkflowUnavailable
+			}
+		} else {
+			switch r.Operation {
+			case "update", "archive", "snapshot", "version_metadata", "restore":
+			default:
+				return ErrWorkflowUnavailable
+			}
+			if (r.Operation == "snapshot" || r.Operation == "restore" || r.Operation == "version_metadata") && r.Version < 1 {
+				return ErrWorkflowUnavailable
+			}
+			if r.Operation == "snapshot" || r.Operation == "restore" {
+				versionCounter++
+				if r.Version != versionCounter {
+					return ErrWorkflowUnavailable
+				}
+			}
+			if r.Operation == "version_metadata" && r.Version > versionCounter {
+				return ErrWorkflowUnavailable
+			}
+			if (r.Operation == "update" || r.Operation == "archive") && r.Version != 0 {
+				return ErrWorkflowUnavailable
+			}
+		}
+		if r.Operation == "archive" && (i != len(row.Receipts)-1 || row.ArchivedAt == nil) {
+			return ErrWorkflowUnavailable
+		}
+		seen[r.Key] = true
+	}
+	if versionCounter != row.CurrentVersion {
+		return ErrWorkflowUnavailable
+	}
+	if (row.ArchivedAt != nil) != (row.Receipts[len(row.Receipts)-1].Operation == "archive") {
+		return ErrWorkflowUnavailable
+	}
+	return workflowBudget(row)
+}
+func (s *WorkspaceWorkflowService) permitted(ctx context.Context, a ImportAccess, m models.Membership, row models.WorkspaceWorkflowDocument) error {
+	if row.WorkspaceID != a.WorkspaceID() || !a.AllowsNamespace(row.EnvironmentID, row.Namespace) || !m.AccessScope.AllowsNamespace(row.EnvironmentID, row.Namespace) {
+		return mongo.ErrNoDocuments
+	}
+	env, err := s.Environments.GetEnvironment(ctx, row.WorkspaceID, row.EnvironmentID)
+	if errors.Is(err, repositories.ErrEnvironmentNotFound) {
+		return mongo.ErrNoDocuments
+	}
+	if err != nil {
 		return err
 	}
-	_, err := s.Workflows.InsertOne(ctx, w)
-	return err
+	if env == nil || env.ID != row.EnvironmentID || env.WorkspaceID != row.WorkspaceID {
+		return mongo.ErrNoDocuments
+	}
+	return nil
 }
-
-func (s *WorkspaceWorkflowService) Update(ctx context.Context, workspace, id primitive.ObjectID, fields bson.M) (*models.Workflow, error) {
-	current, err := s.Get(ctx, workspace, id)
-	if err != nil {
-		return nil, err
-	}
-	fields["updated_at"] = time.Now().UTC()
-	if err := workflowDocumentBudget(current, fields, nil); err != nil {
-		return nil, err
-	}
-	var w models.Workflow
-	filter := workflowRevisionFilter(workspace, id, current)
-	err = s.Workflows.FindOneAndUpdate(ctx, filter, bson.M{"$set": fields, "$inc": bson.M{"storage_revision": 1}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&w)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, ErrWorkflowConflict
-	}
-	return &w, err
+func workflowMetadata(row models.WorkspaceWorkflowDocument, a ImportAccess) models.WorkspaceWorkflowMetadata {
+	return models.WorkspaceWorkflowMetadata{ID: row.ID, WorkspaceID: row.WorkspaceID, EnvironmentID: row.EnvironmentID, Namespace: row.Namespace, Revision: row.Revision, Name: row.Name, Description: row.Description, Status: row.Status, CurrentVersion: row.CurrentVersion, OwnerID: row.OwnerID, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, CanEdit: a.Role().AllowsScope("workflows:write") && row.ArchivedAt == nil}
 }
-
-func (s *WorkspaceWorkflowService) RunsFor(ctx context.Context, workspace, id primitive.ObjectID, limit int64) ([]models.WorkflowRun, error) {
-	if _, err := s.Get(ctx, workspace, id); err != nil {
-		return nil, err
-	}
-	cur, err := s.Runs.Find(ctx, bson.M{"workspace_id": workspace, "workflow_id": id}, options.Find().SetSort(bson.D{{Key: "started_at", Value: -1}}).SetLimit(limit))
-	if err != nil {
-		return nil, err
-	}
-	defer cur.Close(ctx)
-	items := []models.WorkflowRun{}
-	err = cur.All(ctx, &items)
-	return items, err
+func workflowResponse(row models.WorkspaceWorkflowDocument, a ImportAccess) models.WorkspaceWorkflowResponse {
+	return models.WorkspaceWorkflowResponse{WorkspaceWorkflowMetadata: workflowMetadata(row, a), Nodes: row.Nodes, Edges: row.Edges}
 }
-
-func workspaceVersion(w *models.Workflow, number int) (*models.WorkflowVersionDoc, error) {
-	for i := range w.WorkspaceVersions {
-		v := &w.WorkspaceVersions[i]
-		if v.Version == number && v.WorkspaceID == w.WorkspaceID && v.WorkflowID == w.ID {
-			return v, nil
-		}
+func workflowOperation(a ImportAccess, key, op string, id primitive.ObjectID, expected int64, payload any) (models.WorkspaceWorkflowReceipt, error) {
+	parsed, err := uuid.Parse(key)
+	if err != nil || parsed == uuid.Nil || parsed.String() != key || expected < 0 || expected > models.WorkspaceWorkflowReceiptLimit {
+		return models.WorkspaceWorkflowReceipt{}, ErrWorkflowInvalid
 	}
-	return nil, mongo.ErrNoDocuments
+	return models.WorkspaceWorkflowReceipt{Key: importHash(key), Digest: importHash(struct {
+		W, U, Op, ID string
+		Expected     int64
+		Payload      any
+	}{a.WorkspaceID().Hex(), a.UserID().Hex(), op, id.Hex(), expected, payload}), ActorID: a.UserID(), Operation: op}, nil
 }
-
-// Versions are embedded under the scoped parent so snapshot creation/restore
-// and the version counter commit in one Mongo document, including standalone
-// Community databases. A bounded history prevents unbounded document growth.
-func (s *WorkspaceWorkflowService) Snapshot(ctx context.Context, workspace, id, user primitive.ObjectID, meta models.WorkflowVersionDoc, restore *int) (*models.WorkflowVersionDoc, *models.Workflow, error) {
-	w, err := s.Get(ctx, workspace, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(w.WorkspaceVersions) >= 100 {
-		return nil, nil, ErrWorkflowSizeLimit
-	}
-	nodes, edges := w.Nodes, w.Edges
-	if restore != nil {
-		source, err := workspaceVersion(w, *restore)
-		if err != nil {
-			return nil, nil, err
-		}
-		nodes, edges = source.Nodes, source.Edges
-		meta.Description = fmt.Sprintf("Restored from version %d", *restore)
-	}
-	v := models.WorkflowVersionDoc{ID: primitive.NewObjectID(), WorkspaceID: workspace, WorkflowID: id, Version: w.CurrentVersion + 1, Nodes: nodes, Edges: edges, Name: meta.Name, Tag: meta.Tag, Description: meta.Description, CreatedAt: time.Now().UTC(), CreatedBy: user, RestoredFrom: restore}
-	filter := workflowRevisionFilter(workspace, id, w)
-	filter["current_version"] = w.CurrentVersion
-	fields := bson.M{"current_version": v.Version, "updated_at": v.CreatedAt}
-	if restore != nil {
-		fields["nodes"], fields["edges"] = nodes, edges
-	}
-	if err := workflowDocumentBudget(w, fields, &v); err != nil {
-		return nil, nil, err
-	}
-	err = s.Workflows.FindOneAndUpdate(ctx, filter, bson.M{"$set": fields, "$push": bson.M{"workspace_versions": v}, "$inc": bson.M{"storage_revision": 1}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(w)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, nil, ErrWorkflowConflict
-	}
-	return &v, w, err
-}
-
-func (s *WorkspaceWorkflowService) VersionMetadata(ctx context.Context, workspace, id primitive.ObjectID, number int, fields bson.M) (*models.WorkflowVersionDoc, error) {
-	w, err := s.Get(ctx, workspace, id)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := workspaceVersion(w, number); err != nil {
-		return nil, err
-	}
-	preview := *w
-	preview.WorkspaceVersions = append([]models.WorkflowVersionDoc{}, w.WorkspaceVersions...)
-	v, _ := workspaceVersion(&preview, number)
-	for key, value := range fields {
-		switch key {
-		case "name":
-			v.Name = value.(string)
-		case "tag":
-			v.Tag = value.(string)
-		case "description":
-			v.Description = value.(string)
-		}
-	}
-	if err := workflowDocumentBudget(&preview, nil, nil); err != nil {
-		return nil, err
-	}
-	set := bson.M{"updated_at": time.Now().UTC()}
-	for key, value := range fields {
-		set["workspace_versions.$."+key] = value
-	}
-	filter := workflowRevisionFilter(workspace, id, w)
-	filter["workspace_versions"] = bson.M{"$elemMatch": bson.M{"version": number, "workspace_id": workspace, "workflow_id": id}}
-	err = s.Workflows.FindOneAndUpdate(ctx, filter, bson.M{"$set": set, "$inc": bson.M{"storage_revision": 1}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(w)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, ErrWorkflowConflict
-	}
-	if err != nil {
-		return nil, err
-	}
-	return workspaceVersion(w, number)
-}
-
-// Migrate uses a durable visibility fence instead of a multi-document
-// transaction: assigned+pending parents are hidden from both API families.
-// A crash is recoverable only by the same legacy owner and explicit workspace.
-// Child errors never publish a partially migrated parent or undo ownership.
-func (s *WorkspaceWorkflowService) Migrate(ctx context.Context, workspace, id, user primitive.ObjectID) (*models.Workflow, error) {
-	var w models.Workflow
-	filter := bson.M{"_id": id, "owner_id": user, "deleted_at": nil, "$or": bson.A{bson.M{"workspace_id": bson.M{"$in": bson.A{nil, primitive.NilObjectID}}}, bson.M{"workspace_id": workspace}}}
-	if err := s.Workflows.FindOne(ctx, filter).Decode(&w); err != nil {
-		return nil, err
-	}
-	if w.WorkspaceID == workspace && !w.MigrationPending {
-		return s.Get(ctx, workspace, id)
-	}
-	for _, coll := range []*mongo.Collection{s.Versions, s.Runs} {
-		count, err := coll.CountDocuments(ctx, bson.M{"workflow_id": id, "workspace_id": bson.M{"$nin": bson.A{nil, primitive.NilObjectID, workspace}}})
-		if err != nil {
-			return nil, err
-		}
-		if count > 0 {
-			return nil, ErrWorkflowMigrationConflict
-		}
-	}
-	if w.WorkspaceID.IsZero() {
-		active, err := s.Runs.CountDocuments(ctx, bson.M{"workflow_id": id, "status": models.WorkflowRunStatusRunning})
-		if err != nil {
-			return nil, err
-		}
-		if active > 0 {
-			return nil, ErrWorkflowConflict
-		}
-		// Check the complete prospective BSON before claiming ownership. A too
-		// large legacy history stays Community data instead of becoming pending.
-		cur, err := s.Versions.Find(ctx, bson.M{"workflow_id": id}, options.Find().SetLimit(101))
-		if err != nil {
-			return nil, err
-		}
-		var oldVersions []models.WorkflowVersionDoc
-		err = cur.All(ctx, &oldVersions)
-		_ = cur.Close(ctx)
-		if len(oldVersions) > 100 {
-			return nil, ErrWorkflowSizeLimit
-		}
-		if err != nil {
-			return nil, err
-		}
-		preview := map[int]models.WorkflowVersionDoc{}
-		for _, v := range w.Versions {
-			preview[v.Version] = models.WorkflowVersionDoc{WorkspaceID: workspace, WorkflowID: id, Version: v.Version, Nodes: v.Nodes, Edges: v.Edges, Description: v.Description, CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt}
-		}
-		for _, v := range oldVersions {
-			v.WorkspaceID = workspace
-			preview[v.Version] = v
-		}
-		history := make([]models.WorkflowVersionDoc, 0, len(preview))
-		for _, v := range preview {
-			history = append(history, v)
-		}
-		if len(history) > 100 {
-			return nil, ErrWorkflowSizeLimit
-		}
-		if err := workflowDocumentBudget(&w, bson.M{"workspace_id": workspace, "migration_pending": true, "migration_cluster_id": w.ClusterID, "cluster_id": "", "workspace_versions": history, "versions": []models.WorkflowVersion{}}, nil); err != nil {
-			return nil, err
-		}
-	}
-	if w.WorkspaceID.IsZero() {
-		claim := LegacyWorkflowFilter(bson.M{"_id": id, "owner_id": user, "deleted_at": nil, "updated_at": w.UpdatedAt, "legacy_operation_id": bson.M{"$in": bson.A{nil, primitive.NilObjectID}}, "legacy_read_leases.0": bson.M{"$exists": false}})
-		err := s.Workflows.FindOneAndUpdate(ctx, claim, bson.M{"$set": bson.M{"workspace_id": workspace, "migration_pending": true, "migration_cluster_id": w.ClusterID, "cluster_id": ""}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&w)
-		if err != nil {
+func workflowReplay(row models.WorkspaceWorkflowDocument, r models.WorkspaceWorkflowReceipt) (*models.WorkspaceWorkflowReceipt, error) {
+	for _, old := range row.Receipts {
+		if old.Key == r.Key {
+			if old.ActorID == r.ActorID && old.Operation == r.Operation && old.Digest == r.Digest {
+				copy := old
+				return &copy, nil
+			}
 			return nil, ErrWorkflowConflict
 		}
 	}
-	GetResourceWatcherManager().StopWorkflowWatchers(id)
-	for _, coll := range []*mongo.Collection{s.Versions, s.Runs} {
-		_, err := coll.UpdateMany(ctx, LegacyWorkflowFilter(bson.M{"workflow_id": id}), bson.M{"$set": bson.M{"workspace_id": workspace}})
-		if err != nil {
-			return nil, err
-		}
+	return nil, nil
+}
+func workflowNewID(a ImportAccess, key string) primitive.ObjectID {
+	digest := sha256.Sum256([]byte("workflow:v2:" + a.WorkspaceID().Hex() + ":" + a.UserID().Hex() + ":" + key))
+	var id primitive.ObjectID
+	copy(id[:], digest[:12])
+	return id
+}
+func newWorkspaceWorkflow(a ImportAccess, id, environment primitive.ObjectID, namespace, name, description string, nodes []models.WorkflowNode, edges []models.WorkflowEdge, r models.WorkspaceWorkflowReceipt) models.WorkspaceWorkflowDocument {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	r.Revision, r.Version = 1, 1
+	initial := models.WorkspaceWorkflowSnapshot{ID: primitive.NewObjectID(), WorkspaceID: a.WorkspaceID(), WorkflowID: id, EnvironmentID: environment, Namespace: namespace, Version: 1, Nodes: nodes, Edges: edges, Description: "Initial version", CreatedAt: now, CreatedBy: a.UserID()}
+	return models.WorkspaceWorkflowDocument{ID: id, WorkspaceID: a.WorkspaceID(), EnvironmentID: environment, Namespace: namespace, SchemaVersion: 2, OwnerID: a.UserID(), Revision: 1, Name: name, Description: description, Status: models.WorkflowStatusDraft, Nodes: nodes, Edges: edges, CurrentVersion: 1, Versions: []models.WorkspaceWorkflowSnapshot{initial}, Receipts: []models.WorkspaceWorkflowReceipt{r}, CreatedAt: now, UpdatedAt: now}
+}
+func (s *WorkspaceWorkflowService) quota(ctx context.Context, w primitive.ObjectID, extra bool) error {
+	count, err := s.Workflows.CountDocuments(ctx, bson.M{"workspace_id": w}, options.Count().SetLimit(models.WorkspaceWorkflowLifetimeLimit+1))
+	if err != nil {
+		return err
 	}
-	versions := map[int]models.WorkflowVersionDoc{}
-	for _, old := range w.Versions {
-		versions[old.Version] = models.WorkflowVersionDoc{ID: primitive.NewObjectID(), WorkspaceID: workspace, WorkflowID: id, Version: old.Version, Nodes: old.Nodes, Edges: old.Edges, Description: old.Description, CreatedBy: old.CreatedBy, CreatedAt: old.CreatedAt, IsAutomatic: true}
+	if count > models.WorkspaceWorkflowLifetimeLimit || extra && count >= models.WorkspaceWorkflowLifetimeLimit {
+		return ErrWorkflowSizeLimit
 	}
-	cur, err := s.Versions.Find(ctx, bson.M{"workflow_id": id, "workspace_id": workspace}, options.Find().SetLimit(101))
+	return nil
+}
+func (s *WorkspaceWorkflowService) swap(ctx context.Context, old, row models.WorkspaceWorkflowDocument) error {
+	if err := validWorkspaceWorkflow(row); err != nil {
+		return err
+	}
+	f := workflowFilter(old.WorkspaceID, old.ID, nil)
+	f["storage_revision"] = old.Revision
+	f["archived_at"] = nil
+	res, err := s.Workflows.ReplaceOne(ctx, f, row)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount != 1 {
+		return ErrWorkflowConflict
+	}
+	return nil
+}
+func workflowNext(row *models.WorkspaceWorkflowDocument, r models.WorkspaceWorkflowReceipt, archive bool) error {
+	if row.ArchivedAt != nil || row.Revision >= models.WorkspaceWorkflowReceiptLimit || !archive && row.Revision >= models.WorkspaceWorkflowReceiptLimit-1 {
+		return ErrWorkflowSizeLimit
+	}
+	row.Revision++
+	row.UpdatedAt = time.Now().UTC().Truncate(time.Millisecond)
+	if row.UpdatedAt.Before(row.CreatedAt) {
+		return ErrWorkflowUnavailable
+	}
+	r.Revision = row.Revision
+	row.Receipts = append(row.Receipts, r)
+	if archive {
+		row.Status = models.WorkflowStatusArchived
+		at := row.UpdatedAt
+		row.ArchivedAt = &at
+	}
+	return nil
+}
+
+func (s *WorkspaceWorkflowService) Get(ctx context.Context, a ImportAccess, id primitive.ObjectID) (out models.WorkspaceWorkflowResponse, outcome error) {
+	ctx, m, finish, err := s.begin(ctx, a, false)
+	if err != nil {
+		return out, err
+	}
+	defer func() { finish(outcome) }()
+	row, err := s.find(ctx, a.WorkspaceID(), id, m.AccessScope)
+	if err != nil {
+		return out, err
+	}
+	if err = s.permitted(ctx, a, m, row); err != nil {
+		return out, err
+	}
+	_, err = s.authorize(ctx, a, false)
+	return workflowResponse(row, a), err
+}
+func (s *WorkspaceWorkflowService) History(ctx context.Context, a ImportAccess, id primitive.ObjectID) (out []models.WorkspaceWorkflowSnapshot, outcome error) {
+	ctx, m, finish, err := s.begin(ctx, a, false)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	var separate []models.WorkflowVersionDoc
-	if err := cur.All(ctx, &separate); err != nil {
+	defer func() { finish(outcome) }()
+	row, err := s.find(ctx, a.WorkspaceID(), id, m.AccessScope)
+	if err != nil {
 		return nil, err
 	}
-	if len(separate) > 100 {
-		return nil, ErrWorkflowSizeLimit
-	}
-	for _, v := range separate {
-		versions[v.Version] = v
-	}
-	if len(versions) > 100 {
-		return nil, ErrWorkflowMigrationConflict
-	}
-	history := make([]models.WorkflowVersionDoc, 0, len(versions))
-	current := w.CurrentVersion
-	for _, v := range versions {
-		history = append(history, v)
-		if v.Version > current {
-			current = v.Version
-		}
-	}
-	sort.Slice(history, func(i, j int) bool { return history[i].Version < history[j].Version })
-	if err := workflowDocumentBudget(&w, bson.M{"workspace_versions": history, "versions": []models.WorkflowVersion{}, "current_version": current}, nil); err != nil {
+	if err = s.permitted(ctx, a, m, row); err != nil {
 		return nil, err
 	}
-	finish := bson.M{"_id": id, "owner_id": user, "workspace_id": workspace, "migration_pending": true, "deleted_at": nil}
-	err = s.Workflows.FindOneAndUpdate(ctx, finish, bson.M{"$set": bson.M{"workspace_versions": history, "versions": []models.WorkflowVersion{}, "current_version": current, "migration_pending": false, "storage_revision": int64(1), "updated_at": time.Now().UTC()}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&w)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return s.Get(ctx, workspace, id)
-	}
-	return &w, err
+	_, err = s.authorize(ctx, a, false)
+	return row.Versions, err
 }

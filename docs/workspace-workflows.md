@@ -1,86 +1,110 @@
-# Workspace workflow definitions and explicit legacy migration
+# Workspace workflow saved definitions
 
-Workspace workflows are an incremental tenancy migration. Definitions, versions
-and run-history reads are available at `/v1/api/workspaces/{workspaceId}/workflows`.
-Interactive sessions are required. `workflows:read` permits all active roles;
-`workflows:write` permits owner, admin, operator and legacy member. API tokens
-cannot use these operations yet because a workflow has no attributable environment.
-The canonical URL and current membership determine authorization; body workspace
-or owner fields are rejected. Viewer responses carry `can_edit: false`.
+`/v1/api/workspaces/{workspaceId}/workflows` is a session-only saved-definition
+contract. Schema v2 has one immutable workspace, environment and literal DNS
+namespace. It authorizes editing and versioning intent. Runtime execution,
+deployment, live status, diagnostics, fixes and historical runtime rows are
+unavailable (`409 workspace_workflow_runtime_unavailable`). It creates no
+Kubernetes connection, watcher, Plan executor or Agent operation.
 
-Community `/workflows` remains available for unassigned, owner-only records.
-Assigned and pending records are excluded from legacy workflows, versions, runs,
-build image updates, imports, diagnostics, search, dashboard counts and watchers.
-The separate hosted safety policy disables legacy surfaces in hosted mode.
-This slice does not make all other legacy objects workspace-isolated.
+All current active roles may read a definition within their current namespace
+grants. Owner, admin, operator and compatibility member may edit within those
+grants. An exact current membership/grant check and the shared Mongo-time
+90-second workspace policy fence serialize reads and mutations against membership
+edits; each operation has a 15-second context. API tokens are unavailable for this
+family. Each historical snapshot must have the exact parent workspace,
+environment, workflow ID and namespace, and every saved node must declare that
+same namespace, before graph content, history counts, comparison or restore.
+Malformed, oversized or unprovable stored histories fail closed.
 
-Definitions are detached from legacy clusters. Creating, saving, cloning,
-publishing, archiving and deleting a scoped definition perform no Kubernetes
-operations. `run`, live `status/stream`, diagnostics and fixes authorize the
-object, then return HTTP 409 `workspace_cluster_migration_required`. Actual
-execution requires the next cluster/environment/namespace ownership slice.
+Create requires `name`, `environmentId` and `namespace`; description is optional.
+The positive workflow response keeps existing snake-case graph fields and adds
+`environmentId`, `namespace` and public `revision`. List is metadata only:
+`{workflows: [...], pageInfo: {nextCursor, hasMore}}`. `limit` is 1–50, default 20.
+Opaque five-minute purpose-signed cursors bind current actor, workspace, exact
+membership/grants, family and limit. Unknown or duplicate query fields fail.
+One bounded document is validated at a time; list never materializes an entire
+page of full graph histories. Its extra pagination sentinel is validated too.
 
-Versions are persisted under the workspace parent to atomically commit snapshot,
-counter and restore on standalone MongoDB. Every mutation uses a monotonic private
-storage revision to reject concurrent stale writes, including writes sharing one
-BSON millisecond timestamp. History allows at most 100 versions and the entire
-BSON document at most 12 MiB, below Mongo's 16 MiB limit. Requests are limited
-to 1 MiB. A limit is HTTP 409 `workflow_history_limit`; reload on
-`workflow_conflict`. The workflow audit wrapper permits bounded 32 MiB JSON
-responses because a restore returns both graph and snapshot. Other audited
-operations retain their existing 1 MiB response limit.
+Every mutation requires a canonical UUID `Idempotency-Key` and current revision
+in `If-Match` (zero for create/fresh legacy replacement). Receipts are permanent,
+not a TTL cache. Reusing a key with another actor, operation, expected revision or
+payload conflicts. Exact retries return the current authorized parent and the
+original snapshot number where relevant, with `Idempotency-Replayed: true`, and
+perform no second mutation. Keep the exact key, body and revision after network,
+5xx or `409 workflow_policy_busy`; do not replace an uncertain action with a new
+key. `workflow_conflict`, `workflow_history_limit` and `workflow_quarantined` are
+definite finite failures. Audit completion failure remains explicitly ambiguous.
 
-Migration is never inferred from membership or run automatically at startup.
-The original legacy owner must also hold owner/admin membership in the explicit
-target workspace. Read `/workflows/legacy` under that workspace to select an owned
-source, then POST `/workflows/migrate` with `{"workflow_id":"<source id>"}`.
-The UI presents this choice in the selected workspace workflow list. Migration
-moves the definition and owned history and clears the active legacy cluster link.
-The original cluster name remains private migration metadata for reconciliation;
-no Kubernetes resource is deleted. Another target cannot reassign a migrated ID.
+There are at most 128 lifetime assigned definitions per workspace, including
+archived rows, and 512 management receipts per definition. The final receipt is
+reserved for terminal archive. DELETE and setting status to `archived` retain
+positive validated history, immutable authority and receipts, prohibit further
+edits and permit authorized reads/clone. No TTL field is written. Snapshots are
+embedded atomically under the parent: at most 100 and at most 12 MiB aggregate
+BSON. Active rows reserve 1 KiB of that budget so a minimal terminal archive can
+always add its receipt and timestamp without discarding saved history. Requests
+are strict 1 MiB JSON, reject duplicate keys at every depth and
+reject unknown fields and nesting beyond 32. Name length is 200 bytes,
+description 8192, snapshot tag 100, graphs 128 nodes/256 edges; nested arrays/maps
+have 128 entries and strings at most 8192 bytes. Text is UTF-8 without NUL.
 
-Migration uses a durable visibility fence. A conditional claim stores workspace
-ownership and `migration_pending: true`; both route families hide that parent.
-Children are assigned, the complete history is copied, and only then does the
-parent become visible. A failed or interrupted operation stays quarantined.
-Retry the same source and workspace as its original owner to resume; an already
-finished retry is idempotent. Conflicting child ownership is rejected. Oversized
-legacy histories are rejected before claim and checked again before activation.
+Supported saved node types are deployment, service, ingress, configmap, secret,
+persistentvolumeclaim, statefulset, job, cronjob, daemonset, hpa and networkpolicy.
+Fields follow the finite schemas in OpenAPI and `workspace_workflow_graph.go`.
+Authored ConfigMap configuration, Service annotations, resource settings and
+NetworkPolicy selectors remain saved intent. Secret key names and environment
+key names are supported; literal Secret/environment values, raw manifests,
+credentials, arbitrary plugin/cluster-scoped nodes and unknown fields fail.
+Known canvas runtime caches are stripped only at their exact schema locations;
+authored ConfigMap/annotation keys with similar names are preserved. Every node
+explicitly names the immutable parent namespace. There is no inferred/default
+namespace and no attempt to authorize by an old cluster name.
 
-Finish legacy runs and close SSE streams before migration. Execution, cleanup,
-fixes and version insertion acquire durable mutation leases. SSE and diagnostic
-reads acquire shared leases that can coexist with execution. Migration cannot
-claim while either lease exists; historical running rows are rejected too.
-Local watchers stop after claim; new legacy watchers recheck the ownership fence.
-General cross-instance legacy stream/cache/job tenancy remains a separate P09 gate.
+Versions use the existing page/limit API and fully validated embedded snapshots.
+Snapshot creation, metadata editing and restore return `{version, workflow}` so
+the caller receives the new parent revision. Restore creates a new snapshot and
+counter in one parent replacement. Compare reads only those positive snapshots;
+it never consults old separate collections. All supported authority reads and
+mutations use finite durable attempted/completed audit records, with no graph,
+configuration, credential, runtime output or node identifiers in audit metadata.
 
-Before migration, back up workflows, workflow_versions and workflow_runs and
-record the explicit mapping. To recover a crashed lease, stop every Core instance
-that could still run that operation, reconcile actual cluster state, and remove
-only the stale `legacy_operation_id` or corresponding `legacy_read_leases` value.
-Leases intentionally have no automatic expiry: elapsed time does not prove an
-old process stopped mutating Kubernetes. Do not clear a live lease.
+Old personal `/workflows`, versions/history/SSE, global workflow dashboard/search,
+background consumers and pod-log compatibility are retired in every mode. Hosted
+outer safety gates may reject those surfaces before the retired handler. The
+canonical workspace definition family remains independent of those old routes.
 
-Code rollback must retain the legacy tenancy fence. Data rollback requires a
-maintenance window, the recorded mapping, backup comparison and confirmation that
-no workspace writes occurred afterward. Never automatically unset ownership.
-Pending errors can be repaired and resumed; conflicting records remain quarantined
-until an operator resolves their ownership. Preserve original snapshots and backups.
+Existing assigned drafts without explicit attribution are not automatically
+rebound. GET `/workflows/legacy` returns only original-owner ID/date/revision and
+status metadata for unassigned rows or unattributed rows already in this exact
+workspace. Any unrestricted current role can preview/archive its own row;
+restricted membership cannot infer a namespace for legacy data. Shared/foreign
+owners and assignments in another workspace are excluded. No old name, graph,
+cluster selection or runtime result is exposed in preview.
 
-Local acceptance uses a disposable database and removes only that generated DB:
+POST `/workflows/migrate` requires unrestricted owner/admin AND original
+ownership. Supply `workflow_id`, a fresh `name`, explicit `environmentId` and
+`namespace`, plus fresh `nodes` and `edges` (empty arrays are valid). This is an
+explicit SAME-ID replacement: the old parent graph/history/runtime metadata is
+erased and v2 starts a fresh initial snapshot. Old separate versions/runs remain
+inaccessible and are not copied or relabelled. The UI must disclose the history
+reset before the action. POST `/workflows/legacy/{id}/archive` replaces an eligible
+raw parent with bounded original-owner metadata and a permanent receipt. Both use
+legacy `If-Match: 0` and UUID replay protection; archived legacy revision is 1.
+
+Persisted legacy operation/read leases, pending migration, running child rows and
+conflicting child workspace ownership quarantine replacement/archive. They are
+never cleared automatically, even after a restart. Old lease acquisition helpers
+are inert. Operator reconciliation must first stop every potentially old Core
+instance and independently prove its former operation stopped. Keep backups and
+the original attribution record; elapsed time is not reconciliation. Rollback
+must retain the workspace exclusion fence and must never automatically remove
+ownership. Core and UI must be upgraded together for the v2 required fields,
+public revision and stable mutation keys.
+
+Actual Mongo tests use a generated disposable DB only:
 
 ```powershell
-$env:WORKFLOW_TEST_MONGO_URI = 'mongodb://127.0.0.1:27113'
-go test ./services ./handlers -run WorkspaceWorkflow -count=1 -v
-go test ./...
-go vet ./...
+$env:WORKFLOW_TEST_MONGO_URI = 'mongodb://127.0.0.1:27913'
+go test -p 1 ./services ./handlers -run WorkspaceWorkflow -count=1
 ```
-
-HTTP/Mongo acceptance covers two-workspace ID substitution, viewer writes,
-inactive membership, session-only token rejection, immutable owner/workspace,
-CRUD/version/restore/diff, runtime rejection, original-owner migration, conflicting
-children, competing targets, durable pending retry, active operation/read fences,
-legacy indirect paths, same-millisecond stale writes, near-limit persisted
-snapshots and an audited restore whose response exceeds 1 MiB. UI tests cover
-explicit Community versus workspace routing, tenant-preserving navigation,
-late-response rejection, canvas remount and transient secret/environment clearing.

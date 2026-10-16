@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/applier"
 	"github.com/KubeOrch/core/pkg/template"
 	"github.com/KubeOrch/core/pkg/validator"
 	"github.com/KubeOrch/core/utils/config"
 	"github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"gopkg.in/yaml.v3"
 	"path/filepath"
@@ -62,46 +60,9 @@ func (e *WorkflowExecutor) ExecuteWorkflow(ctx context.Context, workflowID primi
 	return nil, models.ErrLegacyDirectUnavailable
 }
 
-// nodeTypeToResourceType maps workflow node types to Kubernetes resource types
-var nodeTypeToResourceType = map[string]models.ResourceType{
-	"deployment":            models.ResourceTypeDeployment,
-	"service":               models.ResourceTypeService,
-	"ingress":               models.ResourceTypeIngress,
-	"configmap":             models.ResourceTypeConfigMap,
-	"secret":                models.ResourceTypeSecret,
-	"persistentvolumeclaim": models.ResourceTypePersistentVolumeClaim,
-	"statefulset":           models.ResourceTypeStatefulSet,
-	"job":                   models.ResourceTypeJob,
-	"cronjob":               models.ResourceTypeCronJob,
-	"daemonset":             models.ResourceTypeDaemonSet,
-	"hpa":                   models.ResourceTypeHPA,
-	"networkpolicy":         models.ResourceTypeNetworkPolicy,
-}
-
 // linkNodeResourceToWorkflow links a deployed resource to its workflow in the database
 func (e *WorkflowExecutor) linkNodeResourceToWorkflow(ctx context.Context, node *models.WorkflowNode, userID primitive.ObjectID, clusterName string, workflowID primitive.ObjectID, workflowName string) {
-	resourceType, ok := nodeTypeToResourceType[node.Type]
-	if !ok {
-		return // plugin or unknown type, skip
-	}
-
-	name, _ := node.Data["name"].(string)
-	if name == "" {
-		return
-	}
-
-	namespace, _ := node.Data["namespace"].(string)
-	if namespace == "" {
-		namespace = "default"
-	}
-
-	if err := GetResourceService().LinkWorkflowToResource(ctx, userID, clusterName, namespace, name, resourceType, workflowID, workflowName); err != nil {
-		e.logger.WithError(err).WithFields(logrus.Fields{
-			"resource_name": name,
-			"namespace":     namespace,
-			"workflow_id":   workflowID.Hex(),
-		}).Warn("Failed to link resource to workflow (resource may not be synced yet)")
-	}
+	// Personal workflow callbacks cannot read, write or publish old state.
 }
 
 // buildNodeMap creates a map of node ID to node for quick lookup
@@ -1387,20 +1348,7 @@ func (e *WorkflowExecutor) prepareSecretTemplateValues(node *models.WorkflowNode
 
 // broadcastSecretNodeUpdate broadcasts a secret node status update via SSE
 func (e *WorkflowExecutor) broadcastSecretNodeUpdate(workflowID primitive.ObjectID, nodeID string, state string, message string) {
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    "secret",
-			"status": map[string]interface{}{
-				"state":   state,
-				"message": message,
-			},
-		},
-	})
+	// Personal workflow callbacks cannot read, write or publish old state.
 }
 
 // prepareConfigMapTemplateValues prepares values for configmap template rendering
@@ -1639,73 +1587,7 @@ func (e *WorkflowExecutor) preparePVCTemplateValues(node *models.WorkflowNode, p
 
 // updatePVCNodeStatus updates a workflow node's _status field with PVC status
 func (e *WorkflowExecutor) updatePVCNodeStatus(workflowID primitive.ObjectID, nodeID string, status *applier.PVCStatus) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Get the current workflow
-	var workflow models.Workflow
-	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
-	if err != nil {
-		return fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Find and update the node with status
-	for i, node := range workflow.Nodes {
-		if node.ID == nodeID {
-			if workflow.Nodes[i].Data == nil {
-				workflow.Nodes[i].Data = make(map[string]interface{})
-			}
-			workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-				"state":      status.State,
-				"capacity":   status.Capacity,
-				"volumeName": status.VolumeName,
-				"message":    status.Message,
-			}
-			break
-		}
-	}
-
-	// Update the workflow with new nodes
-	update := bson.M{
-		"$set": bson.M{
-			"nodes":      workflow.Nodes,
-			"updated_at": time.Now(),
-		},
-	}
-
-	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-	if err != nil {
-		return fmt.Errorf("failed to update workflow: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id": workflowID.Hex(),
-		"node_id":     nodeID,
-		"state":       status.State,
-		"capacity":    status.Capacity,
-		"volume_name": status.VolumeName,
-	}).Info("Updated PVC node status in workflow")
-
-	// Publish status update event to SSE subscribers
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    "persistentvolumeclaim",
-			"status": map[string]interface{}{
-				"state":      status.State,
-				"capacity":   status.Capacity,
-				"volumeName": status.VolumeName,
-				"message":    status.Message,
-			},
-		},
-	})
-
-	return nil
+	return ErrLegacyWorkflowRetired
 }
 
 // executeStatefulSetNodeWithConnections executes a StatefulSet node with data from connected nodes
@@ -1968,76 +1850,7 @@ func (e *WorkflowExecutor) prepareStatefulSetTemplateValues(node *models.Workflo
 
 // updateStatefulSetNodeStatus updates a workflow node's _status field with StatefulSet status
 func (e *WorkflowExecutor) updateStatefulSetNodeStatus(workflowID primitive.ObjectID, nodeID string, status *applier.StatefulSetStatus) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Get the current workflow
-	var workflow models.Workflow
-	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
-	if err != nil {
-		return fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Find and update the node with status
-	for i, node := range workflow.Nodes {
-		if node.ID == nodeID {
-			if workflow.Nodes[i].Data == nil {
-				workflow.Nodes[i].Data = make(map[string]interface{})
-			}
-			workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-				"state":           status.State,
-				"replicas":        status.Replicas,
-				"readyReplicas":   status.ReadyReplicas,
-				"currentReplicas": status.CurrentReplicas,
-				"message":         status.Message,
-			}
-			break
-		}
-	}
-
-	// Update the workflow with new nodes
-	update := bson.M{
-		"$set": bson.M{
-			"nodes":      workflow.Nodes,
-			"updated_at": time.Now(),
-		},
-	}
-
-	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-	if err != nil {
-		return fmt.Errorf("failed to update workflow: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id":      workflowID.Hex(),
-		"node_id":          nodeID,
-		"state":            status.State,
-		"replicas":         status.Replicas,
-		"ready_replicas":   status.ReadyReplicas,
-		"current_replicas": status.CurrentReplicas,
-	}).Info("Updated StatefulSet node status in workflow")
-
-	// Publish status update event to SSE subscribers
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    "statefulset",
-			"status": map[string]interface{}{
-				"state":           status.State,
-				"replicas":        status.Replicas,
-				"readyReplicas":   status.ReadyReplicas,
-				"currentReplicas": status.CurrentReplicas,
-				"message":         status.Message,
-			},
-		},
-	})
-
-	return nil
+	return ErrLegacyWorkflowRetired
 }
 
 // updateResourceNodeStatus updates a workflow node's _status field and broadcasts via SSE.
@@ -2051,131 +1864,13 @@ func (e *WorkflowExecutor) updateStatefulSetNodeStatus(workflowID primitive.Obje
 //   - extraNodeData: additional fields to set on the node's data (e.g., "_secretCreated": true)
 //   - extraSSEData: additional fields to include in the SSE status payload
 func (e *WorkflowExecutor) updateResourceNodeStatus(workflowID primitive.ObjectID, nodeID string, nodeType string, state string, message string, extraNodeData map[string]interface{}, extraSSEData map[string]interface{}) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Get the current workflow
-	var workflow models.Workflow
-	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
-	if err != nil {
-		return fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Find and update the node with status
-	for i, node := range workflow.Nodes {
-		if node.ID == nodeID {
-			if workflow.Nodes[i].Data == nil {
-				workflow.Nodes[i].Data = make(map[string]interface{})
-			}
-			workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-				"state":   state,
-				"message": message,
-			}
-			// Apply any extra node data fields
-			for k, v := range extraNodeData {
-				workflow.Nodes[i].Data[k] = v
-			}
-			break
-		}
-	}
-
-	// Update the workflow with new nodes
-	update := bson.M{
-		"$set": bson.M{
-			"nodes":      workflow.Nodes,
-			"updated_at": time.Now(),
-		},
-	}
-
-	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-	if err != nil {
-		return fmt.Errorf("failed to update workflow: %w", err)
-	}
-
-	// Build SSE status payload
-	sseStatus := map[string]interface{}{
-		"state":   state,
-		"message": message,
-	}
-	// Apply any extra SSE data fields
-	for k, v := range extraSSEData {
-		sseStatus[k] = v
-	}
-
-	// Publish status update event to SSE subscribers
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    nodeType,
-			"status":  sseStatus,
-		},
-	})
-
-	return nil
-}
-
-// sanitizeErrorForBroadcast removes potentially sensitive information from error messages
-// before sending them to the frontend via SSE. This prevents leaking internal paths,
-// credentials, tokens, or other sensitive details to clients.
-func sanitizeErrorForBroadcast(errorMessage string) string {
-	// List of patterns that might contain sensitive info
-	sensitivePatterns := []string{
-		"bearer ", "token=", "password=", "secret=", "key=",
-		"authorization:", "credential", "/home/", "/Users/",
-		"/etc/", "/var/", "mongodb://", "postgres://", "mysql://",
-	}
-
-	sanitized := errorMessage
-	lowerMsg := strings.ToLower(errorMessage)
-
-	for _, pattern := range sensitivePatterns {
-		if strings.Contains(lowerMsg, pattern) {
-			// Return a generic message if sensitive content detected
-			return "An error occurred while processing this node. Check server logs for details."
-		}
-	}
-
-	// Truncate very long error messages that might contain stack traces
-	if len(sanitized) > 500 {
-		sanitized = sanitized[:500] + "... (truncated)"
-	}
-
-	return sanitized
+	return ErrLegacyWorkflowRetired
 }
 
 // broadcastNodeError sends an error status update to SSE subscribers when a node fails.
 // Error messages are sanitized to prevent leaking sensitive information to the frontend.
 func (e *WorkflowExecutor) broadcastNodeError(workflowID primitive.ObjectID, nodeID string, nodeType string, errorMessage string) {
-	// Sanitize error message before broadcasting to prevent sensitive info leakage
-	sanitizedMessage := sanitizeErrorForBroadcast(errorMessage)
-
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    nodeType,
-			"status": map[string]interface{}{
-				"state":   "error",
-				"message": sanitizedMessage,
-			},
-		},
-	})
-
-	// Log full error for debugging (not sanitized)
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id": workflowID.Hex(),
-		"node_id":     nodeID,
-		"node_type":   nodeType,
-		"error":       errorMessage,
-	}).Info("Broadcasted node error to SSE subscribers")
+	// Personal workflow callbacks cannot read, write or publish old state.
 }
 
 // getClusterForWorkflow retrieves cluster for workflow
@@ -2185,283 +1880,32 @@ func (e *WorkflowExecutor) getClusterForWorkflow(ctx context.Context, clusterID 
 
 // saveWorkflowRun saves or updates workflow run in database
 func (e *WorkflowExecutor) saveWorkflowRun(run *models.WorkflowRun) error {
-	if _, err := GetWorkflowByID(run.WorkflowID); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if run.ID.IsZero() {
-		// Insert new run
-		result, err := database.WorkflowRunColl.InsertOne(ctx, run)
-		if err != nil {
-			return err
-		}
-		run.ID = result.InsertedID.(primitive.ObjectID)
-	} else {
-		// Update existing run
-		filter := bson.M{"_id": run.ID}
-		update := bson.M{"$set": run}
-		_, err := database.WorkflowRunColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return ErrLegacyWorkflowRetired
 }
 
 // updateWorkflowRunStatus updates workflow run status
 func (e *WorkflowExecutor) updateWorkflowRunStatus(run *models.WorkflowRun, status models.WorkflowRunStatus, message string) {
-	run.Status = status
-	if status == models.WorkflowRunStatusFailed {
-		run.Error = message
-	}
-	run.Logs = append(run.Logs, fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), message))
-
-	if err := e.saveWorkflowRun(run); err != nil {
-		e.logger.WithError(err).Error("Failed to update workflow run status")
-	}
-
+	// Personal workflow callbacks cannot read, write or publish old state.
 }
 
 // updateWorkflowStats updates workflow execution statistics
 func (e *WorkflowExecutor) updateWorkflowStats(workflowID primitive.ObjectID, success bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	update := bson.M{
-		"$inc": bson.M{"run_count": 1},
-		"$set": bson.M{
-			"last_run_at": time.Now(),
-		},
-	}
-
-	if success {
-		update["$inc"].(bson.M)["success_count"] = 1
-	} else {
-		update["$inc"].(bson.M)["failure_count"] = 1
-	}
-
-	filter := bson.M{"_id": workflowID}
-	if _, err := database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update); err != nil {
-		e.logger.WithError(err).Error("Failed to update workflow statistics")
-	}
+	// Personal workflow callbacks cannot read, write or publish old state.
 }
 
 // updateDeploymentNodeStatus updates a workflow node's _status field with deployment status
 func (e *WorkflowExecutor) updateDeploymentNodeStatus(workflowID primitive.ObjectID, nodeID string, status *applier.DeploymentStatus) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Get the current workflow
-	var workflow models.Workflow
-	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
-	if err != nil {
-		return fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Find and update the node with status
-	for i, node := range workflow.Nodes {
-		if node.ID == nodeID {
-			if workflow.Nodes[i].Data == nil {
-				workflow.Nodes[i].Data = make(map[string]interface{})
-			}
-			workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-				"state":         status.State,
-				"replicas":      status.Replicas,
-				"readyReplicas": status.ReadyReplicas,
-				"message":       status.Message,
-			}
-			break
-		}
-	}
-
-	// Update the workflow with new nodes
-	update := bson.M{
-		"$set": bson.M{
-			"nodes":      workflow.Nodes,
-			"updated_at": time.Now(),
-		},
-	}
-
-	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-	if err != nil {
-		return fmt.Errorf("failed to update workflow: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id":    workflowID.Hex(),
-		"node_id":        nodeID,
-		"state":          status.State,
-		"replicas":       status.Replicas,
-		"ready_replicas": status.ReadyReplicas,
-	}).Info("Updated deployment node status in workflow")
-
-	// Publish status update event to SSE subscribers
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    "deployment",
-			"status": map[string]interface{}{
-				"state":         status.State,
-				"replicas":      status.Replicas,
-				"readyReplicas": status.ReadyReplicas,
-				"message":       status.Message,
-			},
-		},
-	})
-
-	return nil
+	return ErrLegacyWorkflowRetired
 }
 
 // updateNodeStatus updates a workflow node's _status field with service status
 func (e *WorkflowExecutor) updateNodeStatus(workflowID primitive.ObjectID, nodeID string, status *applier.ServiceStatus) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Get the current workflow
-	var workflow models.Workflow
-	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
-	if err != nil {
-		return fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Find and update the node with status
-	for i, node := range workflow.Nodes {
-		if node.ID == nodeID {
-			if workflow.Nodes[i].Data == nil {
-				workflow.Nodes[i].Data = make(map[string]interface{})
-			}
-			workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-				"state":      status.State,
-				"clusterIP":  status.ClusterIP,
-				"externalIP": status.ExternalIP,
-				"nodePort":   status.NodePort,
-				"message":    status.Message,
-			}
-			break
-		}
-	}
-
-	// Update the workflow with new nodes
-	update := bson.M{
-		"$set": bson.M{
-			"nodes":      workflow.Nodes,
-			"updated_at": time.Now(),
-		},
-	}
-
-	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-	if err != nil {
-		return fmt.Errorf("failed to update workflow: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id": workflowID.Hex(),
-		"node_id":     nodeID,
-		"state":       status.State,
-		"cluster_ip":  status.ClusterIP,
-	}).Info("Updated node status in workflow")
-
-	// Publish status update event to SSE subscribers
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    "service",
-			"status": map[string]interface{}{
-				"state":      status.State,
-				"clusterIP":  status.ClusterIP,
-				"externalIP": status.ExternalIP,
-				"nodePort":   status.NodePort,
-				"message":    status.Message,
-			},
-		},
-	})
-
-	return nil
+	return ErrLegacyWorkflowRetired
 }
 
 // updateIngressNodeStatus updates a workflow node's _status field with ingress status
 func (e *WorkflowExecutor) updateIngressNodeStatus(workflowID primitive.ObjectID, nodeID string, status *applier.IngressStatus) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Get the current workflow
-	var workflow models.Workflow
-	filter := bson.M{"_id": workflowID}
-	err := database.WorkflowColl.FindOne(ctx, LegacyWorkflowFilter(filter)).Decode(&workflow)
-	if err != nil {
-		return fmt.Errorf("failed to get workflow: %w", err)
-	}
-
-	// Find and update the node with status
-	for i, node := range workflow.Nodes {
-		if node.ID == nodeID {
-			if workflow.Nodes[i].Data == nil {
-				workflow.Nodes[i].Data = make(map[string]interface{})
-			}
-			workflow.Nodes[i].Data["_status"] = map[string]interface{}{
-				"state":                status.State,
-				"loadBalancerIP":       status.LoadBalancerIP,
-				"loadBalancerHostname": status.LoadBalancerHostname,
-				"rulesCount":           status.RulesCount,
-				"message":              status.Message,
-			}
-			break
-		}
-	}
-
-	// Update the workflow with new nodes
-	update := bson.M{
-		"$set": bson.M{
-			"nodes":      workflow.Nodes,
-			"updated_at": time.Now(),
-		},
-	}
-
-	_, err = database.WorkflowColl.UpdateOne(ctx, LegacyWorkflowFilter(filter), update)
-	if err != nil {
-		return fmt.Errorf("failed to update workflow: %w", err)
-	}
-
-	e.logger.WithFields(logrus.Fields{
-		"workflow_id":      workflowID.Hex(),
-		"node_id":          nodeID,
-		"state":            status.State,
-		"load_balancer_ip": status.LoadBalancerIP,
-	}).Info("Updated ingress node status in workflow")
-
-	// Publish status update event to SSE subscribers
-	broadcaster := GetSSEBroadcaster()
-	broadcaster.Publish(StreamEvent{
-		Type:      "workflow",
-		StreamKey: fmt.Sprintf("workflow:%s", workflowID.Hex()),
-		EventType: "node_update",
-		Data: map[string]interface{}{
-			"node_id": nodeID,
-			"type":    "ingress",
-			"status": map[string]interface{}{
-				"state":                status.State,
-				"loadBalancerIP":       status.LoadBalancerIP,
-				"loadBalancerHostname": status.LoadBalancerHostname,
-				"rulesCount":           status.RulesCount,
-				"message":              status.Message,
-			},
-		},
-	})
-
-	return nil
+	return ErrLegacyWorkflowRetired
 }
 
 // SyncWorkflowStatuses updates the status of all workflow nodes based on current K8s state
