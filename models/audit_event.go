@@ -62,7 +62,7 @@ func ValidAuditAction(action string) bool {
 		return true
 	case "workflow.definitions_read", "workflow.history_read", "workflow.legacy_read", "workflow.legacy_archived", "workflow.created", "workflow.updated", "workflow.saved", "workflow.deleted", "workflow.cloned", "workflow.status_updated", "workflow.migrated", "workflow.version_created", "workflow.version_updated", "workflow.version_restored":
 		return true
-	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.access_scope_updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated", "integration.created", "integration.updated", "integration.tested", "integration.revoked", "agent_registration.created", "agent_registration.revoked", "agent_cost.requested":
+	case "workspace.created", "workspace.updated", "membership.created", "membership.updated", "membership.access_scope_updated", "membership.removed", "environment.created", "environment.updated", "application.created", "application.updated", "application.archived", "artifact.created", "release.created", "plan.created", "approval.requested", "approval.decided", "api_token.created", "api_token.rotated", "api_token.revoked", "api_token.authenticated", "integration.created", "integration.updated", "integration.tested", "integration.revoked", "agent_registration.created", "agent_registration.revoked", "agent_cost.requested", "agent_event.read", "agent_log.read", "agent_event.recorded", "agent_log.recorded":
 		return true
 	}
 	return false
@@ -88,7 +88,7 @@ func ValidAuditResourceType(value string) bool {
 		return true
 	case "workflow":
 		return true
-	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token", "integration", "agent_registration", "agent_cost":
+	case "workspace", "membership", "environment", "application", "artifact", "release", "plan", "approval", "api_token", "integration", "agent_registration", "agent_cost", "agent_event", "agent_log":
 		return true
 	}
 	return false
