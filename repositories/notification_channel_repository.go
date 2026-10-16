@@ -95,6 +95,9 @@ func (r *NotificationChannelRepository) ClaimAutomaticDelivery(ctx context.Conte
 }
 
 func (r *NotificationChannelRepository) Release(ctx context.Context, id primitive.ObjectID, token string) error {
-	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "delivery_token": token}, bson.M{"$unset": bson.M{"delivery_token": "", "delivery_until": ""}})
+	if r == nil || r.coll == nil || id.IsZero() || token == "" {
+		return models.ErrNotificationChannelConflict
+	}
+	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "delivery_token": token, "workspace_id": bson.M{"$type": "objectId", "$ne": primitive.NilObjectID}}, bson.M{"$unset": bson.M{"delivery_token": "", "delivery_until": ""}})
 	return err
 }

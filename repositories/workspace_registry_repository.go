@@ -98,10 +98,16 @@ func (r *WorkspaceRegistryRepository) Claim(ctx context.Context, scope models.Re
 	return row, err
 }
 func (r *WorkspaceRegistryRepository) Release(ctx context.Context, id primitive.ObjectID, token string, status models.RegistryStatus, tested bool) error {
+	if tested || status != "" {
+		return ErrWorkspaceCredentialManagementRetired
+	}
+	if r == nil || r.coll == nil || id.IsZero() || token == "" {
+		return models.ErrRegistryConflict
+	}
 	update := bson.M{"$unset": bson.M{"use_token": "", "use_until": ""}}
 	if tested {
 		update["$set"] = bson.M{"status": status, "last_check": time.Now().UTC().Truncate(time.Millisecond)}
 	}
-	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "use_token": token}, update)
+	_, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "use_token": token, "workspace_id": bson.M{"$type": "objectId", "$ne": primitive.NilObjectID}}, update)
 	return err
 }
