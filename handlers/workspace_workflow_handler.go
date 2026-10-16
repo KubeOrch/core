@@ -95,7 +95,7 @@ func workflowUniqueJSON(d *json.Decoder, depth int) bool {
 // requests instead use the exact documented keys, including nodes and positions;
 // authored maps keep their case-sensitive keys for the positive graph validator.
 func workflowExactJSON(raw json.RawMessage, shape reflect.Type) bool {
-	if shape == nil {
+	if shape == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return false
 	}
 	for shape.Kind() == reflect.Pointer {
@@ -106,6 +106,20 @@ func workflowExactJSON(raw json.RawMessage, shape reflect.Type) bool {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(raw, &fields) != nil {
 			return false
+		}
+		var required []string
+		switch shape {
+		case reflect.TypeOf(models.WorkflowNode{}):
+			required = []string{"id", "type", "position", "data"}
+		case reflect.TypeOf(models.Position{}):
+			required = []string{"x", "y"}
+		case reflect.TypeOf(models.WorkflowEdge{}):
+			required = []string{"id", "source", "target"}
+		}
+		for _, name := range required {
+			if _, present := fields[name]; !present {
+				return false
+			}
 		}
 		allowed := map[string]reflect.Type{}
 		for i := 0; i < shape.NumField(); i++ {

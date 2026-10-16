@@ -114,6 +114,23 @@ func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
 
 func TestWorkspaceWorkflowStrictBodies(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	for _, body := range []string{
+		`{"name":null,"description":"changed"}`,
+		`{"nodes":null}`,
+		`{"edges":null}`,
+		`{"nodes":[{"id":"a","type":"configmap","data":{}}]}`,
+		`{"nodes":[{"id":"a","type":"configmap","position":null,"data":{}}]}`,
+		`{"nodes":[{"id":"a","type":"configmap","position":{},"data":{}}]}`,
+		`{"nodes":[{"id":"a","type":"configmap","position":{"x":0},"data":{}}]}`,
+		`{"nodes":[{"id":"a","type":"configmap","position":{"x":0,"y":null},"data":{}}]}`,
+		`{"edges":[{"id":"edge","source":"a"}]}`,
+	} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(body))
+		var req models.UpdateWorkspaceWorkflowRequest
+		require.False(t, workflowBody(c, &req), body)
+	}
 	for _, body := range []string{`{}  {"trailing":true}`, `{}xxxxxxxxxxxxxxxxxxxx`, `[]`, `null`, `{"name":"a","name":"b"}`, `{"name":"a","Name":"b"}`, `{"nodes":[{"ID":"a"}]}`, `{"nodes":[{"id":"a","position":{"X":1}}]}`, `{"edges":[{"Source":"a"}]}`, `{"nodes":[{"data":{"x":1,"x":2}}]}`, strings.Repeat("[", 34) + strings.Repeat("]", 34)} {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
