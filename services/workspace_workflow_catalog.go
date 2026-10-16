@@ -82,7 +82,7 @@ func (s *WorkspaceWorkflowService) List(ctx context.Context, a ImportAccess, lim
 	if err != nil {
 		return out, err
 	}
-	defer c.Close(ctx)
+	defer func() { _ = c.Close(ctx) }()
 	ids := []primitive.ObjectID{}
 	for c.Next(ctx) {
 		var v struct {
@@ -206,7 +206,7 @@ func (s *WorkspaceWorkflowService) Legacy(ctx context.Context, a ImportAccess, l
 	if err != nil {
 		return out, err
 	}
-	defer c.Close(ctx)
+	defer func() { _ = c.Close(ctx) }()
 	for c.Next(ctx) {
 		var row models.LegacyWorkflowMetadata
 		if err = c.Decode(&row); err != nil {

@@ -39,9 +39,9 @@ func TestWorkspaceWorkflowAuditedEscapedHistoryMongoCapacity(t *testing.T) {
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
 	require.NoError(t, client.Ping(ctx, nil))
-	defer client.Disconnect(context.Background())
+	defer func() { require.NoError(t, client.Disconnect(context.Background())) }()
 	db := client.Database("workflow_escaped_capacity_" + primitive.NewObjectID().Hex())
-	defer db.Drop(context.Background())
+	defer func() { require.NoError(t, db.Drop(context.Background())) }()
 	oldW, oldV, oldR, oldWS, oldE, oldAudit := database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl, database.AuditEventColl
 	database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl, database.AuditEventColl = db.Collection("workflows"), db.Collection("versions"), db.Collection("runs"), db.Collection("workspaces"), db.Collection("environments"), db.Collection("audit")
 	defer func() {
