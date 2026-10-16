@@ -58,7 +58,9 @@ The separate `security_audit_events` collection accepts append-only attempted
 and completion rows. A unique operation/phase index prevents duplicate
 completion. Majority writes persist an attempt before security side effects;
 responses, JWTs, invite material, cookies and redirect headers are buffered until
-completion persists. Evidence has an explicit 90-day expiry and Mongo TTL index;
+completion persists. Audited responses and queries use `Cache-Control: no-store`;
+failure restores the original safe headers and removes cookies/redirect headers.
+Evidence has an explicit 90-day expiry and Mongo TTL index;
 there is no public update/delete/suppression API. Queries reject malformed or
 oversized authorized evidence rather than returning raw records.
 

@@ -57,6 +57,7 @@ func TestSecurityAuditAttemptFailurePreventsSecurityEffects(t *testing.T) {
 		router.ServeHTTP(response, httptest.NewRequest("POST", "/v1/api/auth/login", strings.NewReader(`{"email":"PRIVATE_EMAIL","password":"PRIVATE_PASSWORD"}`)))
 		require.Equal(t, 503, response.Code)
 		require.False(t, called)
+		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		require.NotContains(t, response.Body.String(), "PRIVATE_")
 	}
 }
@@ -64,10 +65,17 @@ func TestSecurityAuditAttemptFailurePreventsSecurityEffects(t *testing.T) {
 func TestSecurityAuditCompletionFailureWithholdsCredentialsAndRedirect(t *testing.T) {
 	store := &securityHandlerStore{failAppend: 2}
 	router := gin.New()
+	var original gin.ResponseWriter
+	router.Use(func(c *gin.Context) { original = c.Writer; c.Next() })
 	router.Use(SecurityAuditMiddleware(services.NewSecurityAuditService(store)))
 	called := false
 	router.GET("/v1/api/auth/oauth/:provider/callback", func(c *gin.Context) {
 		called = true
+		// Even an earlier retained writer cannot leave headers on a failed reply.
+		original.Header().Set("Location", "https://example.test/PRIVATE_ORIGINAL_CODE")
+		original.Header().Set("Set-Cookie", "PRIVATE_ORIGINAL_COOKIE")
+		original.Header().Set("X-Private", "PRIVATE_ORIGINAL_HEADER")
+		original.Header().Set("Content-Length", "123")
 		c.Header("Set-Cookie", "PRIVATE_COOKIE")
 		c.Header("Location", "https://example.test/PRIVATE_OAUTH_CODE")
 		c.JSON(307, gin.H{"token": "PRIVATE_JWT", "inviteCode": "PRIVATE_INVITE"})
@@ -78,6 +86,9 @@ func TestSecurityAuditCompletionFailureWithholdsCredentialsAndRedirect(t *testin
 	require.Equal(t, 503, response.Code)
 	require.Empty(t, response.Header().Get("Location"))
 	require.Empty(t, response.Header().Get("Set-Cookie"))
+	require.Empty(t, response.Header().Get("X-Private"))
+	require.Empty(t, response.Header().Get("Content-Length"))
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	require.Contains(t, response.Body.String(), "security_audit_completion_unavailable")
 	require.NotContains(t, response.Body.String(), "PRIVATE_")
 	require.Len(t, store.events, 1)
@@ -164,6 +175,7 @@ func TestSecurityAuditSuccessReleasesOriginalLegacyResponse(t *testing.T) {
 	router.ServeHTTP(response, httptest.NewRequest("POST", "/v1/api/auth/login", nil))
 	require.Equal(t, 200, response.Code)
 	require.Equal(t, "retained", response.Header().Get("X-Original"))
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	require.Contains(t, response.Body.String(), "PRIVATE_JWT")
 	require.Len(t, store.events, 2)
 	require.True(t, store.events[0].ActorID.IsZero())

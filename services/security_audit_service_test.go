@@ -112,6 +112,13 @@ func TestSecurityAuditCurrentRoleAndSignedCursorBoundaries(t *testing.T) {
 	require.Len(t, response.Items, 1)
 	require.True(t, response.PageInfo.HasMore)
 	cursor := *response.PageInfo.NextCursor
+	viper.Set("JWT_SECRET", "wrong-security-audit-signing-key")
+	_, err = svc.List(t.Context(), actor, true, models.SecurityAuditQuery{Limit: 1, Cursor: cursor})
+	require.ErrorIs(t, err, ErrSecurityAuditQuery)
+	viper.Set("JWT_SECRET", "")
+	_, err = svc.List(t.Context(), actor, true, models.SecurityAuditQuery{Limit: 1, Cursor: cursor})
+	require.Error(t, err)
+	viper.Set("JWT_SECRET", "security-audit-unit-fixture-signing-key")
 	for _, test := range []struct {
 		actor    primitive.ObjectID
 		platform bool

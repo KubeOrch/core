@@ -80,6 +80,7 @@ func SecurityAuditMiddleware(service *services.SecurityAuditService) gin.Handler
 			c.Next()
 			return
 		}
+		c.Header("Cache-Control", "no-store")
 		actor := primitive.NilObjectID
 		var identityErr error
 		if op.protected {
@@ -93,7 +94,8 @@ func SecurityAuditMiddleware(service *services.SecurityAuditService) gin.Handler
 			return
 		}
 		original := c.Writer
-		buffered := &auditResponseWriter{ResponseWriter: original, headers: original.Header().Clone(), status: 200, size: -1, limit: 1 << 20}
+		baselineHeaders := original.Header().Clone()
+		buffered := &auditResponseWriter{ResponseWriter: original, headers: baselineHeaders.Clone(), status: 200, size: -1, limit: 1 << 20}
 		c.Writer = buffered
 		defer func() { c.Writer = original }()
 		if identityErr != nil {
@@ -110,7 +112,7 @@ func SecurityAuditMiddleware(service *services.SecurityAuditService) gin.Handler
 				defer func() {
 					if recover() != nil {
 						buffered.body.Reset()
-						buffered.headers = original.Header().Clone()
+						buffered.headers = baselineHeaders.Clone()
 						buffered.status, buffered.size = 500, -1
 						api.AbortProblem(c, 500, "security_operation_failed", "Security operation failed", "The action could not be completed. Check current state before retrying.")
 					}
@@ -139,10 +141,12 @@ func SecurityAuditMiddleware(service *services.SecurityAuditService) gin.Handler
 		err = service.Complete(ctx, attempt, actor, succeeded, reason)
 		cancel()
 		if err != nil {
+			restoreSecurityResponseHeaders(original, baselineHeaders)
 			api.AbortProblem(c, 503, "security_audit_completion_unavailable", "Security evidence completion unavailable", "The action may already have completed. Credentials and redirects were withheld. Check current account or settings state before retrying; a consumed OAuth flow must be restarted.")
 			return
 		}
 		if buffered.overflow {
+			restoreSecurityResponseHeaders(original, baselineHeaders)
 			api.AbortProblem(c, 503, "security_response_unavailable", "Security response unavailable", "The action may have completed, but its response exceeded the supported size. Check current state before retrying.")
 			return
 		}
@@ -155,6 +159,19 @@ func SecurityAuditMiddleware(service *services.SecurityAuditService) gin.Handler
 		original.WriteHeader(buffered.status)
 		_, _ = original.Write(buffered.body.Bytes())
 	}
+}
+
+func restoreSecurityResponseHeaders(writer gin.ResponseWriter, baseline http.Header) {
+	for key := range writer.Header() {
+		writer.Header().Del(key)
+	}
+	for key, values := range baseline {
+		writer.Header()[key] = append([]string(nil), values...)
+	}
+	for _, key := range []string{"Set-Cookie", "Location", "Refresh", "Content-Length"} {
+		writer.Header().Del(key)
+	}
+	writer.Header().Set("Cache-Control", "no-store")
 }
 
 func currentSecurityIdentity(c *gin.Context, service *services.SecurityAuditService, refresh bool) (primitive.ObjectID, error) {
@@ -187,6 +204,7 @@ func currentSecurityIdentity(c *gin.Context, service *services.SecurityAuditServ
 
 func SecurityAuditListHandler(service *services.SecurityAuditService, platform bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
 		id, err := currentSecurityIdentity(c, service, false)
 		if err != nil {
 			writeSecurityQueryError(c, err)
