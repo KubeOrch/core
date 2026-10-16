@@ -108,6 +108,7 @@ func SetupRouter() *gin.Engine {
 
 	// Rate limiting (applied to API routes)
 	r.Use(middleware.RateLimiterMiddleware())
+	registerSecurityAudit(r)
 
 	v1 := r.Group("/v1")
 	{

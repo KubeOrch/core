@@ -49,7 +49,7 @@ func OAuthAuthorizeHandler(c *gin.Context) {
 
 	oauthConfig, err := services.GetOAuth2Config(provider, callbackURL)
 	if err != nil {
-		logrus.Errorf("Failed to build OAuth config for %s: %v", providerName, err)
+		logrus.Error("Failed to build OAuth configuration")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Provider configuration error"})
 		return
 	}
@@ -59,7 +59,7 @@ func OAuthAuthorizeHandler(c *gin.Context) {
 
 	state, err := services.GenerateOAuthState(providerName, frontendRedirect)
 	if err != nil {
-		logrus.Errorf("Failed to generate OAuth state: %v", err)
+		logrus.Error("Failed to generate OAuth state")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to initiate authentication"})
 		return
 	}
@@ -82,15 +82,18 @@ func OAuthCallbackHandler(c *gin.Context) {
 
 	oauthState, err := services.ValidateOAuthState(stateParam)
 	if err != nil {
-		logrus.Warnf("Invalid OAuth state from %s: %v", providerName, err)
+		logrus.Warn("Invalid OAuth state")
 		redirectWithError(c, frontendURL, "Invalid or expired authentication state")
+		return
+	}
+	if oauthState.Provider != providerName {
+		redirectWithError(c, frontendURL, "Invalid authentication provider state")
 		return
 	}
 
 	// Check for error from provider
 	if errParam := c.Query("error"); errParam != "" {
-		errDesc := c.Query("error_description")
-		logrus.Warnf("OAuth error from %s: %s - %s", providerName, errParam, errDesc)
+		logrus.Warn("OAuth authentication denied by provider")
 		redirectWithError(c, frontendURL, "Authentication denied by provider")
 		return
 	}
@@ -112,7 +115,7 @@ func OAuthCallbackHandler(c *gin.Context) {
 
 	oauthConfig, err := services.GetOAuth2Config(provider, callbackURL)
 	if err != nil {
-		logrus.Errorf("Failed to build OAuth config for %s: %v", providerName, err)
+		logrus.Error("Failed to build OAuth configuration")
 		redirectWithError(c, frontendURL, "Provider configuration error")
 		return
 	}
@@ -120,7 +123,7 @@ func OAuthCallbackHandler(c *gin.Context) {
 	// Exchange authorization code for tokens
 	token, err := oauthConfig.Exchange(c.Request.Context(), code)
 	if err != nil {
-		logrus.Errorf("Token exchange failed for %s: %v", providerName, err)
+		logrus.Error("OAuth token exchange failed")
 		redirectWithError(c, frontendURL, "Authentication failed")
 		return
 	}
@@ -128,14 +131,14 @@ func OAuthCallbackHandler(c *gin.Context) {
 	// Fetch user info from provider
 	email, name, providerUserID, err := services.FetchOAuthUserInfo(provider, token)
 	if err != nil || email == "" {
-		logrus.Errorf("Failed to get user info from %s: %v", providerName, err)
+		logrus.Error("OAuth user information unavailable")
 		redirectWithError(c, frontendURL, "Failed to retrieve user information")
 		return
 	}
 
 	// Validate email domain restriction
 	if domainErr := services.ValidateEmailDomain(provider, email); domainErr != nil {
-		logrus.Warnf("OAuth domain restriction for %s: %v", providerName, domainErr)
+		logrus.Warn("OAuth domain restriction rejected authentication")
 		redirectWithError(c, frontendURL, "Your email domain is not authorized to access this application")
 		return
 	}
@@ -143,19 +146,20 @@ func OAuthCallbackHandler(c *gin.Context) {
 	// Find or create user in our database
 	user, isNew, err := services.FindOrCreateOAuthUser(email, name, providerName, providerUserID)
 	if err != nil {
-		logrus.Errorf("Failed to find/create user for %s: %v", providerName, err)
+		logrus.Error("Failed to resolve OAuth account")
 		redirectWithError(c, frontendURL, "Failed to create user account")
 		return
 	}
 
 	if isNew {
-		logrus.Infof("New OAuth user registered via %s: %s", providerName, email)
+		logrus.Info("New OAuth user registered")
 	}
+	securityAuditResolvedAccount(c, user.ID)
 
 	// Generate internal JWT
 	jwtToken, err := services.GenerateJWTToken(user.ID, user.Email, user.Role)
 	if err != nil {
-		logrus.Errorf("Failed to generate JWT for OAuth user: %v", err)
+		logrus.Error("Failed to generate JWT for OAuth user")
 		redirectWithError(c, frontendURL, "Authentication failed")
 		return
 	}
@@ -173,7 +177,7 @@ func OAuthCallbackHandler(c *gin.Context) {
 
 	exchangeCode, err := services.StoreExchangeCode(jwtToken, exchangeUser)
 	if err != nil {
-		logrus.Errorf("Failed to store exchange code: %v", err)
+		logrus.Error("Failed to store exchange code")
 		redirectWithError(c, frontendURL, "Authentication failed")
 		return
 	}
@@ -199,6 +203,17 @@ func OAuthExchangeHandler(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired code"})
 		return
 	}
+	id, err := services.ParseObjectID(exchangeCode.User.ID)
+	if err != nil || id.IsZero() {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired code"})
+		return
+	}
+	user, err := services.GetUserByID(id)
+	if err != nil || user == nil || !user.IsActive() {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired code"})
+		return
+	}
+	securityAuditResolvedAccount(c, id)
 
 	c.JSON(http.StatusOK, gin.H{
 		"token": exchangeCode.Token,
@@ -208,6 +223,7 @@ func OAuthExchangeHandler(c *gin.Context) {
 
 // redirectWithError redirects to the frontend login page with an error message
 func redirectWithError(c *gin.Context, frontendURL, message string) {
+	c.Set(securityAuditFailedKey, true)
 	redirectURL := fmt.Sprintf("%s/login?error=%s", frontendURL, url.QueryEscape(message))
 	c.Redirect(http.StatusTemporaryRedirect, redirectURL)
 }

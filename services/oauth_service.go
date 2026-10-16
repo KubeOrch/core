@@ -15,7 +15,6 @@ import (
 
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
-	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson"
 	"golang.org/x/oauth2"
 )
@@ -269,7 +268,7 @@ func FindOrCreateOAuthUser(email, name, providerName, providerUserID string) (*m
 			user.AuthProvider = providerName
 			user.ProviderUserID = providerUserID
 			if updateErr := UpdateUser(user); updateErr != nil {
-				logrus.Warnf("Failed to link OAuth provider to existing user %s: %v", email, updateErr)
+				return nil, false, errors.New("failed to link OAuth account")
 			}
 			return user, false, nil
 		}
