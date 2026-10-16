@@ -17,7 +17,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -27,14 +26,14 @@ type httpClient interface {
 }
 
 type RegistryService struct {
-	repo       *repositories.RegistryRepository
 	logger     *logrus.Logger
 	httpClient httpClient
 }
 
+// Construction retains only the private provider transport reused by the current
+// workspace probe. It never initializes personal persistence or starts probes.
 func NewRegistryService() *RegistryService {
 	return &RegistryService{
-		repo:   repositories.NewRegistryRepository(),
 		logger: logrus.New(),
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
@@ -59,170 +58,49 @@ func NewRegistryService() *RegistryService {
 	}
 }
 
-// CreateRegistry creates a new registry credential
-func (s *RegistryService) CreateRegistry(ctx context.Context, registry *models.Registry) error {
-	// Validate registry type
-	if err := s.validateRegistry(registry); err != nil {
-		return err
-	}
+// ErrLegacyRegistryRetired closes the old personal service even for callers
+// carrying a former owner context. Canonical workspace credentials use the
+// separate service and current membership/credential revision claims.
+var ErrLegacyRegistryRetired = repositories.ErrLegacyRegistryRetired
 
-	// Save to database
-	if err := s.repo.Create(ctx, registry); err != nil {
-		return err
-	}
-
-	// Test connection asynchronously
-	go func() {
-		testCtx, cancel := context.WithTimeout(models.WithLegacyRegistryOwner(context.Background(), registry.CreatedBy), 10*time.Second)
-		defer cancel()
-
-		if err := s.testConnection(testCtx, registry); err != nil {
-			s.logger.WithFields(logrus.Fields{
-				"registry": registry.Name,
-				"type":     registry.RegistryType,
-				"error":    err.Error(),
-			}).Warn("Registry connection test failed")
-			_ = s.repo.UpdateStatus(testCtx, registry.ID, models.RegistryStatusError)
-		} else {
-			s.logger.WithFields(logrus.Fields{
-				"registry": registry.Name,
-				"type":     registry.RegistryType,
-			}).Info("Registry connection test successful")
-			_ = s.repo.UpdateStatus(testCtx, registry.ID, models.RegistryStatusConnected)
-		}
-	}()
-
-	return nil
+func (*RegistryService) CreateRegistry(context.Context, *models.Registry) error {
+	return ErrLegacyRegistryRetired
 }
-
-// GetRegistry retrieves a registry by ID
-func (s *RegistryService) GetRegistry(ctx context.Context, id primitive.ObjectID) (*models.Registry, error) {
-	return s.repo.GetByID(ctx, id)
+func (*RegistryService) GetRegistry(context.Context, primitive.ObjectID) (*models.Registry, error) {
+	return nil, ErrLegacyRegistryRetired
 }
-
-// GetRegistryByName retrieves a registry by name
-func (s *RegistryService) GetRegistryByName(ctx context.Context, name string) (*models.Registry, error) {
-	return s.repo.GetByName(ctx, name)
+func (*RegistryService) GetRegistryByName(context.Context, string) (*models.Registry, error) {
+	return nil, ErrLegacyRegistryRetired
 }
-
-// ListRegistries returns all registries
-func (s *RegistryService) ListRegistries(ctx context.Context) ([]*models.Registry, error) {
-	return s.repo.List(ctx)
+func (*RegistryService) ListRegistries(context.Context) ([]*models.Registry, error) {
+	return nil, ErrLegacyRegistryRetired
 }
-
-// GetRegistriesByType returns registries of a specific type
-func (s *RegistryService) GetRegistriesByType(ctx context.Context, registryType models.RegistryType) ([]*models.Registry, error) {
-	return s.repo.GetByType(ctx, registryType)
+func (*RegistryService) GetRegistriesByType(context.Context, models.RegistryType) ([]*models.Registry, error) {
+	return nil, ErrLegacyRegistryRetired
 }
-
-// GetDefaultRegistry returns the default registry for a specific type
-func (s *RegistryService) GetDefaultRegistry(ctx context.Context, registryType models.RegistryType) (*models.Registry, error) {
-	return s.repo.GetDefaultByType(ctx, registryType)
+func (*RegistryService) GetDefaultRegistry(context.Context, models.RegistryType) (*models.Registry, error) {
+	return nil, ErrLegacyRegistryRetired
 }
-
-// GetRegistryForImage finds the appropriate registry for a given image
-func (s *RegistryService) GetRegistryForImage(ctx context.Context, image string) (*models.Registry, error) {
-	registryType := models.DetectRegistryType(image)
-
-	// Try to get default registry for this type
-	registry, err := s.repo.GetDefaultByType(ctx, registryType)
-	if err != nil {
-		return nil, err
-	}
-
-	if registry != nil {
-		return registry, nil
-	}
-
-	// If no default, get any registry of this type
-	registries, err := s.repo.GetByType(ctx, registryType)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(registries) == 0 {
-		return nil, nil // No registry configured for this type
-	}
-
-	return registries[0], nil
+func (*RegistryService) GetRegistryForImage(context.Context, string) (*models.Registry, error) {
+	return nil, ErrLegacyRegistryRetired
 }
-
-// UpdateRegistry updates a registry
-func (s *RegistryService) UpdateRegistry(ctx context.Context, id primitive.ObjectID, updates map[string]interface{}) error {
-	// Convert to bson.M
-	updateBson := bson.M{}
-	for k, v := range updates {
-		updateBson[k] = v
-	}
-
-	return s.repo.Update(ctx, id, updateBson)
+func (*RegistryService) UpdateRegistry(context.Context, primitive.ObjectID, map[string]interface{}) error {
+	return ErrLegacyRegistryRetired
 }
-
-// UpdateRegistryCredentials updates only the credentials of a registry
-func (s *RegistryService) UpdateRegistryCredentials(ctx context.Context, id primitive.ObjectID, credentials models.RegistryCredentials) error {
-	return s.repo.Update(ctx, id, bson.M{"credentials": credentials})
+func (*RegistryService) UpdateRegistryCredentials(context.Context, primitive.ObjectID, models.RegistryCredentials) error {
+	return ErrLegacyRegistryRetired
 }
-
-// SetDefaultRegistry sets a registry as the default for its type
-func (s *RegistryService) SetDefaultRegistry(ctx context.Context, id primitive.ObjectID) error {
-	registry, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	return s.repo.SetDefault(ctx, id, registry.RegistryType)
+func (*RegistryService) SetDefaultRegistry(context.Context, primitive.ObjectID) error {
+	return ErrLegacyRegistryRetired
 }
-
-// DeleteRegistry deletes a registry
-func (s *RegistryService) DeleteRegistry(ctx context.Context, id primitive.ObjectID) error {
-	return s.repo.Delete(ctx, id)
+func (*RegistryService) DeleteRegistry(context.Context, primitive.ObjectID) error {
+	return ErrLegacyRegistryRetired
 }
-
-// TestRegistryConnection tests the connection to a registry
-func (s *RegistryService) TestRegistryConnection(ctx context.Context, id primitive.ObjectID) error {
-	registry, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	err = s.testConnection(ctx, registry)
-	if err != nil {
-		_ = s.repo.UpdateStatus(ctx, id, models.RegistryStatusError)
-		return err
-	}
-
-	_ = s.repo.UpdateStatus(ctx, id, models.RegistryStatusConnected)
-	return nil
+func (*RegistryService) TestRegistryConnection(context.Context, primitive.ObjectID) error {
+	return ErrLegacyRegistryRetired
 }
-
-// GenerateDockerConfigJSON generates the Docker config JSON for a registry
-// This is used to create Kubernetes image pull secrets
-func (s *RegistryService) GenerateDockerConfigJSON(ctx context.Context, registry *models.Registry) ([]byte, error) {
-	server := registry.GetRegistryDomain()
-	username, password, err := s.getAuthCredentials(ctx, registry)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get auth credentials: %w", err)
-	}
-
-	if username == "" || password == "" {
-		return nil, fmt.Errorf("registry credentials are incomplete")
-	}
-
-	// Create the auth token (base64 encoded username:password)
-	auth := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
-
-	// Create the Docker config structure
-	dockerConfig := map[string]interface{}{
-		"auths": map[string]interface{}{
-			server: map[string]interface{}{
-				"username": username,
-				"password": password,
-				"auth":     auth,
-			},
-		},
-	}
-
-	return json.Marshal(dockerConfig)
+func (*RegistryService) GenerateDockerConfigJSON(context.Context, *models.Registry) ([]byte, error) {
+	return nil, ErrLegacyRegistryRetired
 }
 
 // Helper functions
