@@ -63,7 +63,7 @@ func TestPersonalRegistryHelpersRetireBeforePersistenceProbeOrCredentialGenerati
 				}
 			}
 			var executor *WorkflowExecutor
-			name, err := executor.handleImagePullSecret(nil, nil, "private-marker", nil, nil)
+			name, err := executor.handleImagePullSecret(t.Context(), nil, "private-marker", nil, nil)
 			require.ErrorIs(t, err, ErrLegacyRegistryRetired)
 			require.Empty(t, name)
 		})

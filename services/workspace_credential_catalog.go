@@ -10,7 +10,6 @@ import (
 	"github.com/KubeOrch/core/utils/config"
 	"github.com/golang-jwt/jwt/v5"
 	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -98,7 +97,7 @@ func (s *WorkspaceCredentialService) legacyAttribution(raw bson.Raw, a ImportAcc
 		return false
 	}
 	assigned, err := raw.LookupErr("workspace_id")
-	if err != nil || assigned.Type == bsontype.Null {
+	if err != nil || assigned.Type == bson.TypeNull {
 		return true
 	}
 	workspace, valid := assigned.ObjectIDOK()

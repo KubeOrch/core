@@ -121,7 +121,7 @@ func TestCredentialManagementRetirementHasNoCollaboratorEffects(t *testing.T) {
 	require.ErrorIs(t, err, ErrCredentialManagementRetired)
 	require.ErrorIs(t, registry.Revoke(ctx, scope, id, 1), ErrCredentialManagementRetired)
 	require.ErrorIs(t, registry.Test(ctx, scope, id, 1, ""), ErrCredentialManagementRetired)
-	cs := NotificationChannelScope{WorkspaceID: scope.WorkspaceID, UserID: scope.UserID}
+	cs := NotificationChannelScope(scope)
 	_, err = channel.Get(ctx, cs, id)
 	require.ErrorIs(t, err, ErrCredentialManagementRetired)
 	_, err = channel.List(ctx, cs)
@@ -411,7 +411,7 @@ func TestMongoCredentialLegacyReplacementAdvancesRevisionAndArchiveErasesOldMate
 			_, err = f.db.Collection("workspaces").UpdateOne(t.Context(), bson.M{"_id": f.actor.w}, bson.M{"$set": bson.M{"memberships.0.role": viewer.role}})
 			require.NoError(t, err)
 			archiveKey := uuid.NewString()
-			out, replay, err = f.service.LegacyArchive(t.Context(), viewer, archiveID, 7, archiveKey)
+			_, replay, err = f.service.LegacyArchive(t.Context(), viewer, archiveID, 7, archiveKey)
 			require.NoError(t, err)
 			require.False(t, replay)
 			_, replay, err = f.service.LegacyArchive(t.Context(), viewer, archiveID, 7, archiveKey)

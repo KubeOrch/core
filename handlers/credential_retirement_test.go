@@ -48,9 +48,10 @@ func TestCredentialHandlersRetireBeforeIdentityBodyDatabaseOrDelivery(t *testing
 						for _, identity := range []string{"absent", "malformed", "token"} {
 							router := gin.New()
 							router.Use(func(c *gin.Context) {
-								if identity == "malformed" {
+								switch identity {
+								case "malformed":
 									c.Set("userID", []string{"invalid"})
-								} else if identity == "token" {
+								case "token":
 									c.Set("apiTokenIdentity", struct{}{})
 								}
 							})

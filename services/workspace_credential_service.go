@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -236,7 +235,7 @@ func (s *WorkspaceCredentialService) receipt(row models.WorkspaceCredentialDocum
 			return "", nil, ErrCredentialUnavailable
 		}
 	}
-	if len(response) != 1 && !(len(response) == 2 && r.Operation == "test") {
+	if len(response) != 1 && (len(response) != 2 || r.Operation != "test") {
 		return "", nil, ErrCredentialUnavailable
 	}
 	if r.Operation == "test" {
@@ -646,10 +645,4 @@ func (s *WorkspaceCredentialService) completeTest(ctx context.Context, row model
 		return nil, false, ErrCredentialConflict
 	}
 	return out, false, err
-}
-
-// Kept local rather than exposing credential material through generic hashing.
-func credentialHash(raw []byte) string {
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:])
 }

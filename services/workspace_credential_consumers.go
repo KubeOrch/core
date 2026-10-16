@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
-	"time"
 
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson"
@@ -111,8 +110,4 @@ func (s *WorkspaceRegistryService) validateConsumer(row models.WorkspaceRegistry
 	}
 	safe := WorkspaceCredentialService{Kind: CredentialRegistry, Cipher: s.cipher, Decryptor: s.decrypt}
 	return safe.validate(document)
-}
-
-func credentialClaimPresent(token string, until time.Time) bool {
-	return token != "" || !until.IsZero()
 }
