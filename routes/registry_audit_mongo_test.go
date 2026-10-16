@@ -15,6 +15,7 @@ import (
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
@@ -81,7 +82,7 @@ func TestMongoProductionRouterRegistryOwnershipEncryptionAndAudit(t *testing.T) 
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "registry-router-key-"+strconv.Itoa(count))
+		req.Header.Set("Idempotency-Key", uuid.NewString())
 		if revision != "" {
 			req.Header.Set("If-Match", revision)
 		}
@@ -90,9 +91,9 @@ func TestMongoProductionRouterRegistryOwnershipEncryptionAndAudit(t *testing.T) 
 		router.ServeHTTP(response, req)
 		return response
 	}
-	root := "/v1/api/workspaces/" + workspace.Hex() + "/registries"
+	root := "/v1/api/workspaces/" + workspace.Hex() + "/registry-credentials"
 	body := `{"name":"Registry fixture","registryType":"custom","registryUrl":"` + registry.URL + `","credentials":{"username":"fixture-private-user","password":"fixture-private-password"}}`
-	created := invoke("POST", root, body, "", ownerToken)
+	created := invoke("POST", root, body, "0", ownerToken)
 	require.Equal(t, 201, created.Code, created.Body.String())
 	require.NotContains(t, created.Body.String(), "fixture-private")
 	require.Equal(t, "no-store", created.Header().Get("Cache-Control"))
@@ -107,7 +108,7 @@ func TestMongoProductionRouterRegistryOwnershipEncryptionAndAudit(t *testing.T) 
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "fixture-private")
 	require.NotContains(t, stored, "credentials")
-	foreign := invoke("GET", "/v1/api/workspaces/"+other.Hex()+"/registries/"+id.Hex(), "", "", ownerToken)
+	foreign := invoke("GET", "/v1/api/workspaces/"+other.Hex()+"/registry-credentials/"+id.Hex(), "", "", ownerToken)
 	require.Equal(t, 404, foreign.Code, foreign.Body.String())
 	for _, method := range []string{"GET", "POST"} {
 		denied := invoke(method, root, body, "", viewerToken)
@@ -138,6 +139,8 @@ func TestMongoProductionRouterRegistryOwnershipEncryptionAndAudit(t *testing.T) 
 	require.NoError(t, err)
 	denied := invoke("PUT", root+"/"+id.Hex(), body, "2", ownerToken)
 	require.Equal(t, 403, denied.Code, denied.Body.String())
+	// The old public service is retired as well; canonical authority is proved
+	// independently inside the explicit management service.
 	_, err = services.GetWorkspaceRegistryService().Update(t.Context(), models.RegistryScope{WorkspaceID: workspace, UserID: owner}, id, 2, services.WorkspaceRegistryRequest{})
-	require.ErrorIs(t, err, services.ErrRegistryActor)
+	require.Error(t, err)
 }

@@ -210,6 +210,13 @@ func SetupRouter() *gin.Engine {
 		workspaces := v1.Group("/api/workspaces")
 		workspaces.Use(middleware.BetaAuthMiddleware(tokenService))
 		registerRetiredWorkspaceWorkflowRoutes(workspaces)
+		registerRetiredWorkspaceCredentialRoutes(workspaces)
+		credentialSetup, credentialCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// Initialization only recognizes the exact historical global-name index.
+		// A failure leaves the new management family unavailable; existing
+		// attribution and credentials are never guessed or rewritten here.
+		_ = services.InitializeWorkspaceCredentialManagement(credentialSetup)
+		credentialCancel()
 		{
 			workspaces.POST("", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "workspace.created", workspaceHandler.Create))
 			workspaces.GET("", middleware.SessionIdentityOnly(), workspaceHandler.List)
@@ -292,26 +299,7 @@ func SetupRouter() *gin.Engine {
 				extensions.PUT("/:pluginId", handlers.AuditedMutation(auditService, "extension.updated", extensionHandler.Set))
 				extensions.POST("/migrate", handlers.AuditedMutation(auditService, "extension.migrated", extensionHandler.Migrate))
 				workspaceScoped.GET("/templates", middleware.SessionIdentityOnly(), extensionHandler.Templates)
-				workspaceRegistryHandler := handlers.NewRegistryHandler()
-				workspaceRegistries := workspaceScoped.Group("/registries", middleware.SessionIdentityOnly())
-				workspaceRegistries.GET("", workspaceRegistryHandler.ListRegistries)
-				workspaceRegistries.GET("/legacy", workspaceRegistryHandler.LegacyRegistries)
-				workspaceRegistries.POST("", handlers.AuditedMutation(auditService, "registry.created", workspaceRegistryHandler.CreateRegistry))
-				workspaceRegistries.POST("/migrate", handlers.AuditedMutation(auditService, "registry.migrated", workspaceRegistryHandler.MigrateRegistry))
-				workspaceRegistries.GET("/:id", workspaceRegistryHandler.GetRegistry)
-				workspaceRegistries.PUT("/:id", handlers.AuditedMutation(auditService, "registry.updated", workspaceRegistryHandler.UpdateRegistry))
-				workspaceRegistries.DELETE("/:id", handlers.AuditedMutation(auditService, "registry.revoked", workspaceRegistryHandler.DeleteRegistry))
-				workspaceRegistries.POST("/:id/test", handlers.AuditedMutation(auditService, "registry.tested", workspaceRegistryHandler.TestConnection))
-				notificationHandler := handlers.NewNotificationHandler()
-				channels := workspaceScoped.Group("/notification-channels", middleware.SessionIdentityOnly())
-				channels.GET("", notificationHandler.ListChannels)
-				channels.GET("/legacy", notificationHandler.LegacyChannels)
-				channels.POST("", handlers.AuditedMutation(auditService, "notification_channel.created", notificationHandler.CreateChannel))
-				channels.POST("/migrate", handlers.AuditedMutation(auditService, "notification_channel.migrated", notificationHandler.MigrateChannel))
-				channels.GET("/:id", notificationHandler.GetChannel)
-				channels.PUT("/:id", handlers.AuditedMutation(auditService, "notification_channel.updated", notificationHandler.UpdateChannel))
-				channels.DELETE("/:id", handlers.AuditedMutation(auditService, "notification_channel.revoked", notificationHandler.DeleteChannel))
-				channels.POST("/:id/test", handlers.AuditedMutation(auditService, "notification_channel.tested", notificationHandler.TestChannel))
+				registerWorkspaceCredentialRoutes(workspaceScoped, auditService)
 				workflowHandler := &handlers.WorkspaceWorkflowHandler{Service: services.NewWorkspaceWorkflowService()}
 				workspaceWorkflows := workspaceScoped.Group("/workflow-definitions", middleware.SessionIdentityOnly())
 				workspaceWorkflows.GET("", handlers.AuditedWorkflowMutation(auditService, "workflow.definitions_read", workflowHandler.List))
@@ -566,7 +554,9 @@ func SetupRouter() *gin.Engine {
 
 		// Admin routes
 		admin := v1.Group("/api/admin")
-		admin.Use(middleware.AuthMiddleware(), middleware.AdminMiddleware())
+		// These historical routes only return retirement. Authentication is
+		// sufficient; an admin lookup must not touch persistence first.
+		admin.Use(middleware.AuthMiddleware())
 		{
 			// Registry management (admin only)
 			adminRegistries := admin.Group("/registries")

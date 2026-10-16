@@ -56,9 +56,9 @@ func ValidAuditAction(action string) bool {
 		return true
 	case "application.context_read", "application.explained", "application.diagnosed":
 		return true
-	case "registry.created", "registry.updated", "registry.revoked", "registry.tested", "registry.migrated":
+	case "registry.credentials_read", "registry.legacy_read", "registry.legacy_archived", "registry.created", "registry.updated", "registry.revoked", "registry.tested", "registry.migrated":
 		return true
-	case "notification_channel.created", "notification_channel.updated", "notification_channel.revoked", "notification_channel.tested", "notification_channel.migrated":
+	case "notification_channel.credentials_read", "notification_channel.legacy_read", "notification_channel.legacy_archived", "notification_channel.created", "notification_channel.updated", "notification_channel.revoked", "notification_channel.tested", "notification_channel.migrated":
 		return true
 	case "workflow.definitions_read", "workflow.history_read", "workflow.legacy_read", "workflow.legacy_archived", "workflow.created", "workflow.updated", "workflow.saved", "workflow.deleted", "workflow.cloned", "workflow.status_updated", "workflow.migrated", "workflow.version_created", "workflow.version_updated", "workflow.version_restored":
 		return true

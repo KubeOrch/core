@@ -50,7 +50,7 @@ func RuntimeCapabilitiesHandler(mode config.DeploymentMode, buildAvailability ..
 		} else {
 			// User-only personal producers and routes are retired in Community
 			// too; the explicit workspace inbox is a separate scoped contract.
-			unavailable = []string{"user-notifications", "clusters", "resources", "metrics", "workflows", "dashboard", "search"}
+			unavailable = []string{"user-notifications", "clusters", "resources", "metrics", "workflows", "dashboard", "search", "registries", "admin/registries", "notifications"}
 			if !buildsAvailable {
 				unavailable = append(unavailable, "builds")
 			}

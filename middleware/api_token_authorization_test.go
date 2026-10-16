@@ -126,6 +126,10 @@ func TestAPITokenRouteScopeMatchesEveryWorkspaceOperationPolicy(t *testing.T) {
 		}
 		// Token lifecycle routes are intentionally session-only and are rejected
 		// by SessionIdentityOnly before token scope authorization runs.
+		if strings.Contains(path, "/registry-credentials") || strings.Contains(path, "/notification-destinations") {
+			require.Empty(t, APITokenRouteScope(path, method), "credential operations intentionally require sessions")
+			continue
+		}
 		if strings.Contains(path, "/api-tokens") || (strings.Contains(path, "/workflows") || strings.Contains(path, "/workflow-definitions")) || strings.Contains(path, "/notification-channels") || strings.Contains(path, "/registries") {
 			if strings.Contains(path, "/registries") {
 				require.Empty(t, APITokenRouteScope(path, method), "registry management intentionally requires sessions")

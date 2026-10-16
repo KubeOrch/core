@@ -7115,522 +7115,972 @@ paths:
         operations with explicit environment and namespace.
   /api/workspaces/{workspaceId}/notification-channels:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
+    - $ref: '#/components/parameters/WorkspaceId'
     get:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: listNotificationChannels
       summary: List encrypted channel metadata
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelList" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
+              schema:
+                $ref: '#/components/schemas/NotificationChannelList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
     post:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: createNotificationChannel
       summary: Create an encrypted channel
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: required
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/NotificationChannelCreateRequest" }
+            schema:
+              $ref: '#/components/schemas/NotificationChannelCreateRequest'
       responses:
-        "201":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '201':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelResult" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/NotificationChannelResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/notification-channels/legacy:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
+    - $ref: '#/components/parameters/WorkspaceId'
     get:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: listLegacyNotificationChannels
       summary: List original-owner Community channel metadata
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelList" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/NotificationChannelList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/notification-channels/migrate:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
+    - $ref: '#/components/parameters/WorkspaceId'
     post:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: migrateNotificationChannel
       summary: Atomically migrate an original-owner channel with replacement credentials
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: inherent
       parameters:
-        - $ref: "#/components/parameters/NotificationChannelRevision"
+      - $ref: '#/components/parameters/NotificationChannelRevision'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/NotificationChannelMigrationRequest" }
+            schema:
+              $ref: '#/components/schemas/NotificationChannelMigrationRequest'
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelResult" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/NotificationChannelResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/notification-channels/{id}:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
-      - name: id
-        in: path
-        required: true
-        schema: { $ref: "#/components/schemas/ResourceId" }
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
     get:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: getNotificationChannel
       summary: Get encrypted channel metadata
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannel" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
+              schema:
+                $ref: '#/components/schemas/NotificationChannel'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
     put:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: updateNotificationChannel
       summary: Rename, enable or replace channel credentials
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: inherent
       parameters:
-        - $ref: "#/components/parameters/NotificationChannelRevision"
+      - $ref: '#/components/parameters/NotificationChannelRevision'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/NotificationChannelUpdateRequest" }
+            schema:
+              $ref: '#/components/schemas/NotificationChannelUpdateRequest'
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelResult" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
+              schema:
+                $ref: '#/components/schemas/NotificationChannelResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
     delete:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: revokeNotificationChannel
       summary: Revoke channel and remove credentials
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: inherent
       parameters:
-        - $ref: "#/components/parameters/NotificationChannelRevision"
+      - $ref: '#/components/parameters/NotificationChannelRevision'
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelMessage" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/NotificationChannelMessage'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/notification-channels/{id}/test:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
-      - name: id
-        in: path
-        required: true
-        schema: { $ref: "#/components/schemas/ResourceId" }
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ResourceId'
     post:
-      tags: [Notifications]
+      tags:
+      - Notifications
       operationId: testNotificationChannel
       summary: Send a fixed test to an approved destination
-      description: Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md for encryption, approval and delivery concurrency boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Session-only workspace owner/admin management. No saved configuration is returned. See docs/notification-channels.md
+        for encryption, approval and delivery concurrency boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [notifications:manage]
+      x-kubeorch-required-scopes:
+      - notifications:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: required
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
-        - $ref: "#/components/parameters/NotificationChannelRevision"
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/NotificationChannelRevision'
       responses:
-        "200":
-          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision; refresh current state after conflicts or ambiguous failures.
+        '200':
+          description: Redacted result. Conditional mutation and delivery retries cannot repeat the consumed revision;
+            refresh current state after conflicts or ambiguous failures.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationChannelMessage" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/NotificationChannelMessage'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/registries:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
+    - $ref: '#/components/parameters/WorkspaceId'
     get:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: listWorkspaceRegistries
       summary: listWorkspaceRegistries
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryList" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
     post:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: createWorkspaceRegistry
       summary: createWorkspaceRegistry
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: required
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/WorkspaceRegistryRequest" }
+            schema:
+              $ref: '#/components/schemas/WorkspaceRegistryRequest'
       responses:
-        "201":
+        '201':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryResult" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/registries/legacy:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
+    - $ref: '#/components/parameters/WorkspaceId'
     get:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: listOriginalOwnerRegistries
       summary: listOriginalOwnerRegistries
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryList" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/registries/migrate:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
+    - $ref: '#/components/parameters/WorkspaceId'
     post:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: migrateWorkspaceRegistry
       x-kubeorch-idempotency: inherent
       summary: migrateWorkspaceRegistry
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/RegistryRevision"
+      - $ref: '#/components/parameters/RegistryRevision'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/WorkspaceRegistryMigrationRequest" }
+            schema:
+              $ref: '#/components/schemas/WorkspaceRegistryMigrationRequest'
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryResult" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/registries/{id}:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
-      - name: id
-        in: path
-        required: true
-        schema: { type: string, pattern: "^[0-9a-f]{24}$" }
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[0-9a-f]{24}$
     get:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: getWorkspaceRegistry
       summary: getWorkspaceRegistry
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistry" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistry'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
     put:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: replaceWorkspaceRegistry
       x-kubeorch-idempotency: inherent
       summary: replaceWorkspaceRegistry
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/RegistryRevision"
+      - $ref: '#/components/parameters/RegistryRevision'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/WorkspaceRegistryRequest" }
+            schema:
+              $ref: '#/components/schemas/WorkspaceRegistryRequest'
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryResult" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
     delete:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: revokeWorkspaceRegistry
       x-kubeorch-idempotency: inherent
       summary: revokeWorkspaceRegistry
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/RegistryRevision"
+      - $ref: '#/components/parameters/RegistryRevision'
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryMessage" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryMessage'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/registries/{id}/test:
     parameters:
-      - $ref: "#/components/parameters/WorkspaceId"
-      - name: id
-        in: path
-        required: true
-        schema: { type: string, pattern: "^[0-9a-f]{24}$" }
+    - $ref: '#/components/parameters/WorkspaceId'
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[0-9a-f]{24}$
     post:
-      tags: [Registries]
+      tags:
+      - Registries
       operationId: testWorkspaceRegistry
       summary: testWorkspaceRegistry
-      description: Interactive current unrestricted workspace owner/admin only. No saved credentials are returned. Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration, and active-use boundaries.
+      description: 'Retired in both deployment modes: authenticated sessions receive410 legacy_credential_surface_retired
+        before workspace lookup, body parsing, audit, persistence, decryption or outbound work. API tokens remain
+        unsupported. Historical inputs/success schemas are retained for compatibility and do not describe current
+        success behavior. Interactive current unrestricted workspace owner/admin only. No saved credentials are returned.
+        Custom origins require operator approval. See docs/workspace-registries.md for compare-and-swap, replay, migration,
+        and active-use boundaries.'
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
-      x-kubeorch-required-scopes: [registries:manage]
+      x-kubeorch-required-scopes:
+      - registries:manage
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       x-kubeorch-idempotency: required
       parameters:
-        - $ref: "#/components/parameters/RegistryRevision"
-        - $ref: "#/components/parameters/IdempotencyKey"
+      - $ref: '#/components/parameters/RegistryRevision'
+      - $ref: '#/components/parameters/IdempotencyKey'
       responses:
-        "200":
+        '200':
           description: Redacted result. Refresh after mutation, conflict, or ambiguous failure.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WorkspaceRegistryMessage" }
-        "400": { $ref: "#/components/responses/APIError" }
-        "401": { $ref: "#/components/responses/APIError" }
-        "403": { $ref: "#/components/responses/APIError" }
-        "404": { $ref: "#/components/responses/APIError" }
-        "409": { $ref: "#/components/responses/APIError" }
-        "428": { $ref: "#/components/responses/APIError" }
-        "500": { $ref: "#/components/responses/APIError" }
-        "502": { $ref: "#/components/responses/APIError" }
-        "503": { $ref: "#/components/responses/APIError" }
-
+              schema:
+                $ref: '#/components/schemas/WorkspaceRegistryMessage'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '500':
+          $ref: '#/components/responses/APIError'
+        '502':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+        '410':
+          description: Use the explicit current-workspace credential family
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      deprecated: true
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Historical credential management lacks the explicit permanent-receipt contract;
+        use registry-credentials or notification-destinations.
   /api/workspaces/{workspaceId}/workflow-definitions:
     get:
       tags:
@@ -9314,6 +9764,1362 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIError'
 
+  /api/workspaces/{workspaceId}/registry-credentials:
+    get:
+      tags:
+      - Registries
+      operationId: listRegistryCredentialV2
+      summary: List current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/PageCursor'
+      - $ref: '#/components/parameters/CredentialPageSize'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Registries
+      operationId: createRegistryCredentialV2
+      summary: Create current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '201':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistryCredentialRequest'
+  /api/workspaces/{workspaceId}/registry-credentials/{id}:
+    get:
+      tags:
+      - Registries
+      operationId: getRegistryCredentialV2
+      summary: Get current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredential'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    put:
+      tags:
+      - Registries
+      operationId: replaceRegistryCredentialV2
+      summary: Replace current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistryCredentialRequest'
+    delete:
+      tags:
+      - Registries
+      operationId: revokeRegistryCredentialV2
+      summary: Revoke current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/registry-credentials/{id}/test:
+    post:
+      tags:
+      - Registries
+      operationId: testRegistryCredentialV2
+      summary: Test current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. One durable attempt is consumed before outbound work. HTTP200
+        returns succeeded/failed/unknown. Exact replay returns the stored outcome and never resends; unknown outcomes
+        remain quarantined. No body is accepted. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialTestResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/registry-credentials/legacy:
+    get:
+      tags:
+      - Registries
+      operationId: legacyListRegistryCredentialV2
+      summary: LegacyList current workspace RegistryCredential
+      description: 'Current unrestricted original-owner interactive membership of any role is required. Return only
+        ID/date/revision/status metadata; no raw names, origins or credentials. No arbitrary reassignment or automatic
+        claim clearing. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:legacy
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/PageCursor'
+      - $ref: '#/components/parameters/CredentialPageSize'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialLegacyList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/registry-credentials/legacy/{id}/archive:
+    post:
+      tags:
+      - Registries
+      operationId: legacyArchiveRegistryCredentialV2
+      summary: LegacyArchive current workspace RegistryCredential
+      description: 'Current unrestricted original-owner interactive membership of any role is required. Return only
+        ID/date/revision/status metadata; no raw names, origins or credentials. No arbitrary reassignment or automatic
+        claim clearing. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:legacy
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialLegacyResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/registry-credentials/legacy/{id}/replace:
+    post:
+      tags:
+      - Registries
+      operationId: legacyReplaceRegistryCredentialV2
+      summary: LegacyReplace current workspace RegistryCredential
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. Original owner plus current target unrestricted owner/admin
+        must submit completely fresh credentials/config. Same ID, old revision+1; no old secrets or receipts copied.
+        Foreign workspace parents and ambiguous claims are quarantined unchanged. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredentialResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistryCredentialRequest'
+  /api/workspaces/{workspaceId}/notification-destinations:
+    get:
+      tags:
+      - Notification Channels
+      operationId: listNotificationDestinationV2
+      summary: List current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/PageCursor'
+      - $ref: '#/components/parameters/CredentialPageSize'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Notification Channels
+      operationId: createNotificationDestinationV2
+      summary: Create current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '201':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationDestinationRequest'
+  /api/workspaces/{workspaceId}/notification-destinations/{id}:
+    get:
+      tags:
+      - Notification Channels
+      operationId: getNotificationDestinationV2
+      summary: Get current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestination'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+    put:
+      tags:
+      - Notification Channels
+      operationId: replaceNotificationDestinationV2
+      summary: Replace current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationDestinationRequest'
+    delete:
+      tags:
+      - Notification Channels
+      operationId: revokeNotificationDestinationV2
+      summary: Revoke current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/notification-destinations/{id}/test:
+    post:
+      tags:
+      - Notification Channels
+      operationId: testNotificationDestinationV2
+      summary: Test current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. One durable attempt is consumed before outbound work. HTTP200
+        returns succeeded/failed/unknown. Exact replay returns the stored outcome and never resends; unknown outcomes
+        remain quarantined. No body is accepted. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationTestResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/notification-destinations/legacy:
+    get:
+      tags:
+      - Notification Channels
+      operationId: legacyListNotificationDestinationV2
+      summary: LegacyList current workspace NotificationDestination
+      description: 'Current unrestricted original-owner interactive membership of any role is required. Return only
+        ID/date/revision/status metadata; no raw names, origins or credentials. No arbitrary reassignment or automatic
+        claim clearing. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:legacy
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/PageCursor'
+      - $ref: '#/components/parameters/CredentialPageSize'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationLegacyList'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/notification-destinations/legacy/{id}/archive:
+    post:
+      tags:
+      - Notification Channels
+      operationId: legacyArchiveNotificationDestinationV2
+      summary: LegacyArchive current workspace NotificationDestination
+      description: 'Current unrestricted original-owner interactive membership of any role is required. Return only
+        ID/date/revision/status metadata; no raw names, origins or credentials. No arbitrary reassignment or automatic
+        claim clearing. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:legacy
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationLegacyResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/notification-destinations/legacy/{id}/replace:
+    post:
+      tags:
+      - Notification Channels
+      operationId: legacyReplaceNotificationDestinationV2
+      summary: LegacyReplace current workspace NotificationDestination
+      description: 'Current exact unrestricted owner/admin interactive session authority is proved under the shared
+        workspace membership policy fence. Metadata only; no saved configuration, credentials, provider response or
+        arbitrary error is returned. Schema2,128 lifetime parents per family/workspace including revoked/preupgrade
+        attributed rows,256 permanent receipts with final slot reserved for terminal revoke/archive,1MiB aggregate
+        parent. Current-grant checks apply on replay. Original owner plus current target unrestricted owner/admin
+        must submit completely fresh credentials/config. Same ID, old revision+1; no old secrets or receipts copied.
+        Foreign workspace parents and ambiguous claims are quarantined unchanged. '
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: required
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - $ref: '#/components/parameters/CredentialRevision'
+      - $ref: '#/components/parameters/CredentialOperationKey'
+      responses:
+        '200':
+          description: Finite positive metadata and permanent replay result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDestinationResult'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '413':
+          $ref: '#/components/responses/APIError'
+        '428':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationDestinationRequest'
+  /api/registries:
+    get:
+      tags:
+      - Retired Credentials
+      operationId: retiredGetapiregistries
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+  /api/registries/lookup:
+    get:
+      tags:
+      - Retired Credentials
+      operationId: retiredGetapiregistrieslookup
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+  /api/registries/{id}:
+    get:
+      tags:
+      - Retired Credentials
+      operationId: retiredGetapiregistriesid
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+  /api/admin/registries:
+    post:
+      tags:
+      - Retired Credentials
+      operationId: retiredPostapiadminregistries
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+  /api/admin/registries/{id}:
+    put:
+      tags:
+      - Retired Credentials
+      operationId: retiredPutapiadminregistriesid
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+    delete:
+      tags:
+      - Retired Credentials
+      operationId: retiredDeleteapiadminregistriesid
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+  /api/admin/registries/{id}/test:
+    post:
+      tags:
+      - Retired Credentials
+      operationId: retiredPostapiadminregistriesidtest
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+  /api/admin/registries/{id}/default:
+    put:
+      tags:
+      - Retired Credentials
+      operationId: retiredPutapiadminregistriesiddefault
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - registries:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+  /api/notifications/channels:
+    get:
+      tags:
+      - Retired Credentials
+      operationId: retiredGetapinotificationschannels
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+    post:
+      tags:
+      - Retired Credentials
+      operationId: retiredPostapinotificationschannels
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+  /api/notifications/channels/{id}:
+    get:
+      tags:
+      - Retired Credentials
+      operationId: retiredGetapinotificationschannelsid
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+    put:
+      tags:
+      - Retired Credentials
+      operationId: retiredPutapinotificationschannelsid
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+    delete:
+      tags:
+      - Retired Credentials
+      operationId: retiredDeleteapinotificationschannelsid
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+  /api/notifications/channels/{id}/test:
+    post:
+      tags:
+      - Retired Credentials
+      operationId: retiredPostapinotificationschannelsidtest
+      summary: Retired personal credential operation
+      deprecated: true
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: identity
+      x-kubeorch-session-only: true
+      x-kubeorch-required-scopes:
+      - notifications:manage
+      x-kubeorch-idempotency: not-applicable
+      x-kubeorch-deprecated-at: '2026-10-16'
+      x-kubeorch-sunset-at: '2026-10-16'
+      x-kubeorch-deprecation-reason: Personal credentials cannot establish workspace authority.
+      description: Existing personal route is inert. Community authenticated sessions receive410 legacy_credential_surface_retired
+        before body, persistence, decryption, provider auth, outbound or background work. Hosted outer legacy-surface
+        gate retains403 unavailable. Historical operations are not redirected or silently assigned.
+      security:
+      - bearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '410':
+          $ref: '#/components/responses/APIError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
 components:
   securitySchemes:
     apiTokenAuth:
@@ -9328,6 +11134,37 @@ components:
       description: JWT sessions are accepted on protected operations. Opaque ko_ credentials are additionally accepted only on allowlisted Beta workspace operations; token lifecycle and identity operations require JWT sessions.
 
   parameters:
+    CredentialOperationKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Nonzero canonical lowercase UUID. Permanent actor/workspace/operation/revision/payload-bound receipt;
+        replay never repeats an outbound test.
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        not:
+          enum:
+          - 00000000-0000-0000-0000-000000000000
+    CredentialRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Exact numeric current revision, zero only for create or a preupgrade row at revision zero. Fresh
+        replacement advances the old revision.
+      schema:
+        type: string
+        pattern: ^(0|[1-9][0-9]*)$
+    CredentialPageSize:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+      description: Finite positive metadata page; cursor binds this size.
     WorkflowDefinitionOperationKey:
       name: Idempotency-Key
       in: header
@@ -9512,6 +11349,455 @@ components:
         pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
 
   schemas:
+    RegistryCredential:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - registryType
+      - registryUrl
+      - revision
+      - status
+      - isDefault
+      - credentialsConfigured
+      - requiresCredentialReplacement
+      - createdAt
+      - updatedAt
+      - workspaceId
+      - schemaVersion
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        workspaceId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        name:
+          type: string
+        registryType:
+          type: string
+          enum:
+          - dockerhub
+          - ghcr
+          - custom
+          - ecr
+          - gcr
+          - acr
+        registryUrl:
+          type: string
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        status:
+          type: string
+          enum:
+          - unknown
+          - connected
+          - disconnected
+          - error
+        isDefault:
+          type: boolean
+          description: Legacy display metadata. Builds require explicit stored references.
+        credentialsConfigured:
+          type: boolean
+        requiresCredentialReplacement:
+          type: boolean
+        lastCheck:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        schemaVersion:
+          type: integer
+          enum:
+          - 2
+        revokedAt:
+          $ref: '#/components/schemas/Timestamp'
+    NotificationDestination:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - type
+      - enabled
+      - revision
+      - credentialsConfigured
+      - requiresCredentialReplacement
+      - createdAt
+      - updatedAt
+      - workspaceId
+      - schemaVersion
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        name:
+          type: string
+          maxLength: 120
+        type:
+          type: string
+          enum:
+          - slack
+          - discord
+          - telegram
+          - pagerduty
+          - teams
+          - webhook
+        enabled:
+          type: boolean
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        credentialsConfigured:
+          type: boolean
+        requiresCredentialReplacement:
+          type: boolean
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        schemaVersion:
+          type: integer
+          enum:
+          - 2
+        revokedAt:
+          $ref: '#/components/schemas/Timestamp'
+    LegacyCredentialMetadata:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - revision
+      - createdAt
+      - updatedAt
+      - status
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceId'
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        status:
+          type: string
+          enum:
+          - needsReplacement
+          - archived
+    CredentialAttempt:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - code
+      properties:
+        status:
+          type: string
+          enum:
+          - succeeded
+          - failed
+          - unknown
+        code:
+          type: string
+          enum: [credential_attempt_succeeded, credential_attempt_failed, credential_attempt_unknown]
+    RegistryCredentialRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - registryType
+      - credentials
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        registryType:
+          type: string
+          enum:
+          - dockerhub
+          - ghcr
+          - custom
+        registryUrl:
+          type: string
+          description: Operator-approved custom origin without path, query, fragment or userinfo.
+          maxLength: 2048
+        credentials:
+          type: object
+          additionalProperties: false
+          writeOnly: true
+          required:
+          - username
+          - password
+          properties:
+            username:
+              type: string
+              minLength: 1
+              maxLength: 256
+              writeOnly: true
+            password:
+              type: string
+              minLength: 1
+              maxLength: 8192
+              writeOnly: true
+    NotificationDestinationRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - name
+        - type
+        - config
+        properties:
+          name:
+            type: string
+            maxLength: 120
+            minLength: 1
+          type:
+            type: string
+            enum:
+            - slack
+            - discord
+            - teams
+          enabled:
+            type: boolean
+          config:
+            type: object
+            additionalProperties: false
+            required:
+            - webhook_url
+            properties:
+              webhook_url:
+                type: string
+                maxLength: 8192
+                minLength: 1
+                writeOnly: true
+            writeOnly: true
+      - type: object
+        additionalProperties: false
+        required:
+        - name
+        - type
+        - config
+        properties:
+          name:
+            type: string
+            maxLength: 120
+            minLength: 1
+          type:
+            type: string
+            enum:
+            - telegram
+          enabled:
+            type: boolean
+          config:
+            type: object
+            additionalProperties: false
+            required:
+            - bot_token
+            - chat_id
+            properties:
+              bot_token:
+                type: string
+                maxLength: 8192
+                minLength: 1
+                writeOnly: true
+              chat_id:
+                type: string
+                maxLength: 8192
+                minLength: 1
+                writeOnly: true
+            writeOnly: true
+      - type: object
+        additionalProperties: false
+        required:
+        - name
+        - type
+        - config
+        properties:
+          name:
+            type: string
+            maxLength: 120
+            minLength: 1
+          type:
+            type: string
+            enum:
+            - pagerduty
+          enabled:
+            type: boolean
+          config:
+            type: object
+            additionalProperties: false
+            required:
+            - routing_key
+            properties:
+              routing_key:
+                type: string
+                maxLength: 8192
+                minLength: 1
+                writeOnly: true
+            writeOnly: true
+      - type: object
+        additionalProperties: false
+        required:
+        - name
+        - type
+        - config
+        properties:
+          name:
+            type: string
+            maxLength: 120
+            minLength: 1
+          type:
+            type: string
+            enum:
+            - webhook
+          enabled:
+            type: boolean
+          config:
+            type: object
+            additionalProperties: false
+            required:
+            - url
+            properties:
+              url:
+                type: string
+                maxLength: 8192
+                minLength: 1
+                writeOnly: true
+              headers:
+                type: object
+                writeOnly: true
+                maxProperties: 20
+                additionalProperties:
+                  type: string
+                  maxLength: 8192
+                  writeOnly: true
+            writeOnly: true
+      description: Complete fresh provider configuration, never returned. Operator-approved origins; no nulls, duplicate
+        fields, aliases or unsupported fields. Headers permit Authorization and non-routing X-* names.
+    RegistryCredentialList:
+      type: object
+      additionalProperties: false
+      required:
+      - registries
+      - pageInfo
+      properties:
+        registries:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RegistryCredential'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+    RegistryCredentialResult:
+      type: object
+      additionalProperties: false
+      required:
+      - registry
+      properties:
+        registry:
+          $ref: '#/components/schemas/RegistryCredential'
+    RegistryCredentialTestResult:
+      type: object
+      additionalProperties: false
+      required:
+      - registry
+      - attempt
+      properties:
+        registry:
+          $ref: '#/components/schemas/RegistryCredential'
+        attempt:
+          $ref: '#/components/schemas/CredentialAttempt'
+    RegistryCredentialLegacyList:
+      type: object
+      additionalProperties: false
+      required:
+      - registries
+      - pageInfo
+      properties:
+        registries:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/LegacyCredentialMetadata'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+    RegistryCredentialLegacyResult:
+      type: object
+      additionalProperties: false
+      required:
+      - registry
+      properties:
+        registry:
+          $ref: '#/components/schemas/LegacyCredentialMetadata'
+    NotificationDestinationList:
+      type: object
+      additionalProperties: false
+      required:
+      - channels
+      - pageInfo
+      properties:
+        channels:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/NotificationDestination'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+    NotificationDestinationResult:
+      type: object
+      additionalProperties: false
+      required:
+      - channel
+      properties:
+        channel:
+          $ref: '#/components/schemas/NotificationDestination'
+    NotificationDestinationTestResult:
+      type: object
+      additionalProperties: false
+      required:
+      - channel
+      - attempt
+      properties:
+        channel:
+          $ref: '#/components/schemas/NotificationDestination'
+        attempt:
+          $ref: '#/components/schemas/CredentialAttempt'
+    NotificationDestinationLegacyList:
+      type: object
+      additionalProperties: false
+      required:
+      - channels
+      - pageInfo
+      properties:
+        channels:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/LegacyCredentialMetadata'
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+    NotificationDestinationLegacyResult:
+      type: object
+      additionalProperties: false
+      required:
+      - channel
+      properties:
+        channel:
+          $ref: '#/components/schemas/LegacyCredentialMetadata'
     WorkflowSavedNodeV2:
       oneOf:
       - type: object

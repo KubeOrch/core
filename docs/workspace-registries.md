@@ -1,21 +1,70 @@
 # Workspace registry credentials
 
-`/v1/api/workspaces/:workspaceId/registries` manages registry connections for the current unrestricted workspace owner/admin using an interactive session. Scoped routes work in Community and hosted modes; hosted mode cannot execute local builds. API tokens and restricted memberships cannot manage or read these credential records.
+Use the session-only `/v1/api/workspaces/:workspaceId/registry-credentials`
+family in Community and Hosted. Each finite read/mutation and replay proves
+current unrestricted owner/admin membership, role, scope and revision inside
+the service under the shared workspace policy fence. API tokens, restricted
+members and zero-workspace scope cannot manage credentials. Hosted supports
+management and explicit approved tests; local builds remain unavailable there.
 
-GET collection returns `{registries:[...]}`; GET `/:id` returns metadata. POST collection accepts `{name,registryType,registryUrl?,credentials:{username,password}}` and an 8–128 character `Idempotency-Key`. PUT `/:id` requires complete replacement configuration and exact numeric `If-Match`. DELETE `/:id` retains a revocation tombstone. POST `/:id/test` requires both headers and consumes a revision even when authentication fails; refresh before another attempt. No automatic probe happens on create or rotation. Successful custom probes require an anonymous 401 challenge followed by an authenticated 200. GCR, ACR, and ECR are unavailable on this scoped surface; credential presence or endpoint reachability is never labeled connected.
+GET collection returns `{registries,pageInfo}`, default20/max50 positive metadata
+items. Signed expiring cursors bind actor/workspace/membership/role/scope,
+page size and purpose. GET `/:id` returns metadata. No stored username/password,
+configuration, ciphertext, arbitrary error or provider response enters JSON.
 
-The configured `ENCRYPTION_KEY` encrypts the entire origin/username/password configuration with an identity binding containing record ID, original owner, workspace, provider, and safe origin. An encrypted original-create receipt enables exact-body replay without retaining a plaintext password hash. Responses contain only identity, display name, provider, safe origin, status, timestamps, revision, and credential availability. They never contain a username, preview URL derived from a username, credentials, cipher, request body, or raw provider response. A copied or rebound ciphertext cannot be decrypted under another identity.
+POST collection accepts `{name,registryType,registryUrl?,credentials:{username,
+password}}`, `If-Match: 0` and a nonzero canonical UUID `Idempotency-Key`.
+PUT `/:id` requires complete fresh credentials and current numeric If-Match.
+DELETE `/:id` clears the secret and retains a terminal metadata/receipt tombstone.
+All mutations require both headers and have permanent actor/operation/revision/
+payload-bound receipts. Exact replay requires current authority; changed input
+or revision with the same key conflicts.
 
-GET `/legacy` lists only unassigned records the caller originally created, without decrypting them. POST `/migrate` accepts the original record `id`, complete replacement configuration, and legacy `If-Match` revision. A successful one-record atomic transfer removes old credential fields and implicit defaults and permanently binds the credential to this workspace. Neither another original owner nor a legacy Community route can claim it back. No migration reads old credential material.
+POST `/:id/test` has no body and consumes one durable attempt before outbound
+work. HTTP200 returns `{registry,attempt:{status,code}}`, with status `succeeded`,
+`failed` or `unknown`. Exact replay never calls the provider again. Unknown
+network/provider results retain a claim for operator reconciliation. Creation
+and rotation never probe automatically. Custom Basic probes require an anonymous
+401 challenge then authenticated200; reachability is not authentication.
+Docker Hub, GHCR and custom Basic are supported; ECR/GCR/ACR remain unavailable.
 
-Mongo compare-and-swap governs updates, migration, and revoke. A server-clock claim serializes credential use across Core instances. Test claims last 30 seconds with a hard 10-second request deadline and a bounded consumed-key history; build claims last 11 minutes with a hard 10-minute callback context. Exact-token cleanup cannot release another caller's lease. A short workspace policy lease fences management mutations and tests against concurrent membership demotion, removal, or restriction. Active build claims prevent rotation or revoke; stopping the build releases its credential lease. Current actor policy is checked at callback entry and exit; the build executor independently checks actor/application policy at stages and publication.
+Limits are128 lifetime parents per family/workspace including revoked/preupgrade
+assigned rows,1MiB BSON per parent and256 permanent receipts. The final receipt
+slot is reserved for terminal revoke/archive. Cross-instance use claims exclude
+rotation, revoke and replacement. Ambiguous, malformed, nonexpiring and expired
+uncertain claims are never automatically cleared because time elapsed.
 
-Custom registry origins require explicit operator configuration through `REGISTRY_ALLOWED_ORIGINS`, a comma-separated list of exact scheme/host/port origins. For example, a disposable fixture can use `http://localhost:31250`. Userinfo, paths, query strings, fragments, and client routing headers are rejected. DNS answers are validated before a checked address is pinned; normal TLS hostname/certificate verification remains enabled. Proxies and redirects are disabled, response headers/bodies are bounded, and failures use fixed credential-free messages. Private HTTP is permitted only by explicit operator origin approval. GHCR/Docker Hub probes use fixed official probe/token realm/service relationships with validated bearer token responses and HTTPS public DNS checks.
+GET `/legacy` exposes only current unrestricted original-owner
+`id/revision/createdAt/updatedAt/status` metadata for unassigned or same-workspace
+preupgrade rows. Any unrestricted original-owner role may POST
+`/legacy/:id/archive`. POST `/legacy/:id/replace` additionally requires current
+target owner/admin and explicit complete new credentials. Both use current
+If-Match plus UUID. Replacement keeps the ID, advances the old revision and
+copies no old credentials/config/receipts. Foreign-workspace parents and
+uncertain use claims cannot be reassigned or auto-cleared.
 
-Build inputs use `models.BuildCredentialReference {kind:"registry",id,revision}`. `WorkspaceRegistryService.WithBuildRegistry` passes a server-only credential to a bounded executor callback; its fields are excluded from JSON. Credentials cannot be supplied through build request arguments or arbitrary secret mounts. The callback must keep them out of command arguments, saved jobs, logs, provenance, and API output. `VerifyBuildManifest` independently reads pushed registry manifest bytes using the same destination protections and computes SHA-256, requiring an equal canonical `Docker-Content-Digest`; client-provided digests and mutable tag text are insufficient evidence.
+Encryption binds record/original-owner/workspace/provider/origin. Missing/wrong
+keys, copied ciphertext and plaintext fallback fail closed. Historical backups
+may contain old plaintext and need separate retention/access handling. Never
+remove attribution or downgrade to code without these fences to roll back data.
 
-Manifest verification also requires a matching supported HTTP/body media type and schema version 2. Image manifests require a recognized configuration descriptor and a layers array; indexes require a nonempty manifests array. Descriptors require recognized media types, canonical SHA-256 digests, and positive finite integer sizes. Descriptor arrays and responses are bounded, null/malformed/duplicate identities are rejected, and registry document contents never enter errors or API output. Registry references are verified structurally without downloading image layers.
+Custom origins require exact operator `REGISTRY_ALLOWED_ORIGINS` approval. No
+userinfo/path/query/fragment/routing headers are accepted. DNS answers are checked
+and pinned with normal TLS verification; proxies and redirects are disabled.
+Deadlines/responses are bounded. Docker Hub/GHCR retain fixed official token
+realm/service/probe relationships and public DNS protection.
 
-Legacy Community registry API reads/mutations are now original-owner and unassigned-workspace only, use redacted metadata, and require replacement before tests. Historical repository lookups require an explicit server-owned legacy owner context and exclude scoped/identity-bound records. Legacy implicit default writes are closed with an explicit stored-reference requirement. The workspace UI reuses current registry form/card patterns, requires full replacement credentials, clears credentials on success/close/logout/scope change/conflict, and carries the selected workspace in navigation.
+Builds retain explicit `{kind:"registry",id,revision}` references and bounded
+server-only `WithBuildRegistry` callbacks. Correctly encrypted, explicitly
+attributed preupgrade rows may continue only under current actor/revision/use
+claims. No user-only/plaintext/default/image-lookup fallback exists. Replacement
+advances revision so captured old references conflict. Independent pushed-manifest
+digest/media/structure verification remains required; management does not build
+or deploy resources.
 
-Validation includes actual Mongo CAS/replay/tenant/migration/tombstone tests, two service instances sharing active-use claims, real HTTP Basic challenge/credential/redirect/error/oversize tests, independently read manifest digest checks, and the production router's real JWT/membership/audit persistence path. Runtime acceptance uses disposable operator-approved local registry/Mongo fixtures; no external registry credentials or publication are required.
+Historical workspace `/registries` aliases return authenticated410 before
+membership/body/audit/credential work. Community personal `/registries` and
+`/admin/registries`, old public service/repository methods and image-pull callback
+are inert. Hosted retains its outer403 legacy gate. Historical OpenAPI schemas
+stay deprecated and unchanged. UI forms are write-only and retain exact uncertain
+retry data only in memory, clearing on success or context change.
