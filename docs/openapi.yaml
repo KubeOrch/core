@@ -17950,13 +17950,13 @@ components:
           - build_publications
           - desired_revisions
           - inbox_recipients
-        limit: &id001
+        limit: &workspace_usage_counter_v1
           type: integer
           minimum: 0
           maximum: 1000000
-        committed: *id001
-        pending: *id001
-        remaining: *id001
+        committed: *workspace_usage_counter_v1
+        pending: *workspace_usage_counter_v1
+        remaining: *workspace_usage_counter_v1
         overLimit:
           type: boolean
     WorkspaceUsageV1:
