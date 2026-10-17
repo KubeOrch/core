@@ -42,7 +42,13 @@ func NewArtifactReleaseRepository() *ArtifactReleaseRepository {
 }
 
 func (r *ArtifactReleaseRepository) CreateArtifact(ctx context.Context, artifact *models.Artifact) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.artifacts, artifact.WorkspaceID, "artifacts", artifact, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.artifacts.InsertOne(ctx, artifact)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if !mongo.IsDuplicateKeyError(err) {
 		return err
 	}
@@ -147,7 +153,13 @@ func (r *ArtifactReleaseRepository) GetApplication(
 }
 
 func (r *ArtifactReleaseRepository) CreateRelease(ctx context.Context, release *models.Release) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.releases, release.WorkspaceID, "releases", release, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.releases.InsertOne(ctx, release)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrDuplicateReleaseCreationKey
 	}

@@ -27,7 +27,13 @@ func (r *WorkspaceBuildRepository) EnsureIndexes(ctx context.Context) error {
 	return err
 }
 func (r *WorkspaceBuildRepository) Create(ctx context.Context, j *models.WorkspaceBuildJob) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.Collection, j.WorkspaceID, "build_jobs", j, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.Collection.InsertOne(ctx, j)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrBuildConflict
 	}

@@ -21,6 +21,9 @@ type WorkspaceInboxHandler struct {
 }
 
 func inboxProblem(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	status, code, title := 503, "inbox_unavailable", "Personal workspace inbox unavailable"
 	switch {
 	case errors.Is(err, services.ErrWorkspaceInboxAuthorization):

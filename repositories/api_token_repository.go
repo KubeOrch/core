@@ -18,7 +18,13 @@ type APITokenRepository struct{ collection *mongo.Collection }
 
 func NewAPITokenRepository() *APITokenRepository { return &APITokenRepository{database.APITokenColl} }
 func (r *APITokenRepository) Insert(ctx context.Context, t models.APIToken) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.collection, t.WorkspaceID, "api_tokens", &t, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.collection.InsertOne(ctx, t)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	return err
 }
 func (r *APITokenRepository) FindHash(ctx context.Context, hash string) (models.APIToken, error) {

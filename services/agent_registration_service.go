@@ -203,6 +203,10 @@ func (s *AgentRegistrationService) CreateScopedContext(ctx context.Context, work
 		return models.AgentRegistration{}, "", err
 	}
 	if err := p.CreateRegistrationContext(ctx, r); err != nil {
+		var quota *models.WorkspaceQuotaExceeded
+		if errors.As(err, &quota) || errors.Is(err, models.ErrWorkspaceQuotaUnavailable) || errors.Is(err, models.ErrWorkspaceQuotaConflict) {
+			return models.AgentRegistration{}, "", err
+		}
 		return models.AgentRegistration{}, "", ErrAgentPersistence
 	}
 	return r, secret, nil

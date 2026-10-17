@@ -115,6 +115,10 @@ func validWorkspaceInboxState(row models.WorkspaceInboxState) bool {
 }
 
 func inboxDefinitive(err error) bool {
+	var quota *models.WorkspaceQuotaExceeded
+	if errors.As(err, &quota) || errors.Is(err, models.ErrWorkspaceQuotaConflict) {
+		return true
+	}
 	return err == nil || errors.Is(err, models.ErrWorkspaceInboxNotFound) || errors.Is(err, models.ErrWorkspaceInboxConflict) || errors.Is(err, models.ErrWorkspaceInboxUnavailable) || errors.Is(err, models.ErrWorkspaceInboxLimit) || errors.Is(err, ErrWorkspaceInboxAuthorization) || errors.Is(err, ErrWorkspaceInboxInvalid) || errors.Is(err, models.ErrWorkspaceAlertNotFound) || errors.Is(err, models.ErrWorkspaceAlertConflict) || errors.Is(err, ErrWorkspaceAlertAuthorization)
 }
 

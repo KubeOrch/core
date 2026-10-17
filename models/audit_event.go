@@ -42,6 +42,8 @@ type AuditEventListResponse struct {
 
 func ValidAuditAction(action string) bool {
 	switch action {
+	case "workspace_usage.read":
+		return true
 	case "agent_rollout.read":
 		return true
 	case "direct_cluster.created", "direct_cluster.updated", "direct_cluster.rotated", "direct_cluster.revoked", "direct_cluster.migrated", "direct_cluster.legacy_archived", "direct_cluster.inventory_read":
@@ -78,6 +80,8 @@ func ValidAuditActorType(value string) bool {
 }
 func ValidAuditResourceType(value string) bool {
 	switch value {
+	case "workspace_usage":
+		return true
 	case "agent_rollout":
 		return true
 	case "direct_cluster":

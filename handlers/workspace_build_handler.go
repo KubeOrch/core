@@ -268,6 +268,9 @@ func buildActionRevision(c *gin.Context) (int64, bool) {
 	return revision, true
 }
 func (h *WorkspaceBuildHandler) fail(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, services.ErrBuildUnavailable):
 		api.WriteProblem(c, 403, "build_unavailable", "Build unavailable", "Community execution and an explicitly configured confined build driver are required.")

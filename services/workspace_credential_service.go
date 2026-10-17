@@ -102,6 +102,10 @@ func (s *WorkspaceCredentialService) membership(ctx context.Context, a ImportAcc
 }
 
 func credentialDefinitive(err error) bool {
+	var quota *models.WorkspaceQuotaExceeded
+	if errors.As(err, &quota) || errors.Is(err, models.ErrWorkspaceQuotaConflict) {
+		return true
+	}
 	return err == nil || errors.Is(err, mongo.ErrNoDocuments) || errors.Is(err, ErrCredentialAuthorization) || errors.Is(err, ErrCredentialInvalid) || errors.Is(err, ErrCredentialConflict) || errors.Is(err, ErrCredentialBusy) || errors.Is(err, ErrCredentialLimit) || errors.Is(err, ErrCredentialQuarantined) || errors.Is(err, ErrCredentialUnavailable) || errors.Is(err, ErrRegistryInvalid) || errors.Is(err, ErrChannelInvalid) || errors.Is(err, ErrRegistryEncryption) || errors.Is(err, ErrChannelEncryption)
 }
 

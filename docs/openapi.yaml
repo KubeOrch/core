@@ -11541,6 +11541,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/DependencyReadinessV1'
 
+  /api/workspaces/{workspaceId}/usage:
+    get:
+      tags:
+      - Workspaces
+      operationId: getWorkspaceUsage
+      summary: Read current unrestricted workspace metadata admission usage
+      description: Interactive current unrestricted workspace owner/admin only. API tokens and restricted environment/namespace
+        callers are denied aggregate counts. Current workspace policy and ledger revision remain fenced through audit/disclosure.
+        Fixed fourteen-family snapshot, no resource/customer labels or cursors. Pending admissions never expire or automatically
+        release capacity; archive/revoke does not erase admission history. Counts baseline currently assigned records at activation,
+        excluding pre-activation deleted history. Shared execution, rate, audit and storage operating budgets remain separate.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - usage:read
+      x-kubeorch-session-only: true
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Current finite metadata admission aggregate
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceUsageV1'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+
 components:
   securitySchemes:
     apiTokenAuth:
@@ -17874,6 +17921,97 @@ components:
           enum:
           - ready
           - unavailable
+
+    WorkspaceUsageFamilyV1:
+      type: object
+      additionalProperties: false
+      required:
+      - family
+      - limit
+      - committed
+      - pending
+      - remaining
+      - overLimit
+      properties:
+        family:
+          type: string
+          enum:
+          - members
+          - environments
+          - applications
+          - api_tokens
+          - agent_registrations
+          - integrations
+          - artifacts
+          - releases
+          - plans
+          - build_jobs
+          - import_jobs
+          - build_publications
+          - desired_revisions
+          - inbox_recipients
+        limit: &id001
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        committed: *id001
+        pending: *id001
+        remaining: *id001
+        overLimit:
+          type: boolean
+    WorkspaceUsageV1:
+      type: object
+      additionalProperties: false
+      required:
+      - schemaVersion
+      - workspaceId
+      - profile
+      - profileHash
+      - revision
+      - capturedAt
+      - activatedAt
+      - families
+      - boundaries
+      properties:
+        schemaVersion:
+          type: string
+          enum:
+          - kubeorch.workspace-usage.v1
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        profile:
+          type: string
+          enum:
+          - kubeorch.metadata-admission.v1
+        profileHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 9000000000000000
+        capturedAt:
+          $ref: '#/components/schemas/Timestamp'
+        activatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        families:
+          type: array
+          minItems: 14
+          maxItems: 14
+          items:
+            $ref: '#/components/schemas/WorkspaceUsageFamilyV1'
+        boundaries:
+          type: array
+          minItems: 4
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - metadata_admission_only
+            - activation_baseline_excludes_previously_deleted_history
+            - no_eviction_or_pending_expiry
+            - execution_rate_audit_storage_budgets_remaining
 
     AgentObservedObject:
       type: object

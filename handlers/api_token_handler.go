@@ -104,6 +104,9 @@ func (h *APITokenHandler) Revoke(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 func tokenProblem(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, models.ErrAgentEvidenceBusy):
 		api.WriteProblem(c, 409, "agent_evidence_busy", "Agent evidence policy busy", "Retry after the finite Agent evidence read completes.")
