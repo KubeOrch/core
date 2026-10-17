@@ -152,6 +152,9 @@ func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess
 	c.m = m
 	env, lookupErr := s.Environments.GetEnvironment(op, m.WorkspaceID, q.EnvironmentID)
 	if lookupErr != nil {
+		if errors.Is(lookupErr, repositories.ErrEnvironmentNotFound) {
+			return c, ErrAgentEventScope
+		}
 		return c, models.ErrAgentEvidenceUnavailable
 	}
 	if env == nil || env.ID != q.EnvironmentID || env.WorkspaceID != m.WorkspaceID {
@@ -185,6 +188,16 @@ func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess
 	return c, nil
 }
 func (s *AgentEventService) liveSource(ctx context.Context, w, registration, environment primitive.ObjectID, ns, kind string) (models.AgentRegistration, models.AgentSession, error) {
+	env, environmentErr := s.Environments.GetEnvironment(ctx, w, environment)
+	if environmentErr != nil {
+		if errors.Is(environmentErr, repositories.ErrEnvironmentNotFound) {
+			return models.AgentRegistration{}, models.AgentSession{}, ErrAgentEventScope
+		}
+		return models.AgentRegistration{}, models.AgentSession{}, models.ErrAgentEvidenceUnavailable
+	}
+	if env == nil || env.ID != environment || env.WorkspaceID != w {
+		return models.AgentRegistration{}, models.AgentSession{}, ErrAgentEventScope
+	}
 	reg, found, err := s.Agents.LookupRegistrationContext(ctx, registration)
 	if err != nil {
 		return reg, models.AgentSession{}, models.ErrAgentEvidenceUnavailable
@@ -275,6 +288,14 @@ func (s *AgentEventService) ingest(ctx context.Context, session, identity primit
 	if reg.ID != identity || sess.ID != session || reg.WorkspaceID != sess.WorkspaceID || reg.EnvironmentID != sess.EnvironmentID || reg.Namespace != sess.Namespace || !observationContains(sess.Capabilities, kind+".read") || !observationContains(sess.Capabilities, "observe") {
 		return false, ErrAgentCapability
 	}
+	liveReg, liveSession, sourceErr := s.liveSource(op, reg.WorkspaceID, reg.ID, reg.EnvironmentID, reg.Namespace, kind)
+	if sourceErr != nil {
+		return false, sourceErr
+	}
+	if liveSession.ID != sess.ID {
+		return false, ErrAgentRevoked
+	}
+	reg, sess = liveReg, liveSession
 	now := s.now()
 	record := repositories.AgentEvidenceBatchRecord{Kind: kind, ReceivedAt: now}
 	var source models.AgentEvidenceSource
@@ -360,6 +381,60 @@ func (s *AgentEventService) ingest(ctx context.Context, session, identity primit
 				return false, models.ErrAgentEvidenceReplay
 			}
 		}
+		if kind == "events" {
+			var incoming models.AgentEventBatch
+			_ = models.DecodeAgentEvidence(record.Body, &incoming)
+			ids := map[string]bool{}
+			for _, item := range incoming.Events {
+				ids[item.EventID] = true
+			}
+			for _, old := range previous.Batches {
+				if old.Kind != "events" || !old.ReceivedAt.After(now.Add(-models.AgentEvidenceRetention)) {
+					continue
+				}
+				var batch models.AgentEventBatch
+				_ = models.DecodeAgentEvidence(old.Body, &batch)
+				for _, item := range batch.Events {
+					if ids[item.EventID] {
+						return false, models.ErrAgentEvidenceReplay
+					}
+				}
+			}
+		}
+		var incomingFirst uint64
+		if kind == "events" {
+			var batch models.AgentEventBatch
+			_ = models.DecodeAgentEvidence(record.Body, &batch)
+			incomingFirst = batch.Events[0].Sequence
+		} else {
+			var batch models.AgentLogBatch
+			_ = models.DecodeAgentEvidence(record.Body, &batch)
+			if len(batch.Entries) > 0 {
+				incomingFirst = batch.Entries[0].Sequence
+			}
+		}
+		if incomingFirst > 0 {
+			for _, old := range previous.Batches {
+				if old.Kind != kind || !old.ReceivedAt.After(now.Add(-models.AgentEvidenceRetention)) {
+					continue
+				}
+				var last uint64
+				if kind == "events" {
+					var batch models.AgentEventBatch
+					_ = models.DecodeAgentEvidence(old.Body, &batch)
+					last = batch.Events[len(batch.Events)-1].Sequence
+				} else {
+					var batch models.AgentLogBatch
+					_ = models.DecodeAgentEvidence(old.Body, &batch)
+					if len(batch.Entries) > 0 {
+						last = batch.Entries[len(batch.Entries)-1].Sequence
+					}
+				}
+				if incomingFirst <= last {
+					return false, models.ErrAgentEvidenceReplay
+				}
+			}
+		}
 	}
 	next := previous
 	if !found {
@@ -422,6 +497,8 @@ func (s *AgentEventService) validateDocument(row repositories.AgentEvidenceDocum
 		return models.ErrAgentEvidenceUnavailable
 	}
 	seen := map[string]bool{}
+	eventIDs := map[string]bool{}
+	entrySequences := map[string]uint64{}
 	last := map[string]uint64{}
 	for _, batch := range row.Batches {
 		if !models.CanonicalEvidenceUUID(batch.BatchID) || seen[batch.BatchID] || batch.Sequence == 0 || batch.Sequence <= last[batch.Kind] || batch.Sequence > models.AgentEvidenceMaxSequence || batch.ReceivedAt.IsZero() || batch.ReceivedAt.After(now.Add(5*time.Second)) || repositories.AgentEvidenceDigest(batch.Body) != batch.Digest || batch.Source.RegistrationID != reg.ID.Hex() || batch.Source.SessionID != sess.ID.Hex() || batch.Source.WorkspaceID != reg.WorkspaceID.Hex() || batch.Source.EnvironmentID != reg.EnvironmentID.Hex() || batch.Source.Namespace != reg.Namespace || !batch.Source.Valid() {
@@ -435,10 +512,26 @@ func (s *AgentEventService) validateDocument(row repositories.AgentEvidenceDocum
 			if models.DecodeAgentEvidence(batch.Body, &body) != nil || !body.Valid(batch.ReceivedAt) || body.BatchID != batch.BatchID || body.Sequence != batch.Sequence || body.Source != batch.Source {
 				return models.ErrAgentEvidenceUnavailable
 			}
+			for _, item := range body.Events {
+				if eventIDs[item.EventID] {
+					return models.ErrAgentEvidenceUnavailable
+				}
+				eventIDs[item.EventID] = true
+				if item.Sequence <= entrySequences[batch.Kind] {
+					return models.ErrAgentEvidenceUnavailable
+				}
+				entrySequences[batch.Kind] = item.Sequence
+			}
 		case "logs":
 			var body models.AgentLogBatch
 			if models.DecodeAgentEvidence(batch.Body, &body) != nil || !body.Valid(batch.ReceivedAt) || body.BatchID != batch.BatchID || body.Sequence != batch.Sequence || body.Source != batch.Source {
 				return models.ErrAgentEvidenceUnavailable
+			}
+			for _, item := range body.Entries {
+				if item.Sequence <= entrySequences[batch.Kind] {
+					return models.ErrAgentEvidenceUnavailable
+				}
+				entrySequences[batch.Kind] = item.Sequence
 			}
 		default:
 			return models.ErrAgentEvidenceUnavailable
@@ -539,12 +632,35 @@ type evidenceItem struct {
 	log          *models.AgentLogEntry
 }
 
-func (s *AgentEventService) read(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery, kind string) (out any, err error) {
+type AgentEvidenceReadLease struct {
+	finish   func(error)
+	validate func() error
+}
+
+func (l *AgentEvidenceReadLease) Finish(err error) {
+	if l != nil && l.finish != nil {
+		l.finish(err)
+		l.finish = nil
+	}
+}
+func (l *AgentEvidenceReadLease) Validate() error {
+	if l == nil || l.validate == nil {
+		return models.ErrAgentEvidenceUnavailable
+	}
+	return l.validate()
+}
+func (s *AgentEventService) read(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery, kind string, hold *AgentEvidenceReadLease) (out any, err error) {
 	c, err := s.beginRead(ctx, a, token, reg, q, kind)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { s.finish(c, err) }()
+	defer func() {
+		if err == nil && hold != nil {
+			*hold = AgentEvidenceReadLease{finish: func(outcome error) { s.finish(c, outcome) }, validate: func() error { return s.validateFinal(c, kind) }}
+			return
+		}
+		s.finish(c, err)
+	}()
 	q, cursor, err := s.selection(c, q, kind)
 	if err != nil {
 		return nil, err
@@ -653,8 +769,20 @@ func (s *AgentEventService) read(ctx context.Context, a AgentEvidenceAccess, tok
 	return out, nil
 }
 func (s *AgentEventService) Events(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery) (any, error) {
-	return s.read(ctx, a, token, reg, q, "events")
+	return s.read(ctx, a, token, reg, q, "events", nil)
 }
 func (s *AgentEventService) Logs(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery) (any, error) {
-	return s.read(ctx, a, token, reg, q, "logs")
+	return s.read(ctx, a, token, reg, q, "logs", nil)
+}
+
+// ReadHeld lets the HTTP audit boundary hold current authority until its
+// completion audit and buffered response have been written. Call release once.
+func (s *AgentEventService) ReadHeld(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery, logs bool) (any, *AgentEvidenceReadLease, error) {
+	lease := &AgentEvidenceReadLease{}
+	kind := "events"
+	if logs {
+		kind = "logs"
+	}
+	page, err := s.read(ctx, a, token, reg, q, kind, lease)
+	return page, lease, err
 }

@@ -76,3 +76,17 @@ func TestAgentEvidenceHandlerRequiresVerifiedCertificateAndBoundedBody(t *testin
 	r.ServeHTTP(out, req)
 	require.Equal(t, 413, out.Code)
 }
+
+func TestAgentEvidenceAuditedBufferSuppressesPageAfterAuthorityFailure(t *testing.T) {
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("userID", primitive.NewObjectID().Hex()) })
+	audit := &auditRecorderStub{}
+	r.GET("/read", AuditedAgentEvidenceRead(audit, "agent_event.read", func(c *gin.Context) {
+		c.Set(evidenceBeforeResponseKey, func() error { return models.ErrAgentEvidenceUnavailable })
+		c.JSON(200, gin.H{"privateEvidence": "MUST_NOT_BE_RELEASED"})
+	}))
+	out := httptest.NewRecorder()
+	r.ServeHTTP(out, httptest.NewRequest("GET", "/read", nil))
+	require.Equal(t, 503, out.Code)
+	require.NotContains(t, out.Body.String(), "MUST_NOT_BE_RELEASED")
+}

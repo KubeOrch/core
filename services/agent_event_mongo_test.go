@@ -108,10 +108,24 @@ func TestAgentEvidenceMongoReplayCursorAndCurrentUID(t *testing.T) {
 	replayed, err := f.b.IngestEvents(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, one))
 	require.NoError(t, err)
 	require.True(t, replayed)
+	_, err = f.db.Collection("environments").UpdateOne(t.Context(), bson.M{"_id": f.reg.EnvironmentID}, bson.M{"$set": bson.M{"workspace_id": primitive.NewObjectID()}})
+	require.NoError(t, err)
+	_, err = f.b.IngestEvents(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, one))
+	require.ErrorIs(t, err, ErrAgentEventScope)
+	_, err = f.db.Collection("environments").UpdateOne(t.Context(), bson.M{"_id": f.reg.EnvironmentID}, bson.M{"$set": bson.M{"workspace_id": f.reg.WorkspaceID}})
+	require.NoError(t, err)
 	changed := one
 	changed.Events = append([]models.AgentEventEnvelope(nil), one.Events...)
 	changed.Events[0].State.Phase = "Failed"
 	_, err = f.b.IngestEvents(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, changed))
+	require.ErrorIs(t, err, models.ErrAgentEvidenceReplay)
+	duplicateEvent := f.batch(3)
+	duplicateEvent.Events[0].EventID = one.Events[0].EventID
+	_, err = f.b.IngestEvents(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, duplicateEvent))
+	require.ErrorIs(t, err, models.ErrAgentEvidenceReplay)
+	duplicateSequence := f.batch(3)
+	duplicateSequence.Events[0].Sequence = 1
+	_, err = f.b.IngestEvents(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, duplicateSequence))
 	require.ErrorIs(t, err, models.ErrAgentEvidenceReplay)
 	raw, err := f.b.Events(t.Context(), f.access, nil, f.reg.ID, f.query())
 	require.NoError(t, err)
@@ -289,6 +303,11 @@ func TestAgentEvidenceMongoStructuredLogsAndUnavailableHistory(t *testing.T) {
 	replay, err = f.b.IngestLogs(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, batch))
 	require.NoError(t, err)
 	require.True(t, replay)
+	duplicateRow := batch
+	duplicateRow.BatchID = uuid.NewString()
+	duplicateRow.Sequence = 2
+	_, err = f.b.IngestLogs(t.Context(), f.sess.ID, f.reg.ID, f.credential, evidenceJSON(t, duplicateRow))
+	require.ErrorIs(t, err, models.ErrAgentEvidenceReplay)
 	page, err := f.b.Logs(t.Context(), f.access, nil, f.reg.ID, f.query())
 	require.NoError(t, err)
 	data := page.(models.AgentLogsPage)
@@ -393,4 +412,41 @@ func TestAgentEvidenceMongoTwoInstanceFinalSlotCapacity(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Len(t, row.Batches, 128)
+}
+
+func TestAgentEvidenceMongoHeldReadProvesAuthorityUntilResponse(t *testing.T) {
+	f := evidenceMongo(t)
+	f.ingest(t, f.batch(1))
+	page, lease, err := f.a.ReadHeld(t.Context(), f.access, nil, f.reg.ID, f.query(), false)
+	require.NoError(t, err)
+	require.NotNil(t, page)
+	require.NoError(t, lease.Validate())
+	repo := repositories.NewAgentEvidenceWorkspaceRepository(f.db)
+	_, err = repo.SetMembershipAccessScope(t.Context(), f.reg.WorkspaceID, f.owner, f.access.MembershipID(), nil, 0)
+	require.Error(t, err)
+	require.ErrorIs(t, NewAgentRegistrationService(f.b.Agents).RevokeScopedContext(t.Context(), f.reg.WorkspaceID, f.reg.ID), models.ErrAgentSourceBusy)
+	_, err = f.db.Collection("agent_observed_state").UpdateOne(t.Context(), bson.M{"_id": f.reg.ID}, bson.M{"$set": bson.M{"objects.0.uid": uuid.NewString()}})
+	require.NoError(t, err)
+	require.Error(t, lease.Validate())
+	lease.Finish(nil)
+	_, err = repo.SetMembershipAccessScope(t.Context(), f.reg.WorkspaceID, f.owner, f.access.MembershipID(), nil, 0)
+	require.NoError(t, err)
+}
+
+func TestAgentEvidenceMongoObserveLegacyRegistrationAndEmptySessionGrants(t *testing.T) {
+	f := evidenceMongo(t)
+	_, err := f.db.Collection("agent_registrations").UpdateOne(t.Context(), bson.M{"_id": f.reg.ID}, bson.M{"$unset": bson.M{"resources": ""}})
+	require.NoError(t, err)
+	observer := NewAgentObservationService(f.b.Agents, repositories.NewAgentObservationRepository(f.db))
+	batch := models.AgentObservationBatch{WorkspaceID: f.reg.WorkspaceID.Hex(), EnvironmentID: f.reg.EnvironmentID.Hex(), Capability: "observe", Sequence: 2, Snapshot: true, Events: []models.AgentObservationEvent{{Type: "MODIFIED", Object: models.AgentObservedObject{GroupVersion: "v1", Resource: "pods", Namespace: "apps", Name: "worker", UID: f.source.Resource.UID}}}}
+	_, err = observer.IngestMTLS(t.Context(), f.sess.ID, f.reg.ID, f.credential, batch)
+	require.NoError(t, err)
+	_, err = f.db.Collection("agent_sessions").UpdateOne(t.Context(), bson.M{"_id": f.sess.ID}, bson.M{"$unset": bson.M{"resources": ""}})
+	require.NoError(t, err)
+	batch.Sequence = 3
+	_, err = observer.IngestMTLS(t.Context(), f.sess.ID, f.reg.ID, f.credential, batch)
+	require.ErrorIs(t, err, ErrObservationScope)
+	batch.Events = []models.AgentObservationEvent{}
+	_, err = observer.IngestMTLS(t.Context(), f.sess.ID, f.reg.ID, f.credential, batch)
+	require.NoError(t, err)
 }

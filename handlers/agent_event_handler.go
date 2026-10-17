@@ -21,6 +21,26 @@ type AgentEventHandler struct {
 	Service *services.AgentEventService
 	Verify  AgentObservationIdentityVerifier
 }
+type evidenceHTTPLease struct {
+	lease *services.AgentEvidenceReadLease
+}
+
+const evidenceHTTPLeaseKey = "kubeorch.agent.evidence.read-lease"
+const evidenceBeforeResponseKey = "kubeorch.agent.evidence.before-response"
+
+func AuditedAgentEvidenceRead(recorder services.AuditRecorder, action string, handler gin.HandlerFunc) gin.HandlerFunc {
+	audited := AuditedMutation(recorder, action, handler)
+	return func(c *gin.Context) {
+		holder := &evidenceHTTPLease{}
+		c.Set(evidenceHTTPLeaseKey, holder)
+		defer func() {
+			if holder.lease != nil {
+				holder.lease.Finish(nil)
+			}
+		}()
+		audited(c)
+	}
+}
 
 func NewAgentEventHandler(service *services.AgentEventService) *AgentEventHandler {
 	return &AgentEventHandler{Service: service, Verify: agenttransport.RegistrationIdentity}
@@ -89,7 +109,13 @@ func (h *AgentEventHandler) read(c *gin.Context, logs bool) {
 		token = &current
 	}
 	var page any
-	if logs {
+	if value, held := c.Get(evidenceHTTPLeaseKey); held {
+		holder := value.(*evidenceHTTPLease)
+		page, holder.lease, err = h.Service.ReadHeld(c.Request.Context(), a, token, registration, q, logs)
+		if err == nil {
+			c.Set(evidenceBeforeResponseKey, holder.lease.Validate)
+		}
+	} else if logs {
 		page, err = h.Service.Logs(c.Request.Context(), a, token, registration, q)
 	} else {
 		page, err = h.Service.Events(c.Request.Context(), a, token, registration, q)
