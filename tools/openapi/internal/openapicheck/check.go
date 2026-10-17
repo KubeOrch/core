@@ -269,7 +269,7 @@ func validateOperation(doc *openapi3.T, pathItem *openapi3.PathItem, path, metho
 			violations = append(violations, Violation{Location: location, Message: scopesExtension + " must contain at least one scope for a protected operation"})
 		} else {
 			for _, scope := range scopes {
-				if !scopePattern.MatchString(scope) {
+				if !scopePattern.MatchString(scope) && !oneOf(scope, "agents:events:read", "agents:logs:read", "agents:rollouts:read") {
 					violations = append(violations, Violation{Location: location, Message: fmt.Sprintf("scope %q must use resource:action", scope)})
 				}
 			}

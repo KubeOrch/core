@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   scoped-agent-evidence-mongo:
-    name: Current Agent event and structured log authority
+    name: Current Agent evidence and Deployment rollout authority
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -27,6 +27,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      ROLLOUT_TEST_MONGO_URI: mongodb://127.0.0.1:27017
       AGENT_EVENT_TEST_MONGO_URI: mongodb://127.0.0.1:27017
       AGENT_TEST_MONGO_URI: mongodb://127.0.0.1:27017
       OBSERVATION_TEST_MONGO_URI: mongodb://127.0.0.1:27017
@@ -40,7 +41,7 @@ jobs:
           go-version: '1.25'
           cache: true
       - name: Verify structured contracts, current grants, source fences and bounded history
-        run: go test -race -count=1 -timeout=10m ./models ./services ./repositories ./handlers ./middleware ./routes ./docs -run 'AgentEvidence|AgentEvent|AgentLog|Observation|APITokenRouteScopeMatchesEveryWorkspaceOperationPolicy'
+        run: go test -race -count=1 -timeout=10m ./models ./services ./repositories ./handlers ./middleware ./routes ./docs -run 'Rollout|Readiness|AgentEvidence|AgentEvent|AgentLog|Observation|APITokenRouteScopeMatchesEveryWorkspaceOperationPolicy'
 
   scoped-credential-mongo:
     name: Credential authority, permanent attempts and compatibility retirement

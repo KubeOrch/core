@@ -65,6 +65,14 @@ Protected operations declare their security scheme and a non-empty
 `x-kubeorch-required-scopes` list. Scope names use `resource:action`, for
 example `applications:read` or `plans:approve`.
 
+Three closed Agent read families additionally use `agents:events:read`,
+`agents:logs:read` and `agents:rollouts:read`. This is an explicit read-only
+allowlist, not permission to invent nested scopes or delegate ingestion. Agent
+transport operations require verified mTLS plus a current Agent session and
+their separate `x-kubeorch-required-capabilities`; human JWTs and API tokens
+cannot authenticate that listener. Their read-family scope metadata describes
+the evidence family, while the capability and certificate establish authority.
+
 The metadata defines the contract consumed by later authorization work. Adding
 metadata to a legacy operation does not itself claim that the current handler
 already enforces scoped tokens.

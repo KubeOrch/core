@@ -11327,9 +11327,11 @@ paths:
         no execution, general proxy, raw object or arbitrary log content. Existing /api and canonical /v1/api listener
         prefixes are supported.
       x-stability-level: beta
-      x-kubeorch-workspace-boundary: none
+      x-kubeorch-workspace-boundary: identity
       x-kubeorch-required-scopes:
-      - events.read
+      - agents:events:read
+      x-kubeorch-required-capabilities: [events.read]
+      x-kubeorch-transport-security: verified-agent-mtls-session
       x-kubeorch-idempotency: inherent
       security:
       - bearerAuth: []
@@ -11388,9 +11390,11 @@ paths:
         no execution, general proxy, raw object or arbitrary log content. Existing /api and canonical /v1/api listener
         prefixes are supported.
       x-stability-level: beta
-      x-kubeorch-workspace-boundary: none
+      x-kubeorch-workspace-boundary: identity
       x-kubeorch-required-scopes:
-      - logs.read
+      - agents:logs:read
+      x-kubeorch-required-capabilities: [logs.read]
+      x-kubeorch-transport-security: verified-agent-mtls-session
       x-kubeorch-idempotency: inherent
       security:
       - bearerAuth: []
@@ -11436,6 +11440,107 @@ paths:
           $ref: '#/components/responses/APIError'
         '503':
           $ref: '#/components/responses/APIError'
+  /api/workspaces/{workspaceId}/agent-registrations/{registrationId}/rollouts/deployments/{resourceId}:
+    get:
+      tags:
+      - Agents
+      operationId: getDeploymentRollout
+      summary: Read one current Deployment controller rollout snapshot
+      description: Current membership/token/source claims remain held through audit and response disclosure. Explicit current
+        Deployment UID and complete Deployment/ReplicaSet watch coverage are required for available assessment. Missing legacy
+        projection/coverage returns unavailable and unknown. Completion is controller-reported only; it proves no application
+        health, saved image or release equivalence. Snapshot freshness is two minutes, at most32 owned ReplicaSets and64KiB,
+        with no history or cursor.
+      x-stability-level: beta
+      x-kubeorch-workspace-boundary: workspace
+      x-kubeorch-required-scopes:
+      - agents:rollouts:read
+      x-kubeorch-idempotency: not-applicable
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: registrationId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: resourceId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[0-9a-f]{64}$
+      - name: environmentId
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: namespace
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$
+      - name: resourceUid
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Finite current controller evidence; unavailable remains unknown
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRolloutV1'
+        '400':
+          $ref: '#/components/responses/APIError'
+        '401':
+          $ref: '#/components/responses/APIError'
+        '403':
+          $ref: '#/components/responses/APIError'
+        '404':
+          $ref: '#/components/responses/APIError'
+        '409':
+          $ref: '#/components/responses/APIError'
+        '503':
+          $ref: '#/components/responses/APIError'
+  /ready:
+    get:
+      operationId: getDependencyReadiness
+      x-kubeorch-workspace-boundary: none
+      summary: Bounded database and startup dependency probe
+      description: Public no-store probe with a500ms database deadline. No customer, database, settings or index identities
+        are disclosed. Ready is not evidence of customer recovery, cluster health or CNI enforcement.
+      x-stability-level: beta
+      security: []
+      responses:
+        '200':
+          description: Required dependencies ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DependencyReadinessV1'
+        '503':
+          description: Required dependencies unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DependencyReadinessV1'
+
 components:
   securitySchemes:
     apiTokenAuth:
@@ -17330,44 +17435,544 @@ components:
           $ref: "#/components/schemas/PageInfo"
       additionalProperties: false
 
+    RolloutConditionV1:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - status
+      - reasonCode
+      properties:
+        type:
+          type: string
+          enum:
+          - Progressing
+          - Available
+          - ReplicaFailure
+        status:
+          type: string
+          enum:
+          - 'True'
+          - 'False'
+          - Unknown
+        reasonCode:
+          type: string
+          enum:
+          - NewReplicaSetCreated
+          - FoundNewReplicaSet
+          - ReplicaSetUpdated
+          - NewReplicaSetAvailable
+          - ProgressDeadlineExceeded
+          - ReplicaSetCreateError
+          - DeploymentPaused
+          - DeploymentResumed
+          - MinimumReplicasAvailable
+          - MinimumReplicasUnavailable
+          - FailedCreate
+          - FailedDelete
+          - Unknown
+    RolloutControllerOwnerV1:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - name
+      - uid
+      properties:
+        kind:
+          type: string
+          enum:
+          - Deployment
+        name: &id001
+          type: string
+          minLength: 1
+          maxLength: 253
+        uid: &id002
+          type: string
+          minLength: 1
+          maxLength: 128
+    DeploymentRolloutFactsV1:
+      type: object
+      additionalProperties: false
+      required:
+      - schemaVersion
+      - kind
+      - generation
+      - observedGeneration
+      - desiredReplicas
+      - replicas
+      - readyReplicas
+      - availableReplicas
+      - deleting
+      - conditions
+      - updatedReplicas
+      - unavailableReplicas
+      - paused
+      properties:
+        schemaVersion:
+          type: string
+          enum:
+          - kubeorch.rollout-object.v1
+        kind:
+          type: string
+          enum:
+          - Deployment
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 9000000000000000
+        observedGeneration:
+          type: integer
+          minimum: 0
+          maximum: 9000000000000000
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 9000000000000000
+        desiredReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        replicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        readyReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        availableReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        deleting:
+          type: boolean
+        conditions:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/RolloutConditionV1'
+        updatedReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        unavailableReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        paused:
+          type: boolean
+    ReplicaSetRolloutFactsV1:
+      type: object
+      additionalProperties: false
+      required:
+      - schemaVersion
+      - kind
+      - generation
+      - observedGeneration
+      - desiredReplicas
+      - replicas
+      - readyReplicas
+      - availableReplicas
+      - deleting
+      - conditions
+      properties:
+        schemaVersion:
+          type: string
+          enum:
+          - kubeorch.rollout-object.v1
+        kind:
+          type: string
+          enum:
+          - ReplicaSet
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 9000000000000000
+        observedGeneration:
+          type: integer
+          minimum: 0
+          maximum: 9000000000000000
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 9000000000000000
+        desiredReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        replicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        readyReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        availableReplicas:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        deleting:
+          type: boolean
+        conditions:
+          type: array
+          maxItems: 1
+          items:
+            allOf:
+            - $ref: '#/components/schemas/RolloutConditionV1'
+            - type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                  - ReplicaFailure
+        controllerOwner:
+          $ref: '#/components/schemas/RolloutControllerOwnerV1'
+    RolloutProjectionV1:
+      oneOf:
+      - $ref: '#/components/schemas/DeploymentRolloutFactsV1'
+      - $ref: '#/components/schemas/ReplicaSetRolloutFactsV1'
+      description: Positive controller-only projection, emitted only with explicit rollouts.read. No specs, templates, images,
+        messages or arbitrary annotations.
+    RolloutCoverageV1:
+      type: object
+      additionalProperties: false
+      required:
+      - schemaVersion
+      - complete
+      - resources
+      properties:
+        schemaVersion:
+          type: string
+          enum:
+          - kubeorch.rollout-coverage.v1
+        complete:
+          type: boolean
+          enum:
+          - true
+        resources:
+          type: array
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - group
+            - version
+            - resource
+            properties:
+              group:
+                type: string
+                enum:
+                - apps
+              version:
+                type: string
+                enum:
+                - v1
+              resource:
+                type: string
+                enum:
+                - deployments
+                - replicasets
+    DeploymentRolloutResourceV1:
+      type: object
+      additionalProperties: false
+      required:
+      - resourceId
+      - name
+      - uid
+      - observedAt
+      properties:
+        resourceId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[0-9a-f]{64}$
+        name: *id001
+        uid: *id002
+        observedAt:
+          $ref: '#/components/schemas/Timestamp'
+        facts:
+          $ref: '#/components/schemas/DeploymentRolloutFactsV1'
+    ReplicaSetRolloutResourceV1:
+      type: object
+      additionalProperties: false
+      required:
+      - resourceId
+      - name
+      - uid
+      - observedAt
+      properties:
+        resourceId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[0-9a-f]{64}$
+        name: *id001
+        uid: *id002
+        observedAt:
+          $ref: '#/components/schemas/Timestamp'
+        facts:
+          $ref: '#/components/schemas/ReplicaSetRolloutFactsV1'
+    RolloutAssessmentV1:
+      type: object
+      additionalProperties: false
+      required:
+      - state
+      - reasons
+      - scaledToZero
+      properties:
+        state:
+          type: string
+          enum:
+          - complete
+          - progressing
+          - failed
+          - paused
+          - terminating
+          - unknown
+        reasons:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - rollout_complete
+            - rollout_progressing
+            - progress_deadline_exceeded
+            - replica_failure
+            - paused
+            - terminating
+            - generation_lag
+            - coverage_unavailable
+            - projection_unavailable
+            - revision_unavailable
+            - replicaset_ambiguous
+            - replicaset_unavailable
+            - replica_mismatch
+            - scaled_to_zero
+        scaledToZero:
+          type: boolean
+    DeploymentRolloutSourceV1:
+      type: object
+      additionalProperties: false
+      required:
+      - registrationId
+      - sessionId
+      - workspaceId
+      - environmentId
+      - namespace
+      - resourceId
+      - resource
+      properties:
+        registrationId:
+          $ref: '#/components/schemas/ResourceId'
+        sessionId:
+          $ref: '#/components/schemas/ResourceId'
+        workspaceId:
+          $ref: '#/components/schemas/ResourceId'
+        environmentId:
+          $ref: '#/components/schemas/ResourceId'
+        namespace:
+          type: string
+          minLength: 1
+          maxLength: 63
+        resourceId:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        resource:
+          type: object
+          additionalProperties: false
+          required:
+          - group
+          - version
+          - resource
+          - name
+          - uid
+          properties:
+            group:
+              type: string
+              enum:
+              - apps
+            version:
+              type: string
+              enum:
+              - v1
+            resource:
+              type: string
+              enum:
+              - deployments
+            name: *id001
+            uid: *id002
+    DeploymentRolloutV1:
+      type: object
+      additionalProperties: false
+      required:
+      - schemaVersion
+      - source
+      - receivedAt
+      - snapshotRevision
+      - availability
+      - assessment
+      - deployment
+      - replicaSets
+      - boundaries
+      properties:
+        schemaVersion:
+          type: string
+          enum:
+          - kubeorch.rollout.v1
+        source:
+          $ref: '#/components/schemas/DeploymentRolloutSourceV1'
+        receivedAt:
+          $ref: '#/components/schemas/Timestamp'
+        snapshotRevision:
+          type: integer
+          minimum: 1
+          maximum: 9000000000000000
+        availability:
+          type: string
+          enum:
+          - available
+          - unavailable
+        coverage:
+          $ref: '#/components/schemas/RolloutCoverageV1'
+        assessment:
+          $ref: '#/components/schemas/RolloutAssessmentV1'
+        deployment:
+          $ref: '#/components/schemas/DeploymentRolloutResourceV1'
+        replicaSets:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/ReplicaSetRolloutResourceV1'
+        currentReplicaSetUid: *id002
+        boundaries:
+          type: array
+          minItems: 3
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - read_only
+            - controller_report_only
+            - no_application_or_release_equivalence
+    DependencyReadinessV1:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - ready
+          - unavailable
+
     AgentObservedObject:
       type: object
-      required: [groupVersion, resource, namespace, name, observedAt]
+      required:
+      - groupVersion
+      - resource
+      - namespace
+      - name
+      - observedAt
       properties:
-        groupVersion: {type: string, enum: [v1, apps/v1, batch/v1, networking.k8s.io/v1]}
-        resource: {type: string, maxLength: 64}
-        namespace: {type: string, minLength: 1, maxLength: 253}
-        name: {type: string, minLength: 1, maxLength: 253}
-        uid: {type: string, maxLength: 128}
-        resourceVersion: {type: string, maxLength: 128}
-        labels: {type: object, additionalProperties: {type: string}}
-        annotations: {type: object, additionalProperties: {type: string}}
+        groupVersion:
+          type: string
+          enum:
+          - v1
+          - apps/v1
+          - batch/v1
+          - networking.k8s.io/v1
+        resource:
+          type: string
+          maxLength: 64
+        namespace:
+          type: string
+          minLength: 1
+          maxLength: 253
+        name:
+          type: string
+          minLength: 1
+          maxLength: 253
+        uid:
+          type: string
+          maxLength: 128
+        resourceVersion:
+          type: string
+          maxLength: 128
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+        annotations:
+          type: object
+          additionalProperties:
+            type: string
         fields:
           type: object
           description: Only whitelisted count, generation and phase summaries survive ingestion. Raw spec/data/messages are excluded.
           additionalProperties: true
-        observedAt: {type: string, format: date-time, description: Core replaces this with its trusted receipt timestamp}
+        observedAt:
+          type: string
+          format: date-time
+          description: Core replaces this with its trusted receipt timestamp
+        rollout:
+          $ref: '#/components/schemas/RolloutProjectionV1'
       additionalProperties: false
 
     AgentObservationBatch:
       type: object
-      required: [workspaceId, environmentId, capability, sequence, snapshot, events]
+      required:
+      - workspaceId
+      - environmentId
+      - capability
+      - sequence
+      - snapshot
+      - events
       properties:
-        workspaceId: {type: string}
-        environmentId: {type: string}
-        capability: {type: string, enum: [observe]}
-        sequence: {type: integer, format: int64, minimum: 1}
-        snapshot: {type: boolean, description: "Replace the registered source projection, including an empty snapshot"}
+        workspaceId:
+          type: string
+        environmentId:
+          type: string
+        capability:
+          type: string
+          enum:
+          - observe
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        snapshot:
+          type: boolean
+          description: Replace the registered source projection, including an empty snapshot
         events:
           type: array
           maxItems: 1024
           items:
             type: object
-            required: [type, object]
+            required:
+            - type
+            - object
             properties:
-              type: {type: string, enum: [ADDED, MODIFIED, DELETED]}
-              object: {$ref: '#/components/schemas/AgentObservedObject'}
+              type:
+                type: string
+                enum:
+                - ADDED
+                - MODIFIED
+                - DELETED
+              object:
+                $ref: '#/components/schemas/AgentObservedObject'
             additionalProperties: false
+        rolloutCoverage:
+          $ref: '#/components/schemas/RolloutCoverageV1'
       additionalProperties: false
 
     FieldViolation:
