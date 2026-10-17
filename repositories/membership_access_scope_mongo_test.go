@@ -29,7 +29,7 @@ func TestMongoMembershipScopesRevisionPromotionAndCurrentLookup(t *testing.T) {
 	repo := &WorkspaceRepository{collection: db.Collection("workspaces")}
 	w, owner, user, member, e := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	workspace := models.Workspace{ID: w, OwnerCount: 1, Memberships: []models.Membership{{ID: primitive.NewObjectID(), WorkspaceID: w, UserID: owner, Role: models.MembershipRoleOwner, Status: models.MembershipStatusActive, UpdatedAt: now}, {ID: member, WorkspaceID: w, UserID: user, Role: models.MembershipRoleViewer, Status: models.MembershipStatusActive, UpdatedAt: now}}}
+	workspace := models.Workspace{ID: w, CreatedBy: owner, OwnerCount: 1, Memberships: []models.Membership{{ID: primitive.NewObjectID(), WorkspaceID: w, UserID: owner, Role: models.MembershipRoleOwner, Status: models.MembershipStatusActive, UpdatedAt: now}, {ID: member, WorkspaceID: w, UserID: user, Role: models.MembershipRoleViewer, Status: models.MembershipStatusActive, UpdatedAt: now}}}
 	require.NoError(t, repo.Create(ctx, &workspace))
 	grants := &models.ResourceAccessScope{Environments: []models.EnvironmentNamespaceGrant{{EnvironmentID: e.Hex(), Namespaces: []string{"apps"}}}}
 	_, err = repo.SetMembershipAccessScope(ctx, w, owner, member, grants, 0)

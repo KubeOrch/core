@@ -214,7 +214,7 @@ func (r *BuildPublicationRepository) PutArtifact(ctx context.Context, artifact *
 	return existing.ID, nil
 }
 
-func putBuildImmutable(ctx context.Context, coll *mongo.Collection, id primitive.ObjectID, document any) error {
+func putBuildImmutable(ctx context.Context, coll *mongo.Collection, document any) error {
 	family := "releases"
 	if coll.Name() == "build_desired_revisions" {
 		family = "desired_revisions"
@@ -242,7 +242,7 @@ func putBuildImmutable(ctx context.Context, coll *mongo.Collection, id primitive
 	if bson.Unmarshal(encoded, &canonical) != nil || canonical.ID.IsZero() {
 		return models.ErrWorkspaceQuotaUnavailable
 	}
-	id = canonical.ID
+	id := canonical.ID
 	_, err = coll.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$setOnInsert": document}, options.Update().SetUpsert(true))
 	quotaFinish(err)
 	err = AdmissionWriteError(err)
@@ -265,10 +265,10 @@ func putBuildImmutable(ctx context.Context, coll *mongo.Collection, id primitive
 }
 
 func (r *BuildPublicationRepository) PutDesiredRevision(ctx context.Context, revision *models.BuildDesiredRevision) error {
-	return putBuildImmutable(ctx, r.revisions, revision.ID, revision)
+	return putBuildImmutable(ctx, r.revisions, revision)
 }
 func (r *BuildPublicationRepository) PutRelease(ctx context.Context, release *models.Release) error {
-	return putBuildImmutable(ctx, r.releases, release.ID, release)
+	return putBuildImmutable(ctx, r.releases, release)
 }
 func (r *BuildPublicationRepository) PutPlan(ctx context.Context, plan *models.Plan) error {
 	quotaFinish, quotaErr := AdmitMetadata(ctx, r.plans, plan.WorkspaceID, "plans", plan, nil)

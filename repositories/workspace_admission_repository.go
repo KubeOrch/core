@@ -202,6 +202,9 @@ func validAdmissionHash(value string) bool {
 }
 func (r *WorkspaceAdmissionRepository) ensure(ctx context.Context, scope string, id primitive.ObjectID) (WorkspaceAdmissionLedger, error) {
 	row, err := r.load(ctx, scope, id)
+	if errors.Is(err, models.ErrWorkspaceQuotaUnavailable) {
+		return r.waitForInitialization(ctx, scope, id)
+	}
 	if !errors.Is(err, mongo.ErrNoDocuments) {
 		return row, err
 	}
@@ -212,7 +215,7 @@ func (r *WorkspaceAdmissionRepository) ensure(ctx context.Context, scope string,
 	initial := WorkspaceAdmissionLedger{ID: admissionID(scope, id), ScopeID: id, Scope: scope, Profile: models.WorkspaceUsageProfile, ProfileHash: r.scopeHash(scope), Limits: r.scopeLimits(scope), State: "initializing", InitClaim: claim, Revision: 0, Counts: map[string]admissionCount{}, Reservations: []admissionReservation{}}
 	_, err = r.db.Collection("workspace_admission_v1").InsertOne(ctx, initial)
 	if mongo.IsDuplicateKeyError(err) {
-		return r.load(ctx, scope, id)
+		return r.waitForInitialization(ctx, scope, id)
 	}
 	if err != nil {
 		return row, err
@@ -235,6 +238,35 @@ func (r *WorkspaceAdmissionRepository) ensure(ctx context.Context, scope string,
 	}
 	return initial, nil
 }
+
+// A concurrent first writer can still be counting the activation baseline.
+// Wait briefly for its matching claim; never reclaim, reset or recount it.
+func (r *WorkspaceAdmissionRepository) waitForInitialization(ctx context.Context, scope string, id primitive.ObjectID) (WorkspaceAdmissionLedger, error) {
+	if r == nil || r.db == nil || r.err != nil || id.IsZero() {
+		return WorkspaceAdmissionLedger{}, models.ErrWorkspaceQuotaUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	filter := bson.M{"_id": admissionID(scope, id), "scope": scope, "scope_id": id, "profile": models.WorkspaceUsageProfile, "profile_hash": r.scopeHash(scope), "state": "initializing", "init_claim": bson.M{"$type": "objectId", "$ne": primitive.NilObjectID}}
+	for attempt := 0; attempt < 50; attempt++ {
+		n, err := r.db.Collection("workspace_admission_v1").CountDocuments(ctx, filter, options.Count().SetLimit(1))
+		if err != nil {
+			return WorkspaceAdmissionLedger{}, err
+		}
+		if n != 1 {
+			return r.load(ctx, scope, id)
+		}
+		timer := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return WorkspaceAdmissionLedger{}, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return r.load(ctx, scope, id)
+}
+
 func (r *WorkspaceAdmissionRepository) reserve(ctx context.Context, scope string, id primitive.ObjectID, family, key, digest string, resource primitive.ObjectID) (canonicalID primitive.ObjectID, finishCallback func(error), outcome error) {
 	defer func() { outcome = admissionError(outcome) }()
 	if key == "" || digest == "" || resource.IsZero() {

@@ -290,6 +290,40 @@ func TestWorkspaceAdmissionMongoCancelledUnavailableAndInitializingNeverAppend(t
 	require.Zero(t, count)
 }
 
+func TestWorkspaceAdmissionMongoInitializingWaitHonorsClaimAndCancellation(t *testing.T) {
+	db, r, w, _ := admissionMongo(t)
+	ctx := t.Context()
+	collection := db.Collection("workspace_admission_v1")
+	filter := bson.M{"_id": admissionID("workspace", w)}
+	ready, err := r.load(ctx, "workspace", w)
+	require.NoError(t, err)
+	claim := primitive.NewObjectID()
+	_, err = collection.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"state": "initializing", "init_claim": claim}})
+	require.NoError(t, err)
+	var before bson.Raw
+	require.NoError(t, collection.FindOne(ctx, filter).Decode(&before))
+	short, cancel := context.WithTimeout(ctx, 25*time.Millisecond)
+	defer cancel()
+	_, err = r.Usage(short, w)
+	require.ErrorIs(t, err, models.ErrWorkspaceQuotaUnavailable)
+	var after bson.Raw
+	require.NoError(t, collection.FindOne(ctx, filter).Decode(&after))
+	require.Equal(t, before, after, "timeout must preserve the initialization claim and all counts")
+	completed := make(chan error, 1)
+	go func() {
+		_, waitErr := r.Usage(ctx, w)
+		completed <- waitErr
+	}()
+	time.Sleep(30 * time.Millisecond)
+	result, err := collection.ReplaceOne(ctx, bson.M{"_id": ready.ID, "state": "initializing", "init_claim": claim}, ready)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, result.MatchedCount)
+	require.NoError(t, <-completed)
+	var final WorkspaceAdmissionLedger
+	require.NoError(t, collection.FindOne(ctx, filter).Decode(&final))
+	require.Equal(t, ready, final, "the waiting reader must not recount or alter the owner's completed baseline")
+}
+
 func TestWorkspaceAdmissionMongoPublicationRecoveryUsesCanonicalUpsertIdentity(t *testing.T) {
 	db, _, w, actor := admissionMongo(t)
 	ctx := t.Context()
