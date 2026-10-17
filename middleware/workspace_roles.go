@@ -17,6 +17,8 @@ func WorkspaceOperationScope(method, path string) (string, bool) {
 }
 
 var workspaceOperationScopes = map[string]string{
+	"GET /v1/api/workspaces/:workspaceId/agent-registrations/:registrationId/events":          "agents:events:read",
+	"GET /v1/api/workspaces/:workspaceId/agent-registrations/:registrationId/logs":            "agents:logs:read",
 	"GET /v1/api/workspaces/:workspaceId/registry-credentials":                                "registries:manage",
 	"POST /v1/api/workspaces/:workspaceId/registry-credentials":                               "registries:manage",
 	"GET /v1/api/workspaces/:workspaceId/registry-credentials/:id":                            "registries:manage",

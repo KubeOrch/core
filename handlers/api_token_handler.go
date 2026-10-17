@@ -105,6 +105,8 @@ func (h *APITokenHandler) Revoke(c *gin.Context) {
 }
 func tokenProblem(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, models.ErrAgentEvidenceBusy):
+		api.WriteProblem(c, 409, "agent_evidence_busy", "Agent evidence policy busy", "Retry after the finite Agent evidence read completes.")
 	case errors.Is(err, services.ErrInvalidAPITokenRequest):
 		api.WriteProblem(c, 400, "invalid_request", "Invalid token request", "Provide a name, unique supported scopes, and an expiry within one year.")
 	case errors.Is(err, repositories.ErrAPITokenNotFound):

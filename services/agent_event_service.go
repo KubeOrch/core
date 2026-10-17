@@ -7,380 +7,654 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/repositories"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
-var (
-	ErrAgentEventScope       = errors.New("agent event scope denied")
-	ErrAgentEventUnavailable = errors.New("agent event service unavailable")
-	ErrAgentEventCursor      = errors.New("invalid agent event cursor")
-	ErrAgentEventLimit       = errors.New("invalid agent event limit")
-	ErrAgentEventCapability  = errors.New("agent event capability denied")
-)
+var ErrAgentEventScope = errors.New("current agent evidence scope required")
+var ErrAgentEventCursor = errors.New("invalid agent evidence cursor")
 
-const agentEventCursorTTL = 5 * time.Minute
-
-// AgentWorkspaceReadAuthorization is intentionally a value object. HTTP
-// middleware can populate it from the canonical workspace authorization and
-// the service rechecks every source and current membership scope at read time.
-type AgentWorkspaceReadAuthorization struct {
-	WorkspaceID         primitive.ObjectID
-	ActorID             primitive.ObjectID
-	MembershipID        primitive.ObjectID
-	MembershipActive    bool
-	Role                models.MembershipRole
-	AccessScope         *models.ResourceAccessScope
-	AccessScopeRevision int64
+type AgentEvidenceAccess interface {
+	ImportAccess
+	MembershipID() primitive.ObjectID
 }
-
-// NewAgentWorkspaceReadAuthorization adapts a validated workspace middleware
-// value to the service proof. The caller must only invoke it after canonical
-// membership middleware has accepted the current membership.
-func NewAgentWorkspaceReadAuthorization(workspace, actor, membership primitive.ObjectID, role models.MembershipRole, scope *models.ResourceAccessScope, revision int64) AgentWorkspaceReadAuthorization {
-	return AgentWorkspaceReadAuthorization{WorkspaceID: workspace, ActorID: actor, MembershipID: membership, MembershipActive: true, Role: role, AccessScope: scope, AccessScopeRevision: revision}
+type AgentEvidenceQuery struct {
+	EnvironmentID                 primitive.ObjectID
+	Namespace, ResourceID, Cursor string
+	Limit                         int
+	Start, End                    time.Time
 }
-
-type AgentEventFilter struct {
-	RegistrationID primitive.ObjectID
-	EnvironmentID  primitive.ObjectID
-	Namespace      string
-	Kind           string
-	Source         string
-	From           time.Time
-	To             time.Time
-	Limit          int
-	Cursor         string
-}
-
-type AgentLogFilter struct {
-	RegistrationID primitive.ObjectID
-	EnvironmentID  primitive.ObjectID
-	Namespace      string
-	Stream         string
-	From           time.Time
-	To             time.Time
-	Limit          int
-	Cursor         string
-}
-
-type AgentEventLogStore interface {
-	AppendEvent(context.Context, models.AgentEvent) error
-	AppendLog(context.Context, models.AgentLogLine) error
-	ListEvents(context.Context, models.AgentEventListQuery) ([]models.AgentEvent, error)
-	ListLogs(context.Context, models.AgentLogListQuery) ([]models.AgentLogLine, error)
-}
-
-// AgentEventEnvironmentStore lets production wiring prove that the selected
-// environment still belongs to the workspace. Tests may omit it when the
-// registration fixture itself is the environment proof.
-type AgentEventEnvironmentStore interface {
-	GetEnvironment(context.Context, primitive.ObjectID, primitive.ObjectID) (*models.Environment, error)
-}
-
-type agentCursor struct {
-	Version        int    `json:"v"`
-	Kind           string `json:"kind"`
-	ExpiresAt      int64  `json:"exp"`
-	ActorID        string `json:"actor"`
-	WorkspaceID    string `json:"workspace"`
-	MembershipID   string `json:"membership"`
-	ScopeRevision  int64  `json:"scopeRevision"`
-	RegistrationID string `json:"registration"`
-	EnvironmentID  string `json:"environment"`
-	Namespace      string `json:"namespace"`
-	Source         string `json:"source,omitempty"`
-	KindFilter     string `json:"kindFilter,omitempty"`
-	Stream         string `json:"stream,omitempty"`
-	From           int64  `json:"from,omitempty"`
-	To             int64  `json:"to,omitempty"`
-	Limit          int    `json:"limit"`
-	BeforeAt       int64  `json:"beforeAt"`
-	BeforeID       string `json:"beforeId"`
-}
-
 type AgentEventService struct {
-	store        AgentEventLogStore
-	agents       AgentStore
-	environments AgentEventEnvironmentStore
-	key          []byte
-	now          func() time.Time
+	Store          *repositories.AgentEventRepository
+	Agents         *repositories.AgentRegistrationRepository
+	Memberships    DirectClusterMemberships
+	Environments   ImportEnvironmentStore
+	Tokens         *repositories.APITokenRepository
+	Audit          AuditRecorder
+	Observations   AgentObservationStore
+	Key            []byte
+	Now            func() time.Time
+	afterReadClaim func(context.Context)
 }
 
-func (s *AgentEventService) WithEnvironments(store AgentEventEnvironmentStore) *AgentEventService {
-	s.environments = store
+func NewAgentEventService(db *mongo.Database, key []byte) *AgentEventService {
+	s := &AgentEventService{Key: append([]byte(nil), key...), Now: time.Now}
+	if db != nil {
+		s.Store = repositories.NewAgentEventRepository(db)
+		s.Agents = repositories.NewAgentRegistrationRepositoryWithDatabase(db)
+		s.Memberships = repositories.NewAgentEvidenceWorkspaceRepository(db)
+		s.Environments = repositories.NewAgentEvidenceEnvironmentRepository(db)
+		s.Tokens = repositories.NewAPITokenRepositoryWithCollection(db.Collection("api_tokens"))
+		s.Audit = NewAuditEventService(repositories.NewAgentEvidenceAuditRepository(db))
+		s.Observations = repositories.NewAgentObservationRepository(db)
+	}
 	return s
 }
+func (s *AgentEventService) ready() bool {
+	return s != nil && s.Store.Ready() && s.Agents != nil && s.Memberships != nil && s.Environments != nil && s.Tokens != nil && s.Observations != nil && s.Audit != nil && len(s.Key) >= 32 && s.Now != nil
+}
+func (s *AgentEventService) now() time.Time { return s.Now().UTC().Truncate(time.Millisecond) }
 
-func NewAgentEventService(store AgentEventLogStore, agents AgentStore, signingKey []byte) *AgentEventService {
-	return &AgentEventService{store: store, agents: agents, key: append([]byte(nil), signingKey...), now: time.Now}
+type evidenceClaim struct {
+	m        models.Membership
+	token    *models.APIToken
+	id       primitive.ObjectID
+	reg      models.AgentRegistration
+	sess     models.AgentSession
+	source   models.AgentEvidenceSource
+	received time.Time
+	claim    string
+	ctx      context.Context
+	cancel   context.CancelFunc
 }
 
-func (s *AgentEventService) ListEvents(ctx context.Context, auth AgentWorkspaceReadAuthorization, filter AgentEventFilter) (models.AgentEventPage, error) {
-	page := models.AgentEventPage{Items: []models.AgentEvent{}}
-	if s.store == nil {
-		return page, ErrAgentEventUnavailable
+func (s *AgentEventService) finish(c *evidenceClaim, outcome error) {
+	if c == nil {
+		return
 	}
-	if err := s.authorizeRead(ctx, auth, filter.RegistrationID, filter.EnvironmentID, filter.Namespace); err != nil {
-		return page, err
+	defer c.cancel()
+	if c.ctx.Err() != nil || !evidenceDefinitive(outcome) {
+		return
 	}
-	if filter.Source != "" && filter.Source != filter.RegistrationID.Hex() {
-		return page, ErrAgentEventScope
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if c.claim != "" {
+		_ = s.Agents.ReleaseAlertSource(ctx, c.reg.ID, c.claim)
 	}
-	filter.Source = filter.RegistrationID.Hex()
-	if err := validateAgentFilter(filter.Limit, filter.EnvironmentID, filter.Namespace, filter.From, filter.To); err != nil || !validAgentFilterText(filter.Kind, 128) {
-		return page, err
+	if !c.m.ID.IsZero() {
+		_ = s.Memberships.ReleaseBuildPublicationPolicy(ctx, c.m.WorkspaceID, c.id)
 	}
-	query := models.AgentEventListQuery{WorkspaceID: auth.WorkspaceID, RegistrationID: filter.RegistrationID, EnvironmentID: filter.EnvironmentID, Namespace: filter.Namespace, Kind: filter.Kind, Source: filter.Source, From: filter.From.UTC(), To: filter.To.UTC(), Limit: normalizeAgentLimit(filter.Limit)}
-	var cursor agentCursor
-	if filter.Cursor != "" {
-		var err error
-		cursor, err = s.decodeCursor(filter.Cursor, "events", auth, filter.RegistrationID, filter.EnvironmentID, filter.Namespace, filter.Kind, "", filter.Source, filter.From, filter.To, filter.Limit)
+	if c.token != nil {
+		_ = s.Tokens.ReleaseAgentEvidenceToken(ctx, c.token.ID, c.id)
+	}
+}
+func evidenceDefinitive(err error) bool {
+	return err == nil || errors.Is(err, ErrAgentEventScope) || errors.Is(err, ErrAgentEventCursor) || errors.Is(err, models.ErrAgentEvidenceBusy) || errors.Is(err, models.ErrAgentEvidenceLimit) || errors.Is(err, models.ErrAgentEvidenceReplay) || errors.Is(err, models.ErrAgentEvidenceInvalid) || errors.Is(err, models.ErrAgentEvidenceUnavailable) || errors.Is(err, ErrAgentNotFound) || errors.Is(err, ErrAgentRevoked) || errors.Is(err, ErrAgentExpired) || errors.Is(err, ErrAgentCapability)
+}
+func tokenAllowsEvidence(t models.APIToken, scope string, e primitive.ObjectID, ns string, now time.Time) bool {
+	if t.ID.IsZero() || t.RevokedAt != nil || !t.ExpiresAt.After(now) || !observationContains(t.Scopes, scope) {
+		return false
+	}
+	if len(t.EnvironmentIDs) > 0 && !observationContains(t.EnvironmentIDs, e.Hex()) {
+		return false
+	}
+	if t.Namespaces != nil && (models.ValidateNamespaceRestrictions(t.Namespaces) != nil || !observationContains(t.Namespaces, ns)) {
+		return false
+	}
+	return true
+}
+func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, registration primitive.ObjectID, q AgentEvidenceQuery, kind string) (c *evidenceClaim, err error) {
+	if !s.ready() {
+		return nil, models.ErrAgentEvidenceUnavailable
+	}
+	if a == nil || a.WorkspaceID().IsZero() || a.UserID().IsZero() || registration.IsZero() || q.EnvironmentID.IsZero() || models.ValidateNamespaceRestrictions([]string{q.Namespace}) != nil || len(q.ResourceID) != 64 {
+		return nil, ErrAgentEventScope
+	}
+	op, cancel := context.WithTimeout(ctx, 12*time.Second)
+	c = &evidenceClaim{ctx: op, cancel: cancel, id: primitive.NewObjectID()}
+	defer func() {
 		if err != nil {
-			return page, err
+			s.finish(c, err)
 		}
-		query.BeforeAt = time.UnixMilli(cursor.BeforeAt).UTC()
-		query.BeforeID, _ = primitive.ObjectIDFromHex(cursor.BeforeID)
+	}()
+	m, found, lookupErr := s.Memberships.FindMembership(op, a.WorkspaceID(), a.UserID())
+	if lookupErr != nil {
+		return c, models.ErrAgentEvidenceUnavailable
 	}
-	rows, err := s.store.ListEvents(ctx, query)
-	if err != nil {
-		return page, err
+	scope := "agents:" + kind + ":read"
+	if !found || m.ID.IsZero() || m.ID != a.MembershipID() || m.WorkspaceID != a.WorkspaceID() || m.UserID != a.UserID() || m.Status != models.MembershipStatusActive || !m.Role.IsValid() || m.Role != a.Role() || m.AccessScopeRevision != a.AccessScopeRevision() || m.AccessScope.Validate() != nil || !m.Role.AllowsScope(scope) || !m.AccessScope.AllowsNamespace(q.EnvironmentID, q.Namespace) || !a.AllowsNamespace(q.EnvironmentID, q.Namespace) {
+		return c, ErrAgentEventScope
 	}
-	items, more := boundedEvents(rows, query.Limit)
-	page.Items = items
-	page.HasMore = more
-	if len(items) > 0 && more {
-		last := items[len(items)-1]
-		token, err := s.encodeCursor(agentCursor{Kind: "events", ActorID: auth.ActorID.Hex(), WorkspaceID: auth.WorkspaceID.Hex(), MembershipID: auth.MembershipID.Hex(), ScopeRevision: auth.AccessScopeRevision, RegistrationID: filter.RegistrationID.Hex(), EnvironmentID: filter.EnvironmentID.Hex(), Namespace: filter.Namespace, Source: filter.Source, KindFilter: filter.Kind, From: filter.From.UnixMilli(), To: filter.To.UnixMilli(), Limit: query.Limit, BeforeAt: last.OccurredAt.UnixMilli(), BeforeID: last.ID.Hex()})
-		if err != nil {
-			return models.AgentEventPage{}, err
-		}
-		page.NextCursor = &token
-	}
-	return page, nil
-}
-
-func (s *AgentEventService) ListLogs(ctx context.Context, auth AgentWorkspaceReadAuthorization, filter AgentLogFilter) (models.AgentLogPage, error) {
-	page := models.AgentLogPage{Items: []models.AgentLogLine{}}
-	if s.store == nil {
-		return page, ErrAgentEventUnavailable
-	}
-	if err := s.authorizeRead(ctx, auth, filter.RegistrationID, filter.EnvironmentID, filter.Namespace); err != nil {
-		return page, err
-	}
-	if err := validateAgentFilter(filter.Limit, filter.EnvironmentID, filter.Namespace, filter.From, filter.To); err != nil || !validAgentFilterText(filter.Stream, 32) {
-		return page, err
-	}
-	query := models.AgentLogListQuery{WorkspaceID: auth.WorkspaceID, RegistrationID: filter.RegistrationID, EnvironmentID: filter.EnvironmentID, Namespace: filter.Namespace, Stream: filter.Stream, From: filter.From.UTC(), To: filter.To.UTC(), Limit: normalizeAgentLimit(filter.Limit)}
-	if filter.Cursor != "" {
-		cursor, err := s.decodeCursor(filter.Cursor, "logs", auth, filter.RegistrationID, filter.EnvironmentID, filter.Namespace, "", filter.Stream, "", filter.From, filter.To, filter.Limit)
-		if err != nil {
-			return page, err
-		}
-		query.BeforeAt = time.UnixMilli(cursor.BeforeAt).UTC()
-		query.BeforeID, _ = primitive.ObjectIDFromHex(cursor.BeforeID)
-	}
-	rows, err := s.store.ListLogs(ctx, query)
-	if err != nil {
-		return page, err
-	}
-	items, more := boundedLogs(rows, query.Limit)
-	page.Items = items
-	page.HasMore = more
-	if len(items) > 0 && more {
-		last := items[len(items)-1]
-		token, err := s.encodeCursor(agentCursor{Kind: "logs", ActorID: auth.ActorID.Hex(), WorkspaceID: auth.WorkspaceID.Hex(), MembershipID: auth.MembershipID.Hex(), ScopeRevision: auth.AccessScopeRevision, RegistrationID: filter.RegistrationID.Hex(), EnvironmentID: filter.EnvironmentID.Hex(), Namespace: filter.Namespace, Stream: filter.Stream, From: filter.From.UnixMilli(), To: filter.To.UnixMilli(), Limit: query.Limit, BeforeAt: last.OccurredAt.UnixMilli(), BeforeID: last.ID.Hex()})
-		if err != nil {
-			return models.AgentLogPage{}, err
-		}
-		page.NextCursor = &token
-	}
-	return page, nil
-}
-
-// RecordEvent and RecordLog are the mTLS source-side append boundaries. They
-// require the current registration/session and a capability; workspace pages
-// remain read-only.
-func (s *AgentEventService) RecordEvent(ctx context.Context, sessionID, registrationID primitive.ObjectID, credential string, event models.AgentEvent) error {
-	if s.store == nil {
-		return ErrAgentEventUnavailable
-	}
-	sess, reg, err := s.authorizeSession(ctx, sessionID, registrationID, credential, "observe")
-	if err != nil {
-		return err
-	}
-	if event.WorkspaceID != reg.WorkspaceID || event.EnvironmentID != reg.EnvironmentID || event.Namespace != reg.Namespace || event.RegistrationID != reg.ID || event.SessionID != sess.ID || event.Source != reg.ID.Hex() {
-		return ErrAgentEventScope
-	}
-	return s.store.AppendEvent(ctx, event)
-}
-func (s *AgentEventService) RecordLog(ctx context.Context, sessionID, registrationID primitive.ObjectID, credential string, line models.AgentLogLine) error {
-	if s.store == nil {
-		return ErrAgentEventUnavailable
-	}
-	sess, reg, err := s.authorizeSession(ctx, sessionID, registrationID, credential, "logs")
-	if err != nil {
-		return err
-	}
-	if line.WorkspaceID != reg.WorkspaceID || line.EnvironmentID != reg.EnvironmentID || line.Namespace != reg.Namespace || line.RegistrationID != reg.ID || line.SessionID != sess.ID || line.Source != reg.ID.Hex() {
-		return ErrAgentEventScope
-	}
-	return s.store.AppendLog(ctx, line)
-}
-
-func (s *AgentEventService) authorizeRead(ctx context.Context, auth AgentWorkspaceReadAuthorization, registrationID, environmentID primitive.ObjectID, namespace string) error {
-	if auth.WorkspaceID.IsZero() || auth.ActorID.IsZero() || auth.MembershipID.IsZero() || !auth.MembershipActive || !auth.Role.IsValid() || !auth.Role.AllowsScope("agents:read") || registrationID.IsZero() || environmentID.IsZero() || namespace == "" || models.ValidateNamespaceRestrictions([]string{namespace}) != nil || !auth.AccessScope.AllowsNamespace(environmentID, namespace) {
-		return ErrAgentEventScope
-	}
-	_, _, err := s.authorizeSource(ctx, auth.WorkspaceID, registrationID, environmentID, namespace)
-	if err != nil {
-		return err
-	}
-	if s.environments != nil {
-		env, lookupErr := s.environments.GetEnvironment(ctx, auth.WorkspaceID, environmentID)
+	if token != nil {
+		current, lookupErr := s.Tokens.Find(op, m.WorkspaceID, token.ID)
 		if lookupErr != nil {
-			return ErrAgentEventUnavailable
+			return c, ErrAgentEventScope
 		}
-		if env == nil || env.ID != environmentID || env.WorkspaceID != auth.WorkspaceID {
+		if current.UserID != m.UserID || current.Hash != token.Hash || current.RotationCount != token.RotationCount || !tokenAllowsEvidence(current, scope, q.EnvironmentID, q.Namespace, s.now()) {
+			return c, ErrAgentEventScope
+		}
+		if err = s.Tokens.AcquireAgentEvidenceToken(op, current, c.id); err != nil {
+			return c, err
+		}
+		c.token = &current
+	}
+	if _, err = s.Memberships.AcquireInboxPolicy(op, m, c.id); err != nil {
+		return c, models.ErrAgentEvidenceBusy
+	}
+	c.m = m
+	env, lookupErr := s.Environments.GetEnvironment(op, m.WorkspaceID, q.EnvironmentID)
+	if lookupErr != nil {
+		return c, models.ErrAgentEvidenceUnavailable
+	}
+	if env == nil || env.ID != q.EnvironmentID || env.WorkspaceID != m.WorkspaceID {
+		return c, ErrAgentEventScope
+	}
+	reg, sess, lookupErr := s.liveSource(op, m.WorkspaceID, registration, q.EnvironmentID, q.Namespace, kind)
+	if lookupErr != nil {
+		return c, lookupErr
+	}
+	c.reg, c.sess = reg, sess
+	source, received, lookupErr := s.resource(op, reg, sess, q.ResourceID)
+	if lookupErr != nil {
+		return c, lookupErr
+	}
+	c.claim = uuid.NewString()
+	if err = s.Agents.AcquireEvidenceSource(op, reg, sess, c.claim, kind+".read", source.Resource); err != nil {
+		c.claim = ""
+		return c, err
+	}
+	source, received, lookupErr = s.resource(op, reg, sess, q.ResourceID)
+	if lookupErr != nil {
+		return c, lookupErr
+	}
+	c.source, c.received = source, received
+	if kind == "logs" && (source.Resource.Group != "" || source.Resource.Resource != "pods") {
+		return c, ErrAgentEventScope
+	}
+	if s.afterReadClaim != nil {
+		s.afterReadClaim(op)
+	}
+	return c, nil
+}
+func (s *AgentEventService) liveSource(ctx context.Context, w, registration, environment primitive.ObjectID, ns, kind string) (models.AgentRegistration, models.AgentSession, error) {
+	reg, found, err := s.Agents.LookupRegistrationContext(ctx, registration)
+	if err != nil {
+		return reg, models.AgentSession{}, models.ErrAgentEvidenceUnavailable
+	}
+	if !found || reg.ID != registration || reg.WorkspaceID != w || reg.EnvironmentID != environment || reg.Namespace != ns || reg.Status != models.AgentActive || reg.RevokedAt != nil || reg.CurrentSessionID.IsZero() || !observationContains(reg.Capabilities, "observe") || !observationContains(reg.Capabilities, kind+".read") {
+		return reg, models.AgentSession{}, ErrAgentEventScope
+	}
+	sess, found, err := s.Agents.LookupSessionContext(ctx, reg.CurrentSessionID)
+	if err != nil {
+		return reg, sess, models.ErrAgentEvidenceUnavailable
+	}
+	if !found || sess.RegistrationID != reg.ID || sess.WorkspaceID != w || sess.EnvironmentID != environment || sess.Namespace != ns || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.now().Add(15*time.Second)) || !observationContains(sess.Capabilities, "observe") || !observationContains(sess.Capabilities, kind+".read") {
+		return reg, sess, models.ErrAgentEvidenceUnavailable
+	}
+	return reg, sess, nil
+}
+func (s *AgentEventService) resource(ctx context.Context, reg models.AgentRegistration, sess models.AgentSession, key string) (models.AgentEvidenceSource, time.Time, error) {
+	state, err := s.Store.Observation(ctx, reg.WorkspaceID, reg.EnvironmentID, reg.ID)
+	if err != nil {
+		return models.AgentEvidenceSource{}, time.Time{}, models.ErrAgentEvidenceUnavailable
+	}
+	now := s.now()
+	if state.SessionID != sess.ID || state.RegistrationID != reg.ID || state.WorkspaceID != reg.WorkspaceID || state.EnvironmentID != reg.EnvironmentID || state.ReceivedAt.Before(now.Add(-2*time.Minute)) || state.ReceivedAt.After(now.Add(5*time.Second)) {
+		return models.AgentEvidenceSource{}, time.Time{}, models.ErrAgentEvidenceUnavailable
+	}
+	for _, obj := range state.Objects {
+		if obj.Namespace != reg.Namespace || observedResourceID(obj) != key {
+			continue
+		}
+		gv := strings.Split(obj.GroupVersion, "/")
+		resource := models.AgentEvidenceResource{Version: gv[0], Resource: obj.Resource, Name: obj.Name, UID: obj.UID}
+		if len(gv) == 2 {
+			resource.Group, resource.Version = gv[0], gv[1]
+		}
+		source := models.AgentEvidenceSource{RegistrationID: reg.ID.Hex(), SessionID: sess.ID.Hex(), WorkspaceID: reg.WorkspaceID.Hex(), EnvironmentID: reg.EnvironmentID.Hex(), Namespace: reg.Namespace, ResourceID: key, Resource: resource}
+		if !source.Valid() || !sessionObservationResourceAllowed(effectiveAgentResources(sess.Resources, reg.Resources), obj.GroupVersion, obj.Resource) || !observationManagedScopeAllowed(obj, reg.WorkspaceID, reg.EnvironmentID) {
+			return source, state.ReceivedAt, ErrAgentEventScope
+		}
+		return source, state.ReceivedAt, nil
+	}
+	return models.AgentEvidenceSource{}, state.ReceivedAt, ErrAgentEventScope
+}
+func (s *AgentEventService) validateFinal(c *evidenceClaim, kind string) error {
+	if c.ctx.Err() != nil {
+		return c.ctx.Err()
+	}
+	if err := s.Agents.CheckEvidenceSource(c.ctx, c.reg.ID, c.sess.ID, c.claim); err != nil {
+		return err
+	}
+	reg, sess, err := s.liveSource(c.ctx, c.reg.WorkspaceID, c.reg.ID, c.reg.EnvironmentID, c.reg.Namespace, kind)
+	if err != nil {
+		return err
+	}
+	source, stamp, err := s.resource(c.ctx, reg, sess, c.source.ResourceID)
+	if err != nil {
+		return err
+	}
+	if source != c.source || !stamp.Equal(c.received) {
+		return models.ErrAgentEvidenceUnavailable
+	}
+	if !c.m.ID.IsZero() {
+		m, found, err := s.Memberships.FindMembership(c.ctx, c.m.WorkspaceID, c.m.UserID)
+		if err != nil {
+			return models.ErrAgentEvidenceUnavailable
+		}
+		if !found || m.ID != c.m.ID || m.Status != models.MembershipStatusActive || m.Role != c.m.Role || m.AccessScopeRevision != c.m.AccessScopeRevision || !reflect.DeepEqual(m.AccessScope, c.m.AccessScope) {
+			return ErrAgentEventScope
+		}
+	}
+	if c.token != nil {
+		t, err := s.Tokens.Find(c.ctx, c.token.WorkspaceID, c.token.ID)
+		if err != nil || t.Hash != c.token.Hash || t.RotationCount != c.token.RotationCount || !tokenAllowsEvidence(t, "agents:"+kind+":read", reg.EnvironmentID, reg.Namespace, s.now()) {
 			return ErrAgentEventScope
 		}
 	}
 	return nil
 }
-func (s *AgentEventService) authorizeSource(ctx context.Context, workspace, registrationID, environmentID primitive.ObjectID, namespace string) (models.AgentSession, models.AgentRegistration, error) {
-	if s.agents == nil {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventUnavailable
+func (s *AgentEventService) ingest(ctx context.Context, session, identity primitive.ObjectID, credential, kind string, raw []byte) (replayed bool, err error) {
+	if !s.ready() {
+		return false, models.ErrAgentEvidenceUnavailable
 	}
-	p, ok := s.agents.(AgentPersistence)
-	if !ok {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventUnavailable
-	}
-	reg, found, err := p.LookupRegistrationContext(ctx, registrationID)
+	op, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	sess, reg, err := NewAgentRegistrationService(s.Agents).AuthorizeSessionContext(op, session, identity, credential)
 	if err != nil {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventUnavailable
+		return false, err
 	}
-	if !found || reg.Status != models.AgentActive || reg.WorkspaceID != workspace || reg.EnvironmentID != environmentID || reg.Namespace != namespace || reg.CurrentSessionID.IsZero() {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventScope
+	if reg.ID != identity || sess.ID != session || reg.WorkspaceID != sess.WorkspaceID || reg.EnvironmentID != sess.EnvironmentID || reg.Namespace != sess.Namespace || !observationContains(sess.Capabilities, kind+".read") || !observationContains(sess.Capabilities, "observe") {
+		return false, ErrAgentCapability
 	}
-	sess, found, err := p.LookupSessionContext(ctx, reg.CurrentSessionID)
+	now := s.now()
+	record := repositories.AgentEvidenceBatchRecord{Kind: kind, ReceivedAt: now}
+	var source models.AgentEvidenceSource
+	if kind == "events" {
+		var batch models.AgentEventBatch
+		if models.DecodeAgentEvidence(raw, &batch) != nil || !batch.Valid(now) {
+			return false, models.ErrAgentEvidenceInvalid
+		}
+		record.BatchID, record.Sequence, source = batch.BatchID, batch.Sequence, batch.Source
+		record.Body, _ = json.Marshal(batch)
+	} else {
+		var batch models.AgentLogBatch
+		if models.DecodeAgentEvidence(raw, &batch) != nil || !batch.Valid(now) {
+			return false, models.ErrAgentEvidenceInvalid
+		}
+		record.BatchID, record.Sequence, source = batch.BatchID, batch.Sequence, batch.Source
+		record.Body, _ = json.Marshal(batch)
+	}
+	if source.RegistrationID != reg.ID.Hex() || source.SessionID != sess.ID.Hex() || source.WorkspaceID != reg.WorkspaceID.Hex() || source.EnvironmentID != reg.EnvironmentID.Hex() || source.Namespace != reg.Namespace {
+		return false, ErrAgentEventScope
+	}
+	if len(record.Body) > models.AgentEvidenceMaxBytes {
+		return false, models.ErrAgentEvidenceInvalid
+	}
+	current, _, err := s.resource(op, reg, sess, source.ResourceID)
 	if err != nil {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventUnavailable
+		return false, err
 	}
-	if !found || sess.ID != reg.CurrentSessionID || sess.RegistrationID != reg.ID || sess.WorkspaceID != reg.WorkspaceID || sess.EnvironmentID != reg.EnvironmentID || sess.Namespace != reg.Namespace || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.now()) {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventScope
+	if source != current {
+		return false, ErrAgentEventScope
 	}
-	return sess, reg, nil
+	claim := uuid.NewString()
+	if err = s.Agents.AcquireEvidenceSource(op, reg, sess, claim, kind+".read", source.Resource); err != nil {
+		return false, err
+	}
+	defer func() {
+		if op.Err() == nil && evidenceDefinitive(err) {
+			clean, done := context.WithTimeout(context.Background(), 3*time.Second)
+			defer done()
+			_ = s.Agents.ReleaseAlertSource(clean, reg.ID, claim)
+		}
+	}()
+	operation := primitive.NewObjectID()
+	requestID := uuid.NewString()
+	action := "agent_event.recorded"
+	if kind == "logs" {
+		action = "agent_log.recorded"
+	}
+	audit := models.AuditEvent{WorkspaceID: reg.WorkspaceID, ActorID: reg.ID, OperationID: operation, ResourceID: reg.ID, RequestID: requestID, Action: action, Outcome: "attempted"}
+	if err = s.Audit.Record(op, audit); err != nil {
+		return false, err
+	}
+	defer func() {
+		audit.Outcome = "succeeded"
+		if err != nil {
+			audit.Outcome = "failed"
+		}
+		if auditErr := s.Audit.Record(op, audit); auditErr != nil && err == nil {
+			err = models.ErrAgentEvidenceUnavailable
+		}
+	}()
+	current, _, err = s.resource(op, reg, sess, source.ResourceID)
+	if err != nil {
+		return false, err
+	}
+	if current != source {
+		return false, ErrAgentEventScope
+	}
+	record.Source, record.Digest = source, repositories.AgentEvidenceDigest(record.Body)
+	previous, found, err := s.Store.Load(op, reg.WorkspaceID, reg.ID, sess.ID, now)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		if err = s.validateDocument(previous, reg, sess, now); err != nil {
+			return false, err
+		}
+		for _, old := range previous.Batches {
+			if old.BatchID == record.BatchID {
+				if old.Kind == record.Kind && old.Sequence == record.Sequence && old.Digest == record.Digest {
+					return true, nil
+				}
+				return false, models.ErrAgentEvidenceReplay
+			}
+		}
+	}
+	next := previous
+	if !found {
+		next = repositories.AgentEvidenceDocument{ID: repositories.AgentEvidenceDocumentID(reg.ID, sess.ID), WorkspaceID: reg.WorkspaceID, RegistrationID: reg.ID, SessionID: sess.ID, Batches: []repositories.AgentEvidenceBatchRecord{}}
+	}
+	last := next.LastEvents
+	if kind == "logs" {
+		last = next.LastLogs
+	}
+	if record.Sequence <= last {
+		return false, models.ErrAgentEvidenceReplay
+	}
+	kept := make([]repositories.AgentEvidenceBatchRecord, 0, len(next.Batches))
+	for _, old := range next.Batches {
+		if old.ReceivedAt.After(now.Add(-models.AgentEvidenceRetention)) {
+			kept = append(kept, old)
+		}
+	}
+	if len(kept) >= models.AgentEvidenceMaxBatches {
+		return false, models.ErrAgentEvidenceLimit
+	}
+	next.Batches = append(kept, record)
+	next.Revision++
+	next.ExpiresAt = now.Add(models.AgentEvidenceRetention)
+	if kind == "events" {
+		next.LastEvents = record.Sequence
+	} else {
+		next.LastLogs = record.Sequence
+	}
+	if err = s.Agents.CheckEvidenceSource(op, reg.ID, sess.ID, claim); err != nil {
+		return false, err
+	}
+	currentReg, currentSession, proofErr := s.liveSource(op, reg.WorkspaceID, reg.ID, reg.EnvironmentID, reg.Namespace, kind)
+	if proofErr != nil {
+		return false, proofErr
+	}
+	verified, _, proofErr := s.resource(op, currentReg, currentSession, source.ResourceID)
+	if proofErr != nil {
+		return false, proofErr
+	}
+	if verified != source {
+		return false, ErrAgentEventScope
+	}
+	var old *repositories.AgentEvidenceDocument
+	if found {
+		old = &previous
+	}
+	err = s.Store.Save(op, old, next)
+	return false, err
 }
-func (s *AgentEventService) authorizeSession(ctx context.Context, sessionID, registrationID primitive.ObjectID, credential, capability string) (models.AgentSession, models.AgentRegistration, error) {
-	if s.agents == nil {
-		return models.AgentSession{}, models.AgentRegistration{}, ErrAgentEventUnavailable
-	}
-	sess, reg, err := NewAgentRegistrationService(s.agents).AuthorizeSessionContext(ctx, sessionID, registrationID, credential)
-	if err != nil {
-		return sess, reg, err
-	}
-	if !hasAgentCapability(sess.Capabilities, capability) {
-		return sess, reg, ErrAgentEventCapability
-	}
-	return sess, reg, nil
+func (s *AgentEventService) IngestEvents(ctx context.Context, session, identity primitive.ObjectID, credential string, raw []byte) (bool, error) {
+	return s.ingest(ctx, session, identity, credential, "events", raw)
+}
+func (s *AgentEventService) IngestLogs(ctx context.Context, session, identity primitive.ObjectID, credential string, raw []byte) (bool, error) {
+	return s.ingest(ctx, session, identity, credential, "logs", raw)
 }
 
-func (s *AgentEventService) encodeCursor(c agentCursor) (string, error) {
-	if len(s.key) < 32 {
-		return "", ErrAgentEventUnavailable
+func (s *AgentEventService) validateDocument(row repositories.AgentEvidenceDocument, reg models.AgentRegistration, sess models.AgentSession, now time.Time) error {
+	if row.ID != repositories.AgentEvidenceDocumentID(reg.ID, sess.ID) || row.WorkspaceID != reg.WorkspaceID || row.RegistrationID != reg.ID || row.SessionID != sess.ID || row.Revision < 1 || row.LastEvents > models.AgentEvidenceMaxSequence || row.LastLogs > models.AgentEvidenceMaxSequence || !row.ExpiresAt.After(now) || len(row.Batches) > models.AgentEvidenceMaxBatches || row.Batches == nil {
+		return models.ErrAgentEvidenceUnavailable
 	}
-	c.Version, c.ExpiresAt = 1, s.now().Add(agentEventCursorTTL).Unix()
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return "", err
+	seen := map[string]bool{}
+	last := map[string]uint64{}
+	for _, batch := range row.Batches {
+		if !models.CanonicalEvidenceUUID(batch.BatchID) || seen[batch.BatchID] || batch.Sequence == 0 || batch.Sequence <= last[batch.Kind] || batch.Sequence > models.AgentEvidenceMaxSequence || batch.ReceivedAt.IsZero() || batch.ReceivedAt.After(now.Add(5*time.Second)) || repositories.AgentEvidenceDigest(batch.Body) != batch.Digest || batch.Source.RegistrationID != reg.ID.Hex() || batch.Source.SessionID != sess.ID.Hex() || batch.Source.WorkspaceID != reg.WorkspaceID.Hex() || batch.Source.EnvironmentID != reg.EnvironmentID.Hex() || batch.Source.Namespace != reg.Namespace || !batch.Source.Valid() {
+			return models.ErrAgentEvidenceUnavailable
+		}
+		seen[batch.BatchID] = true
+		last[batch.Kind] = batch.Sequence
+		switch batch.Kind {
+		case "events":
+			var body models.AgentEventBatch
+			if models.DecodeAgentEvidence(batch.Body, &body) != nil || !body.Valid(batch.ReceivedAt) || body.BatchID != batch.BatchID || body.Sequence != batch.Sequence || body.Source != batch.Source {
+				return models.ErrAgentEvidenceUnavailable
+			}
+		case "logs":
+			var body models.AgentLogBatch
+			if models.DecodeAgentEvidence(batch.Body, &body) != nil || !body.Valid(batch.ReceivedAt) || body.BatchID != batch.BatchID || body.Sequence != batch.Sequence || body.Source != batch.Source {
+				return models.ErrAgentEvidenceUnavailable
+			}
+		default:
+			return models.ErrAgentEvidenceUnavailable
+		}
 	}
-	mac := hmac.New(sha256.New, s.key)
-	mac.Write(raw)
-	packed := append(raw, mac.Sum(nil)...)
-	return base64.RawURLEncoding.EncodeToString(packed), nil
+	if last["events"] > row.LastEvents || last["logs"] > row.LastLogs {
+		return models.ErrAgentEvidenceUnavailable
+	}
+	return nil
 }
-func (s *AgentEventService) decodeCursor(token, kind string, auth AgentWorkspaceReadAuthorization, registrationID, environmentID primitive.ObjectID, namespace, kindFilter, stream, source string, from, to time.Time, limit int) (agentCursor, error) {
-	var c agentCursor
-	if len(s.key) < 32 || len(token) > 4096 {
+
+type evidenceCursor struct {
+	Purpose                            string `json:"purpose"`
+	Expires                            int64  `json:"expires"`
+	Actor, Workspace, Membership, Role string
+	Revision                           int64
+	Token                              string
+	TokenRevision                      int
+	Source                             models.AgentEvidenceSource
+	Start, End                         time.Time
+	Limit                              int
+	BatchSequence, EntrySequence       uint64
+}
+
+func (s *AgentEventService) cursor(c evidenceCursor) string {
+	raw, _ := json.Marshal(c)
+	mac := hmac.New(sha256.New, s.Key)
+	_, _ = mac.Write(raw)
+	return base64.RawURLEncoding.EncodeToString(append(raw, mac.Sum(nil)...))
+}
+func (s *AgentEventService) parseCursor(value string) (evidenceCursor, error) {
+	var c evidenceCursor
+	if len(value) > 4096 {
 		return c, ErrAgentEventCursor
 	}
-	packed, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || len(packed) < sha256.Size {
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil || len(raw) <= sha256.Size {
 		return c, ErrAgentEventCursor
 	}
-	raw, sig := packed[:len(packed)-sha256.Size], packed[len(packed)-sha256.Size:]
-	mac := hmac.New(sha256.New, s.key)
-	mac.Write(raw)
-	if !hmac.Equal(sig, mac.Sum(nil)) {
-		return c, ErrAgentEventCursor
-	}
-	if json.Unmarshal(raw, &c) != nil || c.Version != 1 || c.Kind != kind || c.ExpiresAt <= s.now().Unix() || c.ActorID != auth.ActorID.Hex() || c.WorkspaceID != auth.WorkspaceID.Hex() || c.MembershipID != auth.MembershipID.Hex() || c.ScopeRevision != auth.AccessScopeRevision || c.RegistrationID != registrationID.Hex() || c.EnvironmentID != environmentID.Hex() || c.Namespace != namespace || c.KindFilter != kindFilter || c.Stream != stream || c.Source != source || c.Limit != normalizeAgentLimit(limit) || c.From != from.UnixMilli() || c.To != to.UnixMilli() {
-		return c, ErrAgentEventCursor
-	}
-	if _, err = primitive.ObjectIDFromHex(c.BeforeID); err != nil || c.BeforeAt <= 0 {
+	body, sig := raw[:len(raw)-sha256.Size], raw[len(raw)-sha256.Size:]
+	mac := hmac.New(sha256.New, s.Key)
+	_, _ = mac.Write(body)
+	if !hmac.Equal(sig, mac.Sum(nil)) || json.Unmarshal(body, &c) != nil || c.Expires <= s.now().Unix() {
 		return c, ErrAgentEventCursor
 	}
 	return c, nil
 }
+func (s *AgentEventService) selection(c *evidenceClaim, q AgentEvidenceQuery, kind string) (AgentEvidenceQuery, evidenceCursor, error) {
+	if q.Limit == 0 {
+		q.Limit = 20
+	}
+	if q.Limit < 1 || q.Limit > 50 {
+		return q, evidenceCursor{}, models.ErrAgentEvidenceInvalid
+	}
+	base := evidenceCursor{Purpose: "agent-evidence-v1:" + kind, Actor: c.m.UserID.Hex(), Workspace: c.m.WorkspaceID.Hex(), Membership: c.m.ID.Hex(), Role: string(c.m.Role), Revision: c.m.AccessScopeRevision, Source: c.source, Limit: q.Limit}
+	if c.token != nil {
+		base.Token = c.token.ID.Hex()
+		base.TokenRevision = c.token.RotationCount
+	}
+	now := s.now()
+	if q.Cursor != "" {
+		old, err := s.parseCursor(q.Cursor)
+		if err != nil {
+			return q, base, err
+		}
+		if q.Start.IsZero() && q.End.IsZero() {
+			q.Start, q.End = old.Start, old.End
+		}
+		test := base
+		test.Start, test.End = q.Start, q.End
+		copy := old
+		copy.Expires = 0
+		copy.BatchSequence = 0
+		copy.EntrySequence = 0
+		if copy != test {
+			return q, base, ErrAgentEventCursor
+		}
+		base.BatchSequence, base.EntrySequence = old.BatchSequence, old.EntrySequence
+	}
+	if q.Start.IsZero() != q.End.IsZero() {
+		return q, base, models.ErrAgentEvidenceInvalid
+	}
+	if q.Start.IsZero() {
+		q.End = now
+		q.Start = now.Add(-5 * time.Minute)
+	}
+	q.Start, q.End = q.Start.UTC(), q.End.UTC()
+	if q.Start.Before(now.Add(-models.AgentEvidenceRetention)) || q.End.After(now.Add(5*time.Second)) || q.End.Before(q.Start) || q.End.Sub(q.Start) > 5*time.Minute {
+		return q, base, models.ErrAgentEvidenceInvalid
+	}
+	base.Start, base.End = q.Start, q.End
+	return q, base, nil
+}
 
-func validateAgentFilter(limit int, env primitive.ObjectID, namespace string, from, to time.Time) error {
-	if env.IsZero() || namespace == "" || len(namespace) > 253 || strings.ContainsAny(namespace, " /\\\r\n") || models.ValidateNamespaceRestrictions([]string{namespace}) != nil || (limit != 0 && (limit < 1 || limit > models.MaxAgentPageSize)) || (!from.IsZero() && !to.IsZero() && from.After(to)) {
-		return ErrAgentEventLimit
-	}
-	return nil
-}
-func normalizeAgentLimit(v int) int {
-	if v == 0 {
-		return 50
-	}
-	return v
+type evidenceItem struct {
+	batch, entry uint64
+	event        *models.AgentEventEnvelope
+	log          *models.AgentLogEntry
 }
 
-func validAgentFilterText(value string, max int) bool {
-	return len(value) <= max && !strings.ContainsAny(value, "\x00\r\n")
-}
-func hasAgentCapability(caps []string, wanted string) bool {
-	for _, c := range caps {
-		if c == wanted {
-			return true
+func (s *AgentEventService) read(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery, kind string) (out any, err error) {
+	c, err := s.beginRead(ctx, a, token, reg, q, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { s.finish(c, err) }()
+	q, cursor, err := s.selection(c, q, kind)
+	if err != nil {
+		return nil, err
+	}
+	row, found, err := s.Store.Load(c.ctx, c.reg.WorkspaceID, c.reg.ID, c.sess.ID, s.now())
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, models.ErrAgentEvidenceUnavailable
+	}
+	if err = s.validateDocument(row, c.reg, c.sess, s.now()); err != nil {
+		return nil, err
+	}
+	entries := []evidenceItem{}
+	currentHistory := false
+	for _, batch := range row.Batches {
+		if batch.Kind != kind || batch.Source != c.source || !batch.ReceivedAt.After(s.now().Add(-models.AgentEvidenceRetention)) {
+			continue
+		}
+		currentHistory = true
+		if kind == "events" {
+			var data models.AgentEventBatch
+			_ = models.DecodeAgentEvidence(batch.Body, &data)
+			for i := range data.Events {
+				item := data.Events[i]
+				if item.OccurredAt.Before(q.Start) || item.OccurredAt.After(q.End) {
+					continue
+				}
+				entries = append(entries, evidenceItem{batch: batch.Sequence, entry: item.Sequence, event: &item})
+			}
+		} else {
+			var data models.AgentLogBatch
+			_ = models.DecodeAgentEvidence(batch.Body, &data)
+			for i := range data.Entries {
+				item := data.Entries[i]
+				if item.Timestamp.Before(q.Start) || item.Timestamp.After(q.End) {
+					continue
+				}
+				entries = append(entries, evidenceItem{batch: batch.Sequence, entry: item.Sequence, log: &item})
+			}
 		}
 	}
-	return false
-}
-func boundedEvents(rows []models.AgentEvent, limit int) ([]models.AgentEvent, bool) {
-	more := len(rows) > limit
-	if more {
-		rows = rows[:limit]
+	if !currentHistory {
+		return nil, models.ErrAgentEvidenceUnavailable
 	}
-	items := make([]models.AgentEvent, 0, len(rows))
-	size := 2
-	for _, item := range rows {
-		encoded, _ := json.Marshal(item)
-		if size+len(encoded)+1 > models.MaxAgentPageBytes && len(items) > 0 {
-			return items, true
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].batch != entries[j].batch {
+			return entries[i].batch > entries[j].batch
 		}
-		items = append(items, item)
-		size += len(encoded) + 1
-	}
-	return items, more
-}
-func boundedLogs(rows []models.AgentLogLine, limit int) ([]models.AgentLogLine, bool) {
-	more := len(rows) > limit
-	if more {
-		rows = rows[:limit]
-	}
-	items := make([]models.AgentLogLine, 0, len(rows))
-	size := 2
-	for _, item := range rows {
-		encoded, _ := json.Marshal(item)
-		if size+len(encoded)+1 > models.MaxAgentPageBytes && len(items) > 0 {
-			return items, true
+		return entries[i].entry > entries[j].entry
+	})
+	selected := []evidenceItem{}
+	for _, item := range entries {
+		if cursor.BatchSequence > 0 && (item.batch > cursor.BatchSequence || item.batch == cursor.BatchSequence && item.entry >= cursor.EntrySequence) {
+			continue
 		}
-		items = append(items, item)
-		size += len(encoded) + 1
+		selected = append(selected, item)
 	}
-	return items, more
+	count := len(selected)
+	if count > q.Limit {
+		count = q.Limit
+	}
+	events := []models.AgentEventEnvelope{}
+	logs := []models.AgentLogEntry{}
+	info := models.PageInfo{}
+	size := 0
+	for i := 0; i < count; i++ {
+		item := selected[i]
+		var value any = item.log
+		if kind == "events" {
+			value = item.event
+		}
+		raw, _ := json.Marshal(value)
+		if size+len(raw) > models.AgentEvidenceMaxBytes-8192 {
+			count = i
+			break
+		}
+		size += len(raw)
+		if kind == "events" {
+			events = append(events, *item.event)
+		} else {
+			logs = append(logs, *item.log)
+		}
+	}
+	if len(selected) > count && count > 0 {
+		last := selected[count-1]
+		cursor.Expires = s.now().Add(5 * time.Minute).Unix()
+		cursor.BatchSequence, cursor.EntrySequence = last.batch, last.entry
+		next := s.cursor(cursor)
+		info.NextCursor = &next
+		info.HasMore = true
+	}
+	if kind == "events" {
+		out = models.AgentEventsPage{SchemaVersion: "kubeorch.agent.events-page.v1", Source: c.source, ReceivedAt: c.received, Items: events, PageInfo: info}
+	} else {
+		out = models.AgentLogsPage{SchemaVersion: "kubeorch.agent.logs-page.v1", DataPolicy: "kubeorch.workload-log.v1", Source: c.source, ReceivedAt: c.received, Items: logs, PageInfo: info}
+	}
+	raw, encodeErr := json.Marshal(out)
+	if encodeErr != nil || len(raw) > models.AgentEvidenceMaxBytes {
+		return nil, models.ErrAgentEvidenceUnavailable
+	}
+	if err = s.validateFinal(c, kind); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+func (s *AgentEventService) Events(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery) (any, error) {
+	return s.read(ctx, a, token, reg, q, "events")
+}
+func (s *AgentEventService) Logs(ctx context.Context, a AgentEvidenceAccess, token *models.APIToken, reg primitive.ObjectID, q AgentEvidenceQuery) (any, error) {
+	return s.read(ctx, a, token, reg, q, "logs")
 }

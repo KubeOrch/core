@@ -1,65 +1,33 @@
-# Phase 1 Agent event and log-tail authority inventory
+# Phase 1 finite Agent evidence authority
 
-Date: 2026-10-16
+Updated 2026-10-17. Initial inventory identified Agent registration/session persistence, the observation projection, exact-current-membership workspace policy lease, API tokens, and closed audit allowlists as the authoritative seams. This implementation replaces the initial permissive unmerged event/log model completely.
 
-## Inventory
+## Public operations
 
-The existing Agent boundary is split between `models.AgentRegistration`/`AgentSession`,
-`services.AgentRegistrationService.AuthorizeSessionContext`, and the Mongo
-`AgentRegistrationRepository`. Registration and session rows already bind a source to
-workspace, environment, namespace, capabilities, resources, current session, expiry,
-and revocation. `services.AgentObservationService` validates the same bindings before
-accepting read-only observed summaries, and `middleware.WorkspaceAuthorization` provides
-the human/API-token membership and access-scope revision used by workspace handlers.
+GET `/v1/api/workspaces/{workspaceId}/agent-registrations/{registrationId}/events` requires `agents:events:read`; matching `/logs` requires `agents:logs:read`. Human sessions and explicitly scoped API tokens are supported. Required query fields are `environmentId`, `namespace`, and `resourceId`. Optional fields: `limit` (default20, range1..50), signed `cursor` (4096 bytes maximum), and paired RFC3339 `start`/`end` (at most five minutes within the last fifteen minutes). Unknown or duplicate keys fail closed. No workspace aggregate alias or endpoint override exists.
 
-Audit events are persisted through `AuditEventRepository` and `AuditEvent` has a closed
-schema and action allowlist. It is safe to add event/log action names and bounded source
-metadata fields only if the existing JSON/BSON fields and validation remain compatible.
-The current observation projection deliberately excludes raw Kubernetes specs and free
-form payloads; the new read contracts must preserve that rule.
+Pages contain schemaVersion, current source, observation receivedAt, stale:false, positive items, and pageInfo:{nextCursor,hasMore}. Log pages additionally require fixed dataPolicy:kubeorch.workload-log.v1. Missing current history, stale observations, corrupt rows, expired sources, and unavailable storage are unavailable outcomes, distinct from a successful empty selected window.
 
-There is no existing workspace Agent event or log-tail read model, cursor signer, or
-workspace-facing route in this branch. This implementation therefore adds only models,
-bounded Mongo storage, service-level authorization, and focused tests. Route/OpenAPI/UI
-integration remains with the parent integration lane.
+Source contains canonical registration/session/workspace/environment IDs, literal namespace, opaque resourceId, and resource:{group?,version,resource,name,uid}. ResourceId preserves the existing SHA256(groupVersion NUL resource NUL namespace NUL name) inventory algorithm; every operation separately binds the current Kubernetes UID. Events support Pods/Jobs; logs support Pods only.
 
-## Frozen additive contract for the integration lane
+Event items are kubeorch.agent.event.v1 envelopes with canonical nonzero UUID eventId, sequence, occurredAt, exact source, kind ADDED/MODIFIED/DELETED/STATUS, and typed state. Required phase: Pending/Running/Succeeded/Failed/Unknown/Active/Terminating. Optional ready:boolean; reasonCode:Ready/NotReady/Completed/Failed/Active/Unknown; replica counts:integer0..1000000; observedGeneration:integer0..9000000000000000. All sequences are positive integers at most9000000000000000.
 
-The parent may expose these session-only, read-only operations:
+Log facts contain only sequence, timestamp, level debug/info/warn/error, eventCode STARTED/READY/RETRY/SUCCEEDED/FAILED/STOPPED, count0..1000000, durationMs0..300000, and untrusted:true. Raw messages/reasons/fields, labels, annotations, Kubernetes specs/data, environment values, secret values, and workload text are rejected before storage.
 
-* `GET /v1/api/workspaces/{workspaceId}/agent-events`
-* `GET /v1/api/workspaces/{workspaceId}/agent-logs`
-* `GET /v1/api/workspaces/{workspaceId}/agent-registrations/{registrationId}/events`
-* `GET /v1/api/workspaces/{workspaceId}/agent-registrations/{registrationId}/logs`
+## Agent transport
 
-Each operation requires the canonical workspace membership middleware, the requested
-environment/namespace to be allowed by the current access scope, and a currently active
-Agent registration plus its current unexpired session. A registration/session from a
-different workspace, environment, namespace, or source identity fails closed. Viewer and
-restricted memberships can read only their current scope. No operation applies, executes,
-opens a terminal, or returns raw Kubernetes objects.
+Only the dedicated mTLS router mounts POST `/api/agent-sessions/{sessionId}/event-stream/v1` and `/log-stream/v1`, plus canonical `/v1/api` equivalents. Both require verified certificate registration identity and current bearer session. Event transport accepts exactly kubeorch.agent.event-batch.v1 with UUID batchId, sequence, source, and1..64 EventEnvelope values. Log transport accepts exactly kubeorch.agent.log-page.v1 with the fixed data policy, source, window, at most64 structured facts, and bounded numeric omittedCount. Maximum body64KiB. Duplicate keys, case aliases, nulls, missing required fields, unknown fields, invalid UTF8, excessive nesting, and trailing JSON are rejected.
 
-The positive event DTO contains only `id`, `workspaceId`, `environmentId`, `namespace`,
-`registrationId`, `sessionId`, `source`, `sequence`, `kind`, `reason`, `message`,
-`occurredAt`, and a bounded `fields` map of safe scalar values. The positive log DTO
-contains `id`, the same scope/source identifiers, `stream`, `sequence`, `line`, and
-`occurredAt`. Labels, annotations, specs, data, token material, secret values, and
-arbitrary payloads are never returned or persisted.
+Registration and installation preview accept explicit events.read/logs.read capabilities. Preview emits disabled-by-default settings based on persisted capabilities; pods/log get permission requires logs.read and an explicit Pod grant. Existing Observe remains separate; no Secret read is added.
 
-Pages are bounded to 1..100 items and 256 KiB encoded response size. Event messages and
-log lines are each capped at 4 KiB; field maps are capped at 16 keys and 256 bytes per
-value. Retention is seven days or 100,000 rows per workspace/source family, with Mongo
-TTL indexes and a deterministic `(occurred_at, _id)` ordering. Cursor tokens are signed
-and expiry-bound, carrying actor, workspace, membership, access-scope revision,
-environment, namespace, source/registration, stream/filter, limit, and last position.
-Tampered, expired, actor-mismatched, scope-revision-mismatched, or foreign cursors are
-rejected without querying unscoped data.
+## Authority and finite storage
 
-## Implementation and verification
+Each human read re-reads exact current active membership, role, scope revision, environment/namespace grants, and token hash/revision/scopes/restrictions. It acquires the existing shared workspace policy. Token reads acquire a finite token lease honored by rotation and revocation. Registration, current session, expiry, capabilities, resource grant, current observation source/session, two-minute freshness, and UID are checked under the existing finite source lease and checked again before returning a page. Observation ingestion shares the source lease; resume/revoke already honor it. Ambiguous writes and cancellation retain leases until expiry; definitive outcomes release them.
 
-This branch will add additive `AgentEvent`/`AgentLogLine` models, Mongo repositories,
-cursor signing helpers, and service methods that receive a frozen authorization value or
-explicit workspace authorization input. Focused tests cover current role/scope narrowing,
-namespace and source mismatch, registration revocation/session expiry, cursor tampering
-and expiry, ordering/limits, bounded retention, and redaction. Existing audit schemas,
-routes, OpenAPI, and observation contracts remain unchanged.
+Mongo retains one CAS parent per registration/current session with at most128 combined batches. Each batch has at most64 entries/64KiB. Capacity is refused before writing. UUID/payload digest/sequence receipts permit exact replay and reject changed-payload or stale-sequence replay. Fifteen-minute retention uses TTL and explicit expiry filtering before lookup. Mongo checks BSON size before decoding (parent9MiB; observation4MiB). Unknown fields and every stored batch are validated before metadata/lookahead/hasMore. Failed index setup keeps the new family unavailable; no historical index is dropped.
+
+Five-minute HMAC cursors bind operation, actor, workspace, membershipID, role, scopeRevision, tokenID/revision if present, current registration/session/resourceUID, selected window, limit, and position. Encoded JSON pages are at most64KiB.
+
+## Verification
+
+Disposable Mongo tests use two independent services sharing one database: exact/changed-payload replay; cursor tampering/expiry; UID recreation; token rotation/revocation fencing; membership narrowing; read versus grant/resume/revoke/Observe writes; log refusal; corrupt/unknown/oversized parents; failed index setup/readiness; cancellation/ambiguous-write retained claims; expiry; and concurrent final capacity slot. Model tests reject secret-bearing fields, invalid enums, aliases, duplicate keys, nulls, missing fields, malformed UTF8, and trailing JSON. Root owns full-suite/OpenAPI compatibility, native Core/Agent/Kubernetes/browser verification, independent review, and serialized local-main merges.

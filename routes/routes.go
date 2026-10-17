@@ -194,6 +194,13 @@ func SetupRouter() *gin.Engine {
 		agentService := services.NewAgentRegistrationService(agentRepository)
 		agentHandler := handlers.NewAgentRegistrationHandler(agentService)
 		agentHandler.Environments = environmentApplicationRepository
+		agentEvidence := services.NewAgentEventService(database.Database, []byte(config.GetJWTSecret()))
+		if database.Database != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = agentEvidence.Store.EnsureIndexes(ctx)
+			cancel()
+		}
+		agentEvidenceHandler := handlers.NewAgentEventHandler(agentEvidence)
 		clusterInventoryHandler := &handlers.ClusterInventoryHandler{Service: services.NewClusterInventoryService(agentRepository, environmentApplicationRepository, services.NewAgentObservationService(agentRepository, repositories.NewAgentObservationRepository(database.Database))), Agents: agentService}
 		contextHandler := &handlers.ReadOnlyContextHandler{Service: services.NewReadOnlyContextService(environmentApplicationRepository, clusterInventoryHandler.Service), Audit: auditService}
 		buildJobs := repositories.NewWorkspaceBuildRepository(database.Database)
@@ -329,6 +336,8 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.POST("/agent-registrations", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.created", agentHandler.Create))
 				workspaceScoped.POST("/agent-registrations/:registrationId/installation-preview", middleware.SessionIdentityOnly(), agentHandler.InstallationPreview)
 				workspaceScoped.POST("/agent-registrations/:registrationId/revoke", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.revoked", agentHandler.Revoke))
+				workspaceScoped.GET("/agent-registrations/:registrationId/events", handlers.AuditedMutation(auditService, "agent_event.read", agentEvidenceHandler.Events))
+				workspaceScoped.GET("/agent-registrations/:registrationId/logs", handlers.AuditedMutation(auditService, "agent_log.read", agentEvidenceHandler.Logs))
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.GET("/integrations", integrationHandler.List)
 				workspaceScoped.GET("/integrations/:integrationId", integrationHandler.Get)

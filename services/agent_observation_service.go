@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/KubeOrch/core/models"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -86,6 +87,8 @@ func (s *AgentObservationService) Ingest(ctx context.Context, sessionID primitiv
 	return s.ingestAuthorized(ctx, session, registration, batch)
 }
 func (s *AgentObservationService) ingestAuthorized(ctx context.Context, session models.AgentSession, registration models.AgentRegistration, batch models.AgentObservationBatch) (models.AgentObservedState, error) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
 	workspace, werr := primitive.ObjectIDFromHex(batch.WorkspaceID)
 	environment, eerr := primitive.ObjectIDFromHex(batch.EnvironmentID)
 	if werr != nil || eerr != nil || environment.IsZero() || registration.EnvironmentID.IsZero() || workspace != registration.WorkspaceID || environment != registration.EnvironmentID || registration.Namespace == "" || batch.Capability != "observe" {
@@ -110,7 +113,42 @@ func (s *AgentObservationService) ingestAuthorized(ctx context.Context, session 
 		events[i] = models.AgentObservationEvent{Type: event.Type, Object: RedactAgentObservedObject(event.Object, now)}
 	}
 	state := models.AgentObservedState{ID: registration.ID, RegistrationID: registration.ID, WorkspaceID: workspace, EnvironmentID: environment, SessionID: session.ID, Sequence: batch.Sequence, ReceivedAt: now, Connected: true}
+	definite := false
+	// Observation writes share the finite source fence used by event/log
+	// evidence reads. A UID replacement cannot race a current-resource page.
+	if fence, ok := s.agents.(interface {
+		AcquireEvidenceSource(context.Context, models.AgentRegistration, models.AgentSession, string, string, models.AgentEvidenceResource) error
+		ReleaseAlertSource(context.Context, primitive.ObjectID, string) error
+		CheckEvidenceSource(context.Context, primitive.ObjectID, primitive.ObjectID, string) error
+	}); ok {
+		grant := models.AgentEvidenceResource{}
+		for _, resource := range effectiveResources {
+			if resource.Resource != "secrets" {
+				grant.Group, grant.Version, grant.Resource = resource.Group, resource.Version, resource.Resource
+				break
+			}
+		}
+		if grant.Resource == "" && len(effectiveResources) > 0 {
+			resource := effectiveResources[0]
+			grant.Group, grant.Version, grant.Resource = resource.Group, resource.Version, resource.Resource
+		}
+		claim := uuid.NewString()
+		if err := fence.AcquireEvidenceSource(ctx, registration, session, claim, "observe", grant); err != nil {
+			return state, err
+		}
+		defer func() {
+			if ctx.Err() == nil && definite {
+				cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+				defer done()
+				_ = fence.ReleaseAlertSource(cleanup, registration.ID, claim)
+			}
+		}()
+		if err := fence.CheckEvidenceSource(ctx, registration.ID, session.ID, claim); err != nil {
+			return state, err
+		}
+	}
 	result, err := s.store.Apply(ctx, state, events, batch.Snapshot)
+	definite = err == nil || errors.Is(err, models.ErrAgentObservationReplay) || errors.Is(err, models.ErrObservationLimit)
 	if errors.Is(err, models.ErrAgentObservationReplay) {
 		return result, ErrAgentReplay
 	}
