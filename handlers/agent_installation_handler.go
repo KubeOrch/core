@@ -136,6 +136,13 @@ func (h *AgentRegistrationHandler) InstallationPreview(c *gin.Context) {
 	bindingBytes, _ := yaml.Marshal(binding)
 	values := map[string]any{"image": map[string]any{"repository": req.ImageRepository, "digest": req.ImageDigest}, "endpoint": req.Endpoint, "registrationId": r.ID.Hex(), "tls": map[string]any{"existingSecret": req.TLSSecretName}, "enrollment": map[string]any{"existingSecret": req.EnrollmentSecretName}, "observe": map[string]any{"enabled": true, "namespace": r.Namespace, "resources": r.Resources}, "networkPolicy": map[string]any{"enabled": true, "controlPlaneCIDRs": req.ControlPlaneCIDRs, "controlPlanePort": req.ControlPlanePort, "kubeAPICIDRs": req.KubeAPICIDRs, "kubeAPIPort": req.KubeAPIPort}}
 	values["events"] = map[string]any{"enabled": eventsEnabled}
+	rolloutsEnabled := false
+	for _, capability := range r.Capabilities {
+		if capability == models.AgentRolloutCapability {
+			rolloutsEnabled = true
+		}
+	}
+	values["rollouts"] = map[string]any{"enabled": rolloutsEnabled}
 	values["logs"] = map[string]any{"enabled": logsEnabled && podsGranted, "dataPolicy": "kubeorch.workload-log.v1"}
 	c.JSON(200, gin.H{"helmValues": values, "rbacYaml": string(roleBytes) + "---\n" + string(bindingBytes), "command": "helm upgrade --install " + req.ReleaseName + " ./charts/kubeorch-agent --namespace " + req.InstallationNamespace + " --create-namespace --values install-values.json --wait --timeout 5m", "certificateIdentity": "spiffe://kubeorch/agent/" + id.Hex(), "secretInstructions": "Provision TLS and optional enrollment files in the named Secrets in the installation namespace before running Helm. Save helmValues as install-values.json in your Agent checkout. Never place credential values in Helm values."})
 }

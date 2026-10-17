@@ -77,10 +77,17 @@ func (r *AgentEventRepository) Observation(ctx context.Context, w, e, reg primit
 	if cur.Decode(&row) != nil || !row.Safe || !validEvidenceObservationKeys(row.Document) || bson.Unmarshal(row.Document, &state) != nil || len(state.Objects) > models.MaxObservedObjects {
 		return state, models.ErrAgentEvidenceUnavailable
 	}
+	if state.RolloutCoverage != nil {
+		for _, object := range state.Objects {
+			if object.GroupVersion == "apps/v1" && (object.Resource == "deployments" || object.Resource == "replicasets") && object.Rollout == nil {
+				return state, models.ErrAgentEvidenceUnavailable
+			}
+		}
+	}
 	return state, nil
 }
 func validEvidenceObservationKeys(raw bson.Raw) bool {
-	if !bsonKeys(raw, "_id", "workspace_id", "environment_id", "registration_id", "session_id", "sequence", "revision", "objects", "received_at") {
+	if !observationTopKeys(raw) {
 		return false
 	}
 	objects, ok := raw.Lookup("objects").ArrayOK()
@@ -109,7 +116,89 @@ func validEvidenceObservationKeys(raw bson.Raw) bool {
 			seen[key] = true
 			switch key {
 			case "group_version", "resource", "namespace", "name", "uid", "resource_version", "labels", "annotations", "fields", "observed_at":
+			case "rollout":
+				projection, ok := element.Value().DocumentOK()
+				var typed models.AgentRolloutProjection
+				if !ok || !strictRolloutBSON(projection, &typed) || !typed.Valid() {
+					return false
+				}
 			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+func observationTopKeys(raw bson.Raw) bool {
+	elements, err := raw.Elements()
+	if err != nil {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, e := range elements {
+		key := e.Key()
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		switch key {
+		case "_id", "workspace_id", "environment_id", "registration_id", "session_id", "sequence", "revision", "objects", "received_at":
+		case "rollout_coverage":
+			doc, ok := e.Value().DocumentOK()
+			var typed models.AgentRolloutCoverage
+			if !ok || !strictRolloutBSON(doc, &typed) || !typed.Valid() {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	for _, key := range []string{"_id", "workspace_id", "environment_id", "registration_id", "session_id", "sequence", "revision", "objects", "received_at"} {
+		if !seen[key] {
+			return false
+		}
+	}
+	return true
+}
+func strictRolloutBSON(raw bson.Raw, out any) bool {
+	if bson.Unmarshal(raw, out) != nil {
+		return false
+	}
+	canonical, err := bson.Marshal(out)
+	return err == nil && sameRolloutBSONKeys(raw, canonical)
+}
+func sameRolloutBSONKeys(raw, canonical bson.Raw) bool {
+	a, err := raw.Elements()
+	if err != nil {
+		return false
+	}
+	b, err := canonical.Elements()
+	if err != nil || len(a) != len(b) {
+		return false
+	}
+	expected := map[string]bson.RawValue{}
+	for _, e := range b {
+		expected[e.Key()] = e.Value()
+	}
+	seen := map[string]bool{}
+	for _, e := range a {
+		key := e.Key()
+		v, ok := expected[key]
+		if !ok || seen[key] {
+			return false
+		}
+		if e.Value().Type != v.Type {
+			return false
+		}
+		seen[key] = true
+		if doc, ok := e.Value().DocumentOK(); ok {
+			other, valid := v.DocumentOK()
+			if !valid || !sameRolloutBSONKeys(doc, other) {
+				return false
+			}
+		} else if arr, ok := e.Value().ArrayOK(); ok {
+			other, valid := v.ArrayOK()
+			if !valid || !sameRolloutBSONKeys(arr, other) {
 				return false
 			}
 		}

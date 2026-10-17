@@ -201,6 +201,8 @@ func SetupRouter() *gin.Engine {
 			cancel()
 		}
 		agentEvidenceHandler := handlers.NewAgentEventHandler(agentEvidence)
+		agentRolloutHandler := &handlers.AgentRolloutHandler{Service: agentEvidence}
+		r.GET("/v1/ready", handlers.NewReadinessHandler(database.Database, agentEvidence.Store.Ready))
 		clusterInventoryHandler := &handlers.ClusterInventoryHandler{Service: services.NewClusterInventoryService(agentRepository, environmentApplicationRepository, services.NewAgentObservationService(agentRepository, repositories.NewAgentObservationRepository(database.Database))), Agents: agentService}
 		contextHandler := &handlers.ReadOnlyContextHandler{Service: services.NewReadOnlyContextService(environmentApplicationRepository, clusterInventoryHandler.Service), Audit: auditService}
 		buildJobs := repositories.NewWorkspaceBuildRepository(database.Database)
@@ -337,6 +339,7 @@ func SetupRouter() *gin.Engine {
 				workspaceScoped.POST("/agent-registrations/:registrationId/installation-preview", middleware.SessionIdentityOnly(), agentHandler.InstallationPreview)
 				workspaceScoped.POST("/agent-registrations/:registrationId/revoke", middleware.SessionIdentityOnly(), handlers.AuditedMutation(auditService, "agent_registration.revoked", agentHandler.Revoke))
 				workspaceScoped.GET("/agent-registrations/:registrationId/events", handlers.AuditedAgentEvidenceRead(auditService, "agent_event.read", agentEvidenceHandler.Events))
+				workspaceScoped.GET("/agent-registrations/:registrationId/rollouts/deployments/:resourceId", handlers.AuditedAgentEvidenceRead(auditService, "agent_rollout.read", agentRolloutHandler.Get))
 				workspaceScoped.GET("/agent-registrations/:registrationId/logs", handlers.AuditedAgentEvidenceRead(auditService, "agent_log.read", agentEvidenceHandler.Logs))
 				workspaceScoped.GET("/api-tokens", middleware.SessionIdentityOnly(), tokenHandler.List)
 				workspaceScoped.GET("/integrations", integrationHandler.List)
