@@ -164,6 +164,9 @@ func (h *ArtifactReleaseHandler) GetRelease(c *gin.Context) {
 }
 
 func (h *ArtifactReleaseHandler) writeError(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, services.ErrInvalidArtifactData), errors.Is(err, services.ErrInvalidReleaseData):
 		api.WriteProblem(c, http.StatusBadRequest, "invalid_request", "Invalid request", artifactReleaseInvalidDetail(err))

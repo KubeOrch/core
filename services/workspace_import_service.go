@@ -120,6 +120,10 @@ func (s *WorkspaceImportService) environment(ctx context.Context, w, e primitive
 	return nil
 }
 func importDefinitive(err error) bool {
+	var quota *models.WorkspaceQuotaExceeded
+	if errors.As(err, &quota) || errors.Is(err, models.ErrWorkspaceQuotaConflict) {
+		return true
+	}
 	return err == nil || errors.Is(err, repositories.ErrImportConflict) || errors.Is(err, repositories.ErrImportNotFound) || errors.Is(err, repositories.ErrImportUnavailable) || errors.Is(err, ErrInvalidImportRequest) || errors.Is(err, ErrImportAuthorization) || errors.Is(err, ErrInvalidApplicationData) || errors.Is(err, ErrDomainIdempotencyConflict)
 }
 func (s *WorkspaceImportService) beginActor(ctx context.Context, w, u primitive.ObjectID) (context.Context, func(error), error) {
@@ -235,6 +239,9 @@ func (s *WorkspaceImportService) start(ctx context.Context, a ImportAccess, req 
 	}
 	source := sha256.Sum256([]byte(input.FileContent))
 	j := &models.WorkspaceImportJob{ID: id, SchemaVersion: 1, WorkspaceID: a.WorkspaceID(), EnvironmentID: e, UserID: a.UserID(), MembershipRevision: m.AccessScopeRevision, Namespace: input.Namespace, FileName: input.FileName, SourceSHA256: hex.EncodeToString(source[:]), Status: "queued", Stage: "queued", Revision: 1, Active: true, CreatedAt: now, UpdatedAt: now, CreationKey: kh, CreationHash: digest, Migration: !legacy.IsZero()}
+	if err = s.Jobs.ReserveAdmission(ctx, j); err != nil {
+		return result, false, err
+	}
 	j.EncryptedInput, err = s.Cipher.Encrypt(importBinding(j, input))
 	if err != nil || j.EncryptedInput == "" {
 		return result, false, repositories.ErrImportUnavailable

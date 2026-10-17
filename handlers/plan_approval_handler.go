@@ -162,6 +162,9 @@ func (h *PlanApprovalHandler) DecidePlan(c *gin.Context) {
 }
 
 func (h *PlanApprovalHandler) writeError(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, services.ErrInvalidPlanData):
 		api.WriteProblem(c, http.StatusBadRequest, "invalid_request", "Invalid request", invalidPlanDetail(err))

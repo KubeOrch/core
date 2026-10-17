@@ -28,7 +28,13 @@ func (r *IntegrationConnectionRepository) FindIdempotent(c context.Context, w, a
 	return i, e
 }
 func (r *IntegrationConnectionRepository) Insert(c context.Context, i models.IntegrationConnection) error {
+	quotaFinish, quotaErr := AdmitMetadata(c, r.collection, i.WorkspaceID, "integrations", &i, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, e := r.collection.InsertOne(c, i)
+	quotaFinish(e)
+	e = AdmissionWriteError(e)
 	if mongo.IsDuplicateKeyError(e) {
 		return models.ErrDuplicateIntegrationCreationKey
 	}

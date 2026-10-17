@@ -48,7 +48,13 @@ func NewEnvironmentApplicationRepository() *EnvironmentApplicationRepository {
 }
 
 func (r *EnvironmentApplicationRepository) CreateEnvironment(ctx context.Context, environment *models.Environment) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.environments, environment.WorkspaceID, "environments", environment, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.environments.InsertOne(ctx, environment)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if !mongo.IsDuplicateKeyError(err) {
 		return err
 	}
@@ -150,7 +156,13 @@ func (r *EnvironmentApplicationRepository) UpdateEnvironment(
 }
 
 func (r *EnvironmentApplicationRepository) CreateApplication(ctx context.Context, application *models.Application) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.applications, application.WorkspaceID, "applications", application, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.applications.InsertOne(ctx, application)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrDuplicateApplicationCreationKey
 	}

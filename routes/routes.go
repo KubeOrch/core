@@ -72,6 +72,9 @@ func (r workspaceResourceScopeResolver) GetApplication(ctx context.Context, w, i
 }
 
 func SetupRouter() *gin.Engine {
+	if err := repositories.InitializeWorkspaceAdmission(database.Database); err != nil {
+		panic("invalid workspace metadata admission configuration")
+	}
 	workspaceBuildsAvailable := false
 	mode, err := config.GetDeploymentMode()
 	if err != nil {
@@ -154,6 +157,7 @@ func SetupRouter() *gin.Engine {
 		}
 
 		workspaceRepository := repositories.NewWorkspaceRepository()
+		usageHandler := &handlers.WorkspaceUsageHandler{Service: services.NewWorkspaceUsageService(database.Database)}
 		workspaceService := services.NewWorkspaceService(workspaceRepository, repositories.NewMongoUserDirectory()).WithScopeEnvironments(repositories.NewEnvironmentApplicationRepository())
 		workspaceHandler := handlers.NewWorkspaceHandler(workspaceService)
 		tokenService := services.NewAPITokenService(repositories.NewAPITokenRepository(), repositories.NewEnvironmentApplicationRepository())
@@ -233,6 +237,7 @@ func SetupRouter() *gin.Engine {
 
 			workspaceScoped := workspaces.Group("/:workspaceId")
 			workspaceScoped.Use(middleware.WorkspaceAuthorizationMiddleware(workspaceRepository), middleware.WorkspaceRoleMiddleware(), middleware.ResourceScopeMiddleware(workspaceResourceScopeResolver{applications: environmentApplicationRepository}), middleware.APITokenAuthorizationMiddlewareWithResolver(apiTokenResourceResolver{applications: environmentApplicationRepository, artifacts: artifactReleaseRepository, plans: planApprovalRepository}, auditService))
+			workspaceScoped.GET("/usage", middleware.SessionIdentityOnly(), handlers.AuditedAgentEvidenceRead(auditService, "workspace_usage.read", usageHandler.Get))
 			{
 				directService := &services.WorkspaceDirectClusterService{Store: repositories.NewWorkspaceDirectClusterRepository(database.Database), Memberships: workspaceRepository, Environments: environmentApplicationRepository, Cipher: integrationCipher, Decryptor: integrationDecryptor, Reader: services.NewDirectClusterReader(), Enabled: services.WorkspaceDirectClustersAvailable}
 				directHandler := &handlers.WorkspaceDirectClusterHandler{Service: directService}

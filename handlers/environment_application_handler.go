@@ -276,10 +276,16 @@ func (h *EnvironmentApplicationHandler) ArchiveApplication(c *gin.Context) {
 }
 
 func (h *EnvironmentApplicationHandler) writeError(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	writeDomainError(c, err)
 }
 
 func writeDomainError(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, services.ErrApplicationPublicationBusy):
 		api.WriteProblem(c, http.StatusConflict, "application_publication_busy", "Application publication in progress", services.ErrApplicationPublicationBusy.Error())

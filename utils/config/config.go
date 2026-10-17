@@ -43,6 +43,9 @@ func Load() error {
 	})
 
 	_, err := GetDeploymentMode()
+	if err == nil {
+		_, _, err = WorkspaceQuotaLimits()
+	}
 	return err
 }
 

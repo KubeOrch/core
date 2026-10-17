@@ -139,6 +139,9 @@ func (h *IntegrationConnectionHandler) mutate(c *gin.Context, action string) {
 	c.JSON(200, result)
 }
 func (h *IntegrationConnectionHandler) err(c *gin.Context, e error) {
+	if quotaProblem(c, e) {
+		return
+	}
 	switch {
 	case errors.Is(e, services.ErrIntegrationConflict):
 		api.WriteProblem(c, 409, "integration_changed", "Integration changed", "Refresh the connection before making another change.")
