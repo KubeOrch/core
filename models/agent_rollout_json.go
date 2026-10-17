@@ -85,3 +85,22 @@ func (r *AgentObservationBatch) UnmarshalJSON(raw []byte) error {
 	*r = AgentObservationBatch(p)
 	return nil
 }
+
+// ObservedResource embeds AgentObservedObject but adds an inventory ID. Give
+// it an explicit decoder so the embedded transport decoder does not consume
+// the entire inventory row or reject its legitimate ID field.
+func (r *ObservedResource) UnmarshalJSON(raw []byte) error {
+	type observedPlain AgentObservedObject
+	var decoded struct {
+		ID string `json:"id"`
+		observedPlain
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&decoded) != nil {
+		return ErrAgentEvidenceInvalid
+	}
+	r.ID = decoded.ID
+	r.AgentObservedObject = AgentObservedObject(decoded.observedPlain)
+	return nil
+}

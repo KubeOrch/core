@@ -26,3 +26,9 @@ func TestRolloutProjectionClosedSchemaAndOptionalCoverage(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"schemaVersion":"kubeorch.rollout-coverage.v1","complete":true,"resources":[{"group":"apps","version":"v1","resource":"deployments"},{"group":"apps","version":"v1","resource":"replicasets"}]}`), &coverage))
 	require.True(t, coverage.Valid())
 }
+func TestRolloutObservationDecoderPreservesGenericInventoryIdentity(t *testing.T) {
+	var resource ObservedResource
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"opaque-id","groupVersion":"v1","resource":"pods","namespace":"apps","name":"web","uid":"uid-web","observedAt":"2026-10-17T10:00:00Z"}`), &resource))
+	require.Equal(t, "opaque-id", resource.ID)
+	require.Equal(t, "web", resource.Name)
+}
