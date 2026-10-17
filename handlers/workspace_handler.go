@@ -195,6 +195,9 @@ func (h *WorkspaceHandler) RemoveMember(c *gin.Context) {
 }
 
 func (h *WorkspaceHandler) writeError(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, services.ErrInvalidWorkspaceData):
 		detail := strings.TrimPrefix(err.Error(), services.ErrInvalidWorkspaceData.Error()+": ")

@@ -161,20 +161,39 @@ func (r *WorkspaceImportRepository) Create(ctx context.Context, j *models.Worksp
 	if !r.Ready() {
 		return ErrImportUnavailable
 	}
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.Collection, j.WorkspaceID, "import_jobs", j, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.Collection.InsertOne(ctx, j)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrImportConflict
 	}
+	return err
+}
+
+// ReserveAdmission resolves the permanent job identity before encryption binds
+// the input to it. Create/Migrate still enforce the same boundary themselves.
+func (r *WorkspaceImportRepository) ReserveAdmission(ctx context.Context, j *models.WorkspaceImportJob) error {
+	_, err := AdmitMetadata(ctx, r.Collection, j.WorkspaceID, "import_jobs", j, nil)
 	return err
 }
 func (r *WorkspaceImportRepository) Migrate(ctx context.Context, j *models.WorkspaceImportJob, expected int64) error {
 	if !r.Ready() {
 		return ErrImportUnavailable
 	}
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.Collection, j.WorkspaceID, "import_jobs", j, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	f := bson.M{"_id": j.ID, "user_id": j.UserID, "workspace_id": primitive.NilObjectID, "schema_version": bson.M{"$exists": false}, "revision": extensionRevision(expected)}
 	// Replacing the complete row atomically discards legacy raw analysis and logs.
 	result, err := r.Collection.ReplaceOne(ctx, f, j)
-	return importWriteResult(result, err)
+	err = importWriteResult(result, AdmissionWriteError(err))
+	quotaFinish(err)
+	return err
 }
 func importLive(j *models.WorkspaceImportJob) bson.M {
 	return bson.M{"_id": j.ID, "workspace_id": j.WorkspaceID, "environment_id": j.EnvironmentID, "user_id": j.UserID, "schema_version": 1, "lease_token": j.LeaseToken, "status": "running", "active": true, "cancel_requested": false, "$expr": bson.M{"$gt": bson.A{"$lease_until", "$$NOW"}}}

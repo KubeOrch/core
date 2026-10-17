@@ -72,7 +72,13 @@ func (r *AgentRegistrationRepository) CreateRegistrationContext(ctx context.Cont
 	if r.registrations == nil {
 		return errors.New("agent registration collection unavailable")
 	}
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.registrations, v.WorkspaceID, "agent_registrations", &v, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.registrations.InsertOne(ctx, v)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	return err
 }
 func (r *AgentRegistrationRepository) CreateSessionContext(ctx context.Context, v models.AgentSession) error {

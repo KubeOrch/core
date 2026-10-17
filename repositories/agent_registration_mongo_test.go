@@ -117,8 +117,11 @@ func TestAgentMongoDurabilityCASAndRevocation(t *testing.T) {
 	dead, cancelDead := context.WithCancel(context.Background())
 	cancelDead()
 	_, badSecret, err := svcA.CreateContext(dead, primitive.NewObjectID(), primitive.NilObjectID, "ns", "never-created", []string{"observe"})
-	require.ErrorIs(t, err, services.ErrAgentPersistence)
+	require.ErrorIs(t, err, models.ErrWorkspaceQuotaUnavailable)
 	require.Empty(t, badSecret)
+	count, err := db.Collection("agent_registrations").CountDocuments(ctx, bson.M{"name": "never-created"})
+	require.NoError(t, err)
+	require.Zero(t, count)
 }
 
 func TestMongoLiveResourceNarrowingAndExplicitEmptyGrant(t *testing.T) {

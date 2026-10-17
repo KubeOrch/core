@@ -92,7 +92,13 @@ func (r *WorkspaceInboxRepository) SaveState(ctx context.Context, row models.Wor
 		return models.ErrWorkspaceInboxLimit
 	}
 	if expected == 0 {
+		quotaFinish, quotaErr := AdmitMetadata(ctx, r.states, row.WorkspaceID, "inbox_recipients", &row, nil)
+		if quotaErr != nil {
+			return quotaErr
+		}
 		_, err = r.states.InsertOne(ctx, row)
+		quotaFinish(err)
+		err = AdmissionWriteError(err)
 		return inboxError(err)
 	}
 	filter := inboxStateFilter(row.WorkspaceID, row.UserID)

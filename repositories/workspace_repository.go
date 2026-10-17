@@ -46,7 +46,13 @@ func NewWorkspaceRepository() *WorkspaceRepository {
 }
 
 func (r *WorkspaceRepository) Create(ctx context.Context, workspace *models.Workspace) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.collection, workspace.CreatedBy, "workspaces", workspace, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.collection.InsertOne(ctx, workspace)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrDuplicateCreationKey
 	}
@@ -219,6 +225,10 @@ func (r *WorkspaceRepository) AddMembership(
 	}
 	filter := authorizedWorkspaceFilter(workspaceID, actorID, allowedRoles)
 	filter["memberships.user_id"] = bson.M{"$ne": membership.UserID}
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.collection, workspaceID, "members", &membership, bson.M{"_id": workspaceID, "memberships.user_id": membership.UserID})
+	if quotaErr != nil {
+		return nil, quotaErr
+	}
 
 	update := bson.M{
 		"$push": bson.M{"memberships": membership},
@@ -235,6 +245,8 @@ func (r *WorkspaceRepository) AddMembership(
 		update,
 		options.FindOneAndUpdate().SetReturnDocument(options.After),
 	).Decode(&workspace)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, ErrConcurrentUpdate
 	}

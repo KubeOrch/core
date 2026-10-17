@@ -120,6 +120,10 @@ func TestAPITokenRouteScopeMatchesEveryWorkspaceOperationPolicy(t *testing.T) {
 	for key, want := range workspaceOperationScopes {
 		method, path, found := strings.Cut(key, " ")
 		require.True(t, found, "invalid operation policy key %q", key)
+		if method == http.MethodGet && path == "/v1/api/workspaces/:workspaceId/usage" {
+			require.Empty(t, APITokenRouteScope(path, method), "aggregate usage intentionally requires an unrestricted interactive session")
+			continue
+		}
 		if strings.Contains(path, "/direct-clusters") || strings.Contains(path, "/inbox") || strings.Contains(path, "/alerts") || strings.Contains(path, "/imports") || strings.Contains(path, "/builds") || strings.Contains(path, "/extensions") || strings.HasSuffix(path, "/templates") {
 			require.Empty(t, APITokenRouteScope(path, method), "build contracts intentionally require sessions")
 			continue

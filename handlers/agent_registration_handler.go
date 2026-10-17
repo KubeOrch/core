@@ -81,6 +81,9 @@ func (h *AgentRegistrationHandler) Create(c *gin.Context) {
 	}
 	r, secret, err := h.Service.CreateScopedContext(c.Request.Context(), w, env, req.Namespace, req.Name, req.Capabilities, req.Resources)
 	if err != nil {
+		if quotaProblem(c, err) {
+			return
+		}
 		if errors.Is(err, services.ErrAgentPersistence) {
 			writeAgentProblem(c, 500, "internal_error", "Agent persistence unavailable")
 			return

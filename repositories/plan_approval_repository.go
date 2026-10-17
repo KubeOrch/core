@@ -40,7 +40,13 @@ func NewPlanApprovalRepository() *PlanApprovalRepository {
 }
 
 func (r *PlanApprovalRepository) CreatePlan(ctx context.Context, plan *models.Plan) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.plans, plan.WorkspaceID, "plans", plan, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	_, err := r.plans.InsertOne(ctx, plan)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrDuplicatePlanCreationKey
 	}

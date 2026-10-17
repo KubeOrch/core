@@ -236,6 +236,16 @@ func (s *IntegrationConnectionService) Create(ctx context.Context, w, actor prim
 		return models.IntegrationConnectionResponse{}, err
 	}
 	response := item.Response()
+	if persisted, ok := s.store.(IntegrationReplayStore); ok && key != "" {
+		canonical, lookupErr := persisted.FindIdempotent(ctx, w, actor, key)
+		if lookupErr != nil {
+			return models.IntegrationConnectionResponse{}, lookupErr
+		}
+		if canonical.RequestHash != hash {
+			return models.IntegrationConnectionResponse{}, models.ErrIntegrationConflict
+		}
+		response = canonical.Response()
+	}
 	return response, nil
 }
 func (s *IntegrationConnectionService) Get(ctx context.Context, w, id primitive.ObjectID) (models.IntegrationConnectionResponse, error) {

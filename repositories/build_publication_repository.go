@@ -158,7 +158,13 @@ func (r *BuildPublicationRepository) ReleaseFence(ctx context.Context, p models.
 }
 
 func (r *BuildPublicationRepository) GetOrCreateReceipt(ctx context.Context, receipt *models.BuildPublicationReceipt) (*models.BuildPublicationReceipt, error) {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.receipts, receipt.Publication.WorkspaceID, "build_publications", receipt, bson.M{"_id": receipt.ID})
+	if quotaErr != nil {
+		return nil, quotaErr
+	}
 	_, err := r.receipts.UpdateOne(ctx, bson.M{"_id": receipt.ID}, bson.M{"$setOnInsert": receipt}, options.Update().SetUpsert(true))
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if err != nil && !mongo.IsDuplicateKeyError(err) {
 		return nil, err
 	}
@@ -184,7 +190,13 @@ func (r *BuildPublicationRepository) SaveReceipt(ctx context.Context, receipt *m
 }
 
 func (r *BuildPublicationRepository) PutArtifact(ctx context.Context, artifact *models.Artifact) (primitive.ObjectID, error) {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.artifacts, artifact.WorkspaceID, "artifacts", artifact, bson.M{"workspace_id": artifact.WorkspaceID, "identity_hash": artifact.IdentityHash})
+	if quotaErr != nil {
+		return primitive.NilObjectID, quotaErr
+	}
 	_, err := r.artifacts.InsertOne(ctx, artifact)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if err == nil {
 		return artifact.ID, nil
 	}
@@ -202,12 +214,38 @@ func (r *BuildPublicationRepository) PutArtifact(ctx context.Context, artifact *
 	return existing.ID, nil
 }
 
-func putBuildImmutable(ctx context.Context, coll *mongo.Collection, id primitive.ObjectID, document any) error {
+func putBuildImmutable(ctx context.Context, coll *mongo.Collection, document any) error {
+	family := "releases"
+	if coll.Name() == "build_desired_revisions" {
+		family = "desired_revisions"
+	}
+	var admissionScope struct {
+		WorkspaceID primitive.ObjectID `bson:"workspace_id"`
+	}
+	admissionRaw, _ := bson.Marshal(document)
+	if bson.Unmarshal(admissionRaw, &admissionScope) != nil {
+		return models.ErrWorkspaceQuotaUnavailable
+	}
+	quotaFinish, quotaErr := AdmitMetadata(ctx, coll, admissionScope.WorkspaceID, family, document, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	encoded, err := bson.Marshal(document)
 	if err != nil {
 		return err
 	}
+	// A retained pending admission can supply the original immutable identity.
+	// Use that identity for both the document and upsert selector.
+	var canonical struct {
+		ID primitive.ObjectID `bson:"_id"`
+	}
+	if bson.Unmarshal(encoded, &canonical) != nil || canonical.ID.IsZero() {
+		return models.ErrWorkspaceQuotaUnavailable
+	}
+	id := canonical.ID
 	_, err = coll.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$setOnInsert": document}, options.Update().SetUpsert(true))
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if err != nil && !mongo.IsDuplicateKeyError(err) {
 		return err
 	}
@@ -227,15 +265,21 @@ func putBuildImmutable(ctx context.Context, coll *mongo.Collection, id primitive
 }
 
 func (r *BuildPublicationRepository) PutDesiredRevision(ctx context.Context, revision *models.BuildDesiredRevision) error {
-	return putBuildImmutable(ctx, r.revisions, revision.ID, revision)
+	return putBuildImmutable(ctx, r.revisions, revision)
 }
 func (r *BuildPublicationRepository) PutRelease(ctx context.Context, release *models.Release) error {
-	return putBuildImmutable(ctx, r.releases, release.ID, release)
+	return putBuildImmutable(ctx, r.releases, release)
 }
 func (r *BuildPublicationRepository) PutPlan(ctx context.Context, plan *models.Plan) error {
+	quotaFinish, quotaErr := AdmitMetadata(ctx, r.plans, plan.WorkspaceID, "plans", plan, nil)
+	if quotaErr != nil {
+		return quotaErr
+	}
 	// Approval mutates an already published Plan. A creation replay checks the
 	// original immutable hash, never overwrites a later decision.
 	_, err := r.plans.InsertOne(ctx, plan)
+	quotaFinish(err)
+	err = AdmissionWriteError(err)
 	if err == nil {
 		return nil
 	}

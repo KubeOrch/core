@@ -35,6 +35,9 @@ func importScope(c *gin.Context) (middleware.WorkspaceAuthorization, bool) {
 	return a, true
 }
 func importError(c *gin.Context, err error) {
+	if quotaProblem(c, err) {
+		return
+	}
 	status, code, title := 503, "imports_unavailable", "Import jobs unavailable"
 	switch {
 	case errors.Is(err, services.ErrImportAuthorization):

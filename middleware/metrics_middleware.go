@@ -40,22 +40,17 @@ func MetricsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		httpRequestsInFlight.Inc()
 		start := time.Now()
-
+		defer func() {
+			failure := recover()
+			httpRequestsInFlight.Dec()
+			status := strconv.Itoa(operationalStatus(c.Writer.Status(), failure != nil))
+			method, path := operationalMethod(c.Request.Method), operationalRoute(c)
+			httpRequestsTotal.WithLabelValues(method, path, status).Inc()
+			httpRequestDuration.WithLabelValues(method, path).Observe(time.Since(start).Seconds())
+			if failure != nil {
+				panic(failure)
+			}
+		}()
 		c.Next()
-
-		duration := time.Since(start).Seconds()
-		status := strconv.Itoa(c.Writer.Status())
-		path := c.FullPath()
-		if path == "" {
-			path = "unknown"
-		}
-
-		httpRequestsTotal.WithLabelValues(
-			c.Request.Method, path, status,
-		).Inc()
-		httpRequestDuration.WithLabelValues(
-			c.Request.Method, path,
-		).Observe(duration)
-		httpRequestsInFlight.Dec()
 	}
 }
