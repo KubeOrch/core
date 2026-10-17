@@ -180,7 +180,7 @@ func TestWorkspaceAuthorizationMiddlewareRecordsDenialReason(t *testing.T) {
 	assert.Equal(t, before+1, prometheusCounterValue(t, counter))
 }
 
-func TestLogsMiddlewareIncludesSafeWorkspaceCorrelation(t *testing.T) {
+func TestLogsMiddlewareKeepsOperationalRecordsSeparateFromWorkspaceIdentity(t *testing.T) {
 	workspaceID := primitive.NewObjectID()
 	membershipID := primitive.NewObjectID()
 	userID := primitive.NewObjectID()
@@ -222,10 +222,13 @@ func TestLogsMiddlewareIncludesSafeWorkspaceCorrelation(t *testing.T) {
 		entry = current
 	}
 	require.NotNil(t, entry)
-	assert.Equal(t, workspaceID.Hex(), entry["workspace_id"])
-	assert.Equal(t, membershipID.Hex(), entry["membership_id"])
-	assert.Equal(t, userID.Hex(), entry["actor_id"])
-	assert.Equal(t, string(models.MembershipRoleMember), entry["workspace_role"])
+	assert.NotContains(t, entry, "workspace_id")
+	assert.NotContains(t, entry, "membership_id")
+	assert.NotContains(t, entry, "actor_id")
+	assert.NotContains(t, entry, "workspace_role")
+	assert.Equal(t, "/workspaces/:workspaceId", entry["route"])
+	assert.EqualValues(t, http.StatusNoContent, entry["status"])
+	assert.NotEmpty(t, entry["request_id"])
 }
 
 func TestWorkspaceAuthorizationContextsDoNotLeakBetweenConcurrentRequests(t *testing.T) {
