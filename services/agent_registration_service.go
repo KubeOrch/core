@@ -151,9 +151,26 @@ func (s *AgentRegistrationService) CreateScopedContext(ctx context.Context, work
 	if workspace == primitive.NilObjectID || len(caps) == 0 || len(namespace) > 253 || strings.ContainsAny(namespace, " /\\") {
 		return models.AgentRegistration{}, "", ErrAgentCapability
 	}
-	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true, models.AgentCostCapability: true}
+	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true, models.AgentCostCapability: true, models.AgentEventsCapability: true, models.AgentLogsCapability: true}
 	for _, cap := range caps {
 		if !allowedCaps[cap] {
+			return models.AgentRegistration{}, "", ErrAgentCapability
+		}
+	}
+	if observationContains(caps, models.AgentEventsCapability) || observationContains(caps, models.AgentLogsCapability) {
+		if !observationContains(caps, "observe") || environment.IsZero() || !ValidAgentNamespace(namespace) || len(resources) == 0 {
+			return models.AgentRegistration{}, "", ErrAgentCapability
+		}
+		pods, jobs := false, false
+		for _, resource := range resources {
+			if resource.Version == "v1" && resource.Resource == "pods" && resource.Group == "" {
+				pods = true
+			}
+			if resource.Version == "v1" && resource.Resource == "jobs" && resource.Group == "batch" {
+				jobs = true
+			}
+		}
+		if observationContains(caps, models.AgentLogsCapability) && !pods || observationContains(caps, models.AgentEventsCapability) && !pods && !jobs {
 			return models.AgentRegistration{}, "", ErrAgentCapability
 		}
 	}

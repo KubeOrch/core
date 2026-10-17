@@ -46,6 +46,10 @@ func ResourceScopeMiddleware(resolver ResourceScopeResolver) gin.HandlerFunc {
 			api.AbortProblem(c, 403, "resource_scope_restricted", "Resource scope restricted", "This operation is outside the current environment and namespace grants.")
 		}
 		suffix := strings.TrimPrefix(c.FullPath(), "/v1/api/workspaces/:workspaceId")
+		if c.Request.Method == "GET" && (suffix == "/agent-registrations/:registrationId/events" || suffix == "/agent-registrations/:registrationId/logs") {
+			c.Next()
+			return
+		}
 		// The finite saved-definition service proves the current parent and
 		// every historical namespace under the exact membership policy fence.
 		if workflowNamespaceOperation(c.Request.Method, suffix) {

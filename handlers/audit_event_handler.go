@@ -232,6 +232,15 @@ func auditedMutationWithLimit(recorder services.AuditRecorder, action string, ha
 			api.WriteProblem(c, 500, "audit_response_too_large", "Response too large", "The action may have completed, but its response exceeded the supported size. Read its current state before retrying.")
 			return
 		}
+		// Finite Agent evidence keeps its workspace/token/source claims until
+		// after completion audit, then proves them again immediately before
+		// releasing the buffered page. Other operation families have no hook.
+		if value, present := c.Get(evidenceBeforeResponseKey); present {
+			if validate, ok := value.(func() error); !ok || validate() != nil {
+				api.WriteProblem(c, 503, "agent_evidence_unavailable", "Agent evidence unavailable", "Current evidence authority could not be confirmed.")
+				return
+			}
+		}
 		for key := range original.Header() {
 			original.Header().Del(key)
 		}

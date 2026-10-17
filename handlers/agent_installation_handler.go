@@ -113,10 +113,29 @@ func (h *AgentRegistrationHandler) InstallationPreview(c *gin.Context) {
 	for _, resource := range r.Resources {
 		rules = append(rules, map[string]any{"apiGroups": []string{resource.Group}, "resources": []string{resource.Resource}, "verbs": []string{"get", "list", "watch"}})
 	}
+	eventsEnabled, logsEnabled, podsGranted := false, false, false
+	for _, capability := range r.Capabilities {
+		if capability == models.AgentEventsCapability {
+			eventsEnabled = true
+		}
+		if capability == models.AgentLogsCapability {
+			logsEnabled = true
+		}
+	}
+	for _, resource := range r.Resources {
+		if resource.Group == "" && resource.Version == "v1" && resource.Resource == "pods" {
+			podsGranted = true
+		}
+	}
+	if logsEnabled && podsGranted {
+		rules = append(rules, map[string]any{"apiGroups": []string{""}, "resources": []string{"pods/log"}, "verbs": []string{"get"}})
+	}
 	role := map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": map[string]any{"name": name, "namespace": r.Namespace}, "rules": rules}
 	binding := map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": map[string]any{"name": name, "namespace": r.Namespace}, "roleRef": map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}, "subjects": []any{map[string]any{"kind": "ServiceAccount", "name": name, "namespace": req.InstallationNamespace}}}
 	roleBytes, _ := yaml.Marshal(role)
 	bindingBytes, _ := yaml.Marshal(binding)
 	values := map[string]any{"image": map[string]any{"repository": req.ImageRepository, "digest": req.ImageDigest}, "endpoint": req.Endpoint, "registrationId": r.ID.Hex(), "tls": map[string]any{"existingSecret": req.TLSSecretName}, "enrollment": map[string]any{"existingSecret": req.EnrollmentSecretName}, "observe": map[string]any{"enabled": true, "namespace": r.Namespace, "resources": r.Resources}, "networkPolicy": map[string]any{"enabled": true, "controlPlaneCIDRs": req.ControlPlaneCIDRs, "controlPlanePort": req.ControlPlanePort, "kubeAPICIDRs": req.KubeAPICIDRs, "kubeAPIPort": req.KubeAPIPort}}
+	values["events"] = map[string]any{"enabled": eventsEnabled}
+	values["logs"] = map[string]any{"enabled": logsEnabled && podsGranted, "dataPolicy": "kubeorch.workload-log.v1"}
 	c.JSON(200, gin.H{"helmValues": values, "rbacYaml": string(roleBytes) + "---\n" + string(bindingBytes), "command": "helm upgrade --install " + req.ReleaseName + " ./charts/kubeorch-agent --namespace " + req.InstallationNamespace + " --create-namespace --values install-values.json --wait --timeout 5m", "certificateIdentity": "spiffe://kubeorch/agent/" + id.Hex(), "secretInstructions": "Provision TLS and optional enrollment files in the named Secrets in the installation namespace before running Helm. Save helmValues as install-values.json in your Agent checkout. Never place credential values in Helm values."})
 }
