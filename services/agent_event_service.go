@@ -165,7 +165,7 @@ func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess
 		return c, lookupErr
 	}
 	c.reg, c.sess = reg, sess
-	source, received, lookupErr := s.resource(op, reg, sess, q.ResourceID)
+	source, _, lookupErr := s.resource(op, reg, sess, q.ResourceID)
 	if lookupErr != nil {
 		return c, lookupErr
 	}
@@ -174,7 +174,7 @@ func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess
 		c.claim = ""
 		return c, err
 	}
-	source, received, lookupErr = s.resource(op, reg, sess, q.ResourceID)
+	source, received, lookupErr := s.resource(op, reg, sess, q.ResourceID)
 	if lookupErr != nil {
 		return c, lookupErr
 	}
