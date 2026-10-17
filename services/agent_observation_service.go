@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -99,8 +100,15 @@ func (s *AgentObservationService) ingestAuthorized(ctx context.Context, session 
 	}
 	now := s.now().UTC()
 	effectiveResources := effectiveAgentResources(session.Resources, registration.Resources)
+	rollouts := observationContains(effectiveAgentCapabilities(session.Capabilities, registration.Capabilities), models.AgentRolloutCapability) && explicitRolloutGrants(session.Resources, registration.Resources) && sessionObservationResourceAllowed(effectiveResources, "apps/v1", "deployments") && sessionObservationResourceAllowed(effectiveResources, "apps/v1", "replicasets")
+	if batch.RolloutCoverage != nil && (!rollouts || !batch.Snapshot || !batch.RolloutCoverage.Valid()) {
+		return models.AgentObservedState{}, ErrObservationInvalid
+	}
 	events := make([]models.AgentObservationEvent, len(batch.Events))
 	for i, event := range batch.Events {
+		if batch.RolloutCoverage != nil && event.Type != "DELETED" && event.Object.GroupVersion == "apps/v1" && (event.Object.Resource == "deployments" || event.Object.Resource == "replicasets") && event.Object.Rollout == nil {
+			return models.AgentObservedState{}, ErrObservationInvalid
+		}
 		if event.Type != "ADDED" && event.Type != "MODIFIED" && event.Type != "DELETED" {
 			return models.AgentObservedState{}, ErrObservationInvalid
 		}
@@ -111,8 +119,26 @@ func (s *AgentObservationService) ingestAuthorized(ctx context.Context, session 
 			return models.AgentObservedState{}, ErrObservationInvalid
 		}
 		events[i] = models.AgentObservationEvent{Type: event.Type, Object: RedactAgentObservedObject(event.Object, now)}
+		if event.Object.Rollout != nil {
+			kind := "Deployment"
+			if event.Object.Resource == "replicasets" {
+				kind = "ReplicaSet"
+			}
+			if !rollouts || batch.RolloutCoverage == nil || event.Object.GroupVersion != "apps/v1" || event.Object.Resource != "deployments" && event.Object.Resource != "replicasets" || !event.Object.Rollout.Valid() || event.Object.Rollout.Kind != kind || event.Object.UID == "" {
+				return models.AgentObservedState{}, ErrObservationInvalid
+			}
+			encoded, _ := json.Marshal(event.Object.Rollout)
+			var safe models.AgentRolloutProjection
+			if json.Unmarshal(encoded, &safe) != nil {
+				return models.AgentObservedState{}, ErrObservationInvalid
+			}
+			events[i].Object.Rollout = &safe
+		}
 	}
 	state := models.AgentObservedState{ID: registration.ID, RegistrationID: registration.ID, WorkspaceID: workspace, EnvironmentID: environment, SessionID: session.ID, Sequence: batch.Sequence, ReceivedAt: now, Connected: true}
+	if batch.RolloutCoverage != nil {
+		state.RolloutCoverage = &models.AgentRolloutCoverage{SchemaVersion: batch.RolloutCoverage.SchemaVersion, Complete: true, Resources: append([]models.AgentResource(nil), batch.RolloutCoverage.Resources...)}
+	}
 	definite := false
 	// Observation writes share the finite source fence used by event/log
 	// evidence reads. A UID replacement cannot race a current-resource page.

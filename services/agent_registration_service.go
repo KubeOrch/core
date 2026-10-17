@@ -151,7 +151,7 @@ func (s *AgentRegistrationService) CreateScopedContext(ctx context.Context, work
 	if workspace == primitive.NilObjectID || len(caps) == 0 || len(namespace) > 253 || strings.ContainsAny(namespace, " /\\") {
 		return models.AgentRegistration{}, "", ErrAgentCapability
 	}
-	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true, models.AgentCostCapability: true, models.AgentEventsCapability: true, models.AgentLogsCapability: true}
+	allowedCaps := map[string]bool{"observe": true, "logs": true, "metrics": true, "resources.read": true, models.AgentCostCapability: true, models.AgentEventsCapability: true, models.AgentLogsCapability: true, models.AgentRolloutCapability: true}
 	for _, cap := range caps {
 		if !allowedCaps[cap] {
 			return models.AgentRegistration{}, "", ErrAgentCapability
@@ -175,6 +175,22 @@ func (s *AgentRegistrationService) CreateScopedContext(ctx context.Context, work
 		}
 	}
 	secretBytes := make([]byte, 32)
+	if observationContains(caps, models.AgentRolloutCapability) {
+		if !observationContains(caps, "observe") || environment.IsZero() || !ValidAgentNamespace(namespace) || len(resources) == 0 {
+			return models.AgentRegistration{}, "", ErrAgentCapability
+		}
+		for _, grant := range models.RolloutResources() {
+			found := false
+			for _, r := range resources {
+				if r == grant {
+					found = true
+				}
+			}
+			if !found {
+				return models.AgentRegistration{}, "", ErrAgentCapability
+			}
+		}
+	}
 	if _, e := rand.Read(secretBytes); e != nil {
 		return models.AgentRegistration{}, "", e
 	}

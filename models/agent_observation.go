@@ -12,16 +12,17 @@ import (
 // used as desired state or passed to an applier. Spec, data and free-form
 // messages are deliberately absent from the contract.
 type AgentObservedObject struct {
-	GroupVersion    string            `json:"groupVersion" bson:"group_version"`
-	Resource        string            `json:"resource" bson:"resource"`
-	Namespace       string            `json:"namespace" bson:"namespace"`
-	Name            string            `json:"name" bson:"name"`
-	UID             string            `json:"uid,omitempty" bson:"uid,omitempty"`
-	ResourceVersion string            `json:"resourceVersion,omitempty" bson:"resource_version,omitempty"`
-	Labels          map[string]string `json:"labels,omitempty" bson:"labels,omitempty"`
-	Annotations     map[string]string `json:"annotations,omitempty" bson:"annotations,omitempty"`
-	Fields          map[string]any    `json:"fields,omitempty" bson:"fields,omitempty"`
-	ObservedAt      time.Time         `json:"observedAt" bson:"observed_at"`
+	Rollout         *AgentRolloutProjection `json:"rollout,omitempty" bson:"rollout,omitempty"`
+	GroupVersion    string                  `json:"groupVersion" bson:"group_version"`
+	Resource        string                  `json:"resource" bson:"resource"`
+	Namespace       string                  `json:"namespace" bson:"namespace"`
+	Name            string                  `json:"name" bson:"name"`
+	UID             string                  `json:"uid,omitempty" bson:"uid,omitempty"`
+	ResourceVersion string                  `json:"resourceVersion,omitempty" bson:"resource_version,omitempty"`
+	Labels          map[string]string       `json:"labels,omitempty" bson:"labels,omitempty"`
+	Annotations     map[string]string       `json:"annotations,omitempty" bson:"annotations,omitempty"`
+	Fields          map[string]any          `json:"fields,omitempty" bson:"fields,omitempty"`
+	ObservedAt      time.Time               `json:"observedAt" bson:"observed_at"`
 }
 
 type AgentObservationEvent struct {
@@ -30,10 +31,11 @@ type AgentObservationEvent struct {
 }
 
 type AgentObservationBatch struct {
-	WorkspaceID   string `json:"workspaceId"`
-	EnvironmentID string `json:"environmentId"`
-	Capability    string `json:"capability"`
-	Sequence      uint64 `json:"sequence"`
+	RolloutCoverage *AgentRolloutCoverage `json:"rolloutCoverage,omitempty"`
+	WorkspaceID     string                `json:"workspaceId"`
+	EnvironmentID   string                `json:"environmentId"`
+	Capability      string                `json:"capability"`
+	Sequence        uint64                `json:"sequence"`
 	// Snapshot replaces the source projection. An empty snapshot is valid and
 	// clears resources no longer present after a watch reconnect.
 	Snapshot bool                    `json:"snapshot"`
@@ -41,17 +43,18 @@ type AgentObservationBatch struct {
 }
 
 type AgentObservedState struct {
-	ID             primitive.ObjectID    `json:"id" bson:"_id"`
-	WorkspaceID    primitive.ObjectID    `json:"workspaceId" bson:"workspace_id"`
-	EnvironmentID  primitive.ObjectID    `json:"environmentId" bson:"environment_id"`
-	RegistrationID primitive.ObjectID    `json:"registrationId" bson:"registration_id"`
-	SessionID      primitive.ObjectID    `json:"-" bson:"session_id"`
-	Sequence       uint64                `json:"-" bson:"sequence"`
-	Revision       uint64                `json:"-" bson:"revision"`
-	Objects        []AgentObservedObject `json:"objects" bson:"objects"`
-	ReceivedAt     time.Time             `json:"receivedAt" bson:"received_at"`
-	Stale          bool                  `json:"stale" bson:"-"`
-	Connected      bool                  `json:"connected" bson:"-"`
+	RolloutCoverage *AgentRolloutCoverage `json:"-" bson:"rollout_coverage,omitempty"`
+	ID              primitive.ObjectID    `json:"id" bson:"_id"`
+	WorkspaceID     primitive.ObjectID    `json:"workspaceId" bson:"workspace_id"`
+	EnvironmentID   primitive.ObjectID    `json:"environmentId" bson:"environment_id"`
+	RegistrationID  primitive.ObjectID    `json:"registrationId" bson:"registration_id"`
+	SessionID       primitive.ObjectID    `json:"-" bson:"session_id"`
+	Sequence        uint64                `json:"-" bson:"sequence"`
+	Revision        uint64                `json:"-" bson:"revision"`
+	Objects         []AgentObservedObject `json:"objects" bson:"objects"`
+	ReceivedAt      time.Time             `json:"receivedAt" bson:"received_at"`
+	Stale           bool                  `json:"stale" bson:"-"`
+	Connected       bool                  `json:"connected" bson:"-"`
 }
 
 const MaxObservedObjects = 1024

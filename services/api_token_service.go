@@ -19,7 +19,7 @@ import (
 var ErrInvalidAPIToken = errors.New("invalid API token")
 var ErrInvalidAPITokenRequest = errors.New("invalid API token request")
 var ErrAPITokenForbidden = errors.New("API token action forbidden")
-var APITokenScopes = []string{"workspaces:read", "workspaces:write", "memberships:read", "memberships:write", "environments:read", "environments:write", "applications:read", "applications:write", "artifacts:read", "artifacts:write", "releases:read", "releases:write", "plans:read", "plans:write", "plans:approve", "integrations:read", "integrations:write", "costs:read", "agents:read", "agents:write", "agents:events:read", "agents:logs:read", "audit:read", "clusters:read", "clusters:write", "resources:read", "context:read", "insights:read"}
+var APITokenScopes = []string{"workspaces:read", "workspaces:write", "memberships:read", "memberships:write", "environments:read", "environments:write", "applications:read", "applications:write", "artifacts:read", "artifacts:write", "releases:read", "releases:write", "plans:read", "plans:write", "plans:approve", "integrations:read", "integrations:write", "costs:read", "agents:read", "agents:write", "agents:events:read", "agents:logs:read", "agents:rollouts:read", "audit:read", "clusters:read", "clusters:write", "resources:read", "context:read", "insights:read"}
 
 type APITokenStore interface {
 	Insert(context.Context, models.APIToken) error

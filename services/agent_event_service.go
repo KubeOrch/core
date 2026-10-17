@@ -165,7 +165,7 @@ func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess
 		return c, lookupErr
 	}
 	c.reg, c.sess = reg, sess
-	source, _, lookupErr := s.resource(op, reg, sess, q.ResourceID)
+	source, _, lookupErr := s.resourceForKind(op, reg, sess, q.ResourceID, kind)
 	if lookupErr != nil {
 		return c, lookupErr
 	}
@@ -174,7 +174,7 @@ func (s *AgentEventService) beginRead(ctx context.Context, a AgentEvidenceAccess
 		c.claim = ""
 		return c, err
 	}
-	source, received, lookupErr := s.resource(op, reg, sess, q.ResourceID)
+	source, received, lookupErr := s.resourceForKind(op, reg, sess, q.ResourceID, kind)
 	if lookupErr != nil {
 		return c, lookupErr
 	}
@@ -212,9 +212,22 @@ func (s *AgentEventService) liveSource(ctx context.Context, w, registration, env
 	if !found || sess.RegistrationID != reg.ID || sess.WorkspaceID != w || sess.EnvironmentID != environment || sess.Namespace != ns || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.now().Add(15*time.Second)) || !observationContains(sess.Capabilities, "observe") || !observationContains(sess.Capabilities, kind+".read") {
 		return reg, sess, models.ErrAgentEvidenceUnavailable
 	}
+	if kind == "rollouts" {
+		if !explicitRolloutGrants(sess.Resources, reg.Resources) {
+			return reg, sess, ErrAgentEventScope
+		}
+		for _, grant := range models.RolloutResources() {
+			if !sessionObservationResourceAllowed(effectiveAgentResources(sess.Resources, reg.Resources), "apps/v1", grant.Resource) {
+				return reg, sess, ErrAgentEventScope
+			}
+		}
+	}
 	return reg, sess, nil
 }
 func (s *AgentEventService) resource(ctx context.Context, reg models.AgentRegistration, sess models.AgentSession, key string) (models.AgentEvidenceSource, time.Time, error) {
+	return s.resourceForKind(ctx, reg, sess, key, "events")
+}
+func (s *AgentEventService) resourceForKind(ctx context.Context, reg models.AgentRegistration, sess models.AgentSession, key, kind string) (models.AgentEvidenceSource, time.Time, error) {
 	state, err := s.Store.Observation(ctx, reg.WorkspaceID, reg.EnvironmentID, reg.ID)
 	if err != nil {
 		return models.AgentEvidenceSource{}, time.Time{}, models.ErrAgentEvidenceUnavailable
@@ -233,7 +246,11 @@ func (s *AgentEventService) resource(ctx context.Context, reg models.AgentRegist
 			resource.Group, resource.Version = gv[0], gv[1]
 		}
 		source := models.AgentEvidenceSource{RegistrationID: reg.ID.Hex(), SessionID: sess.ID.Hex(), WorkspaceID: reg.WorkspaceID.Hex(), EnvironmentID: reg.EnvironmentID.Hex(), Namespace: reg.Namespace, ResourceID: key, Resource: resource}
-		if !source.Valid() || !sessionObservationResourceAllowed(effectiveAgentResources(sess.Resources, reg.Resources), obj.GroupVersion, obj.Resource) || !observationManagedScopeAllowed(obj, reg.WorkspaceID, reg.EnvironmentID) {
+		valid := source.Valid()
+		if kind == "rollouts" {
+			valid = source.ValidDeployment()
+		}
+		if !valid || !sessionObservationResourceAllowed(effectiveAgentResources(sess.Resources, reg.Resources), obj.GroupVersion, obj.Resource) || !observationManagedScopeAllowed(obj, reg.WorkspaceID, reg.EnvironmentID) {
 			return source, state.ReceivedAt, ErrAgentEventScope
 		}
 		return source, state.ReceivedAt, nil
@@ -251,7 +268,7 @@ func (s *AgentEventService) validateFinal(c *evidenceClaim, kind string) error {
 	if err != nil {
 		return err
 	}
-	source, stamp, err := s.resource(c.ctx, reg, sess, c.source.ResourceID)
+	source, stamp, err := s.resourceForKind(c.ctx, reg, sess, c.source.ResourceID, kind)
 	if err != nil {
 		return err
 	}
