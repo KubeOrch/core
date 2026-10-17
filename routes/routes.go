@@ -82,7 +82,7 @@ func SetupRouter() *gin.Engine {
 		panic(err)
 	}
 	r := gin.New()
-	r.Use(gin.Recovery())
+	r.Use(middleware.OperationalRecovery())
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(middleware.HostedSurfaceMiddleware(mode))
 
