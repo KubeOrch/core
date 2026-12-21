@@ -67,3 +67,33 @@ func TestLegacyPluginListIsStaticCatalogueWithoutPreferenceFields(t *testing.T) 
 		}
 	}
 }
+
+func TestLegacyPluginListIncludesSupportMetadataWithExistingFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := &PluginHandler{}
+	writer := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(writer)
+	handler.ListPlugins(c)
+	require.Equal(t, 200, writer.Code)
+	var body struct {
+		Plugins []map[string]any `json:"plugins"`
+	}
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &body))
+	require.Len(t, body.Plugins, len(models.BuiltInPlugins))
+	for _, plugin := range body.Plugins {
+		// Existing response fields stay in place.
+		for _, key := range []string{"id", "name", "displayName", "description", "category", "version", "crdGroup", "crdKinds", "nodeTypes"} {
+			require.Contains(t, plugin, key)
+		}
+		support, ok := plugin["support"].(map[string]any)
+		require.True(t, ok, plugin["id"])
+		require.Equal(t, "experimental", support["status"], plugin["id"])
+		require.NotEmpty(t, support["reason"], plugin["id"])
+		require.NotContains(t, support, "evidence")
+		// Catalogue metadata never reports installation or health.
+		for _, key := range []string{"installed", "healthy", "health"} {
+			require.NotContains(t, plugin, key)
+			require.NotContains(t, support, key)
+		}
+	}
+}
