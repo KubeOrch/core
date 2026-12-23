@@ -59,9 +59,13 @@ and downgrade to the personal-preference implementation are unsupported.
 
 ## Support status
 
-Every catalogue entry carries a `support` object in `GET /plugins` and in every
-workspace extension response (list and status updates). It says whether the
-entry has passed the integration contract:
+Every catalogue entry carries a `support` object in `GET /plugins`, in
+`GET /v1/api/workspaces/{workspaceId}/extensions` and in the extension returned
+by the `PUT .../extensions/{pluginId}` and `POST .../extensions/migrate`
+mutations. It says whether the
+entry has passed the integration contract. `GET .../extensions/legacy` is not
+covered: its entries are personal preference rows, not catalogue metadata, and
+carry no `support` field, even for known plugins.
 
 | `support.status` | Meaning |
 |---|---|
