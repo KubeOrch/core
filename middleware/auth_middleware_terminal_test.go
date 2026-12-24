@@ -6,14 +6,15 @@ import (
 	"strings"
 	"time"
 
+	"net/http/httptest"
+	"testing"
+
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/services"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"net/http/httptest"
-	"testing"
 )
 
 func TestAuthMiddlewareRejectsJWTInQuery(t *testing.T) {
@@ -110,7 +111,7 @@ func TestTerminalTicketRealWebSocketUpgradeAndReplay(t *testing.T) {
 		}
 		conn, err := (&websocket.Upgrader{}).Upgrade(c.Writer, c.Request, nil)
 		if err == nil {
-			conn.Close()
+			_ = conn.Close()
 		}
 	})
 	server := httptest.NewServer(r)
@@ -119,9 +120,9 @@ func TestTerminalTicketRealWebSocketUpgradeAndReplay(t *testing.T) {
 	conn, response, err := websocket.DefaultDialer.Dial(url, nil)
 	require.NoError(t, err)
 	require.Equal(t, 101, response.StatusCode)
-	conn.Close()
+	_ = conn.Close()
 	_, response, err = websocket.DefaultDialer.Dial(url, nil)
 	require.Error(t, err)
 	require.Equal(t, 401, response.StatusCode)
-	response.Body.Close()
+	_ = response.Body.Close()
 }

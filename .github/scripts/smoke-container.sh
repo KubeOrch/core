@@ -82,9 +82,11 @@ if [[ "$runtime_uid" == "0" ]]; then
 fi
 
 docker network create "$network" >/dev/null
+# MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
 docker run --detach \
   --name "$mongo_container" \
   --network "$network" \
+  --env GLIBC_TUNABLES=glibc.pthread.rseq=1 \
   "$mongo_image" >/dev/null
 
 mongo_ready=false

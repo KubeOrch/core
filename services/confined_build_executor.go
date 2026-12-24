@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	dockerparser "github.com/moby/buildkit/frontend/dockerfile/parser"
 	"io"
 	"net/url"
 	"os"
@@ -21,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	dockerparser "github.com/moby/buildkit/frontend/dockerfile/parser"
 
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/utils/config"
@@ -96,7 +97,7 @@ func (e *ConfinedBuildExecutor) DriverAvailable(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	defer os.RemoveAll(home)
+	defer func() { _ = os.RemoveAll(home) }()
 	return runBuildCommand(ctx, e.GitBinary, []string{"--version"}, buildGitEnv(home), home, nil) == nil && runBuildCommand(ctx, e.DockerBinary, []string{"version", "--format={{.Server.Version}}"}, buildDockerEnv(home, home), home, nil) == nil && runBuildCommand(ctx, e.DockerBinary, []string{"buildx", "version"}, buildDockerEnv(home, home), home, nil) == nil
 }
 
@@ -259,7 +260,7 @@ func extractBuildArchiveBudget(reader io.Reader, snapshot, expectedCommit string
 			if h.Size != 0 || os.MkdirAll(target, 0700) != nil {
 				return errConfinedBuild
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if os.MkdirAll(filepath.Dir(target), 0700) != nil {
 				return errConfinedBuild
 			}
@@ -306,7 +307,7 @@ func validateBuildDockerfile(filename string) error {
 	if err != nil {
 		return errConfinedBuild
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(f, 65537))
 	if err != nil || len(raw) > 65536 {
 		return errConfinedBuild
@@ -438,7 +439,7 @@ func (e *ConfinedBuildExecutor) Execute(ctx context.Context, j *models.Workspace
 	if err != nil {
 		return "", "", errConfinedBuild
 	}
-	defer os.RemoveAll(root)
+	defer func() { _ = os.RemoveAll(root) }()
 	home := filepath.Join(root, "home")
 	bare := filepath.Join(root, "source.git")
 	snapshot := filepath.Join(root, "snapshot")

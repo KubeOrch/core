@@ -179,7 +179,7 @@ func notificationPostJSON(ctx context.Context, rawURL string, payload interface{
 	if err != nil {
 		return ErrChannelDelivery
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	// Discard only a bounded response; provider bodies/URLs never enter errors.
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

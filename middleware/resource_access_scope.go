@@ -3,9 +3,10 @@ package middleware
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"strings"
 )
 
 func (a WorkspaceAuthorization) NamespaceRestricted() bool {
@@ -171,7 +172,7 @@ func (a WorkspaceAuthorization) AllowsDesiredState(environment primitive.ObjectI
 		if raw {
 			version, _ := manifest["apiVersion"].(string)
 			versions := map[string]string{"deployment": "apps/v1", "statefulset": "apps/v1", "daemonset": "apps/v1", "job": "batch/v1", "cronjob": "batch/v1", "service": "v1", "ingress": "networking.k8s.io/v1", "configmap": "v1", "secret": "v1", "persistentvolumeclaim": "v1", "hpa": "autoscaling/v2", "networkpolicy": "networking.k8s.io/v1"}
-			if version != versions[nodeType] && !(nodeType == "hpa" && version == "autoscaling/v1") {
+			if version != versions[nodeType] && (nodeType != "hpa" || version != "autoscaling/v1") {
 				return false
 			}
 			if manifest["kind"] != expectedKind {

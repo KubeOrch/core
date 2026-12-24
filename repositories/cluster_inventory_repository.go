@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -37,7 +38,7 @@ func (r *AgentRegistrationRepository) ListObservationSources(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 	rows := []models.AgentRegistration{}
 	err = cursor.All(ctx, &rows)
 	return rows, err

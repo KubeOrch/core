@@ -40,7 +40,7 @@ func TestActualCoreCrossInstanceTicketAndKubernetesExec(t *testing.T) {
 		request.Header.Set("Content-Type", "application/json")
 		response, err := client.Do(request)
 		require.NoError(t, err)
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		require.Equal(t, expected, response.StatusCode)
 		if expected != 201 {
 			return ""
@@ -55,15 +55,15 @@ func TestActualCoreCrossInstanceTicketAndKubernetesExec(t *testing.T) {
 	response, err := client.Get("http://127.0.0.1:31016/v1/api/resources/" + fixture.Resource + "?ticket=" + ticket)
 	require.NoError(t, err)
 	require.Equal(t, 401, response.StatusCode)
-	io.Copy(io.Discard, response.Body)
-	response.Body.Close()
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
 	address := func(port string) string {
 		return "ws://127.0.0.1:" + port + "/v1/api/resources/" + fixture.Resource + "/exec/terminal?ticket=" + ticket
 	}
 	connection, upgrade, err := websocket.DefaultDialer.Dial(address("31016"), http.Header{"Origin": {"http://localhost:31014"}})
 	require.NoError(t, err)
 	require.Equal(t, 101, upgrade.StatusCode)
-	defer connection.Close()
+	defer func() { _ = connection.Close() }()
 	require.NoError(t, connection.SetReadDeadline(time.Now().Add(15*time.Second)))
 	require.NoError(t, connection.WriteJSON(map[string]any{"type": "input", "data": "printf '\\nKUBEORCH_TERMINAL_ACCEPTANCE\\n'\n"}))
 	pattern := regexp.MustCompile(`\r?\nKUBEORCH_TERMINAL_ACCEPTANCE\r?\n`)
@@ -79,15 +79,15 @@ func TestActualCoreCrossInstanceTicketAndKubernetesExec(t *testing.T) {
 			output += message.Data
 		}
 	}
-	connection.Close()
+	_ = connection.Close()
 	replayed, rejection, err := websocket.DefaultDialer.Dial(address("31013"), http.Header{"Origin": {"http://localhost:31014"}})
 	if replayed != nil {
-		replayed.Close()
+		_ = replayed.Close()
 	}
 	require.Error(t, err)
 	require.NotNil(t, rejection)
 	require.Equal(t, 401, rejection.StatusCode)
-	rejection.Body.Close()
+	_ = rejection.Body.Close()
 	issue("31015", 403)
 	t.Log("Core A issued, Core B consumed and executed in real kind Pod, Core A rejected replay, hosted Core denied issuance")
 }

@@ -40,9 +40,9 @@ func fixtureProvider(t *testing.T, allocation string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case openCostHealthPath:
-			fmt.Fprint(w, `{"version":"v1.119.0","containers":[]}`)
+			_, _ = fmt.Fprint(w, `{"version":"v1.119.0","containers":[]}`)
 		case openCostAllocationPath:
-			fmt.Fprint(w, allocation)
+			_, _ = fmt.Fprint(w, allocation)
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -77,11 +77,11 @@ func TestOpenCostDiscoveryStableStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, credentials := fixtureOpenCost(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == openCostAllocationPath {
-					fmt.Fprint(w, `{"data":[]}`)
+					_, _ = fmt.Fprint(w, `{"data":[]}`)
 					return
 				}
 				w.WriteHeader(tc.httpStatus)
-				fmt.Fprint(w, tc.body)
+				_, _ = fmt.Fprint(w, tc.body)
 			})
 			result, err := a.Check(context.Background(), credentials)
 			require.NoError(t, err)
@@ -182,7 +182,7 @@ func TestOpenCostSevenDayComparisonHasEqualSourceWindows(t *testing.T) {
 	var windows []string
 	a, credentials := fixtureOpenCost(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == openCostHealthPath {
-			fmt.Fprint(w, `{"version":"1.119.0"}`)
+			_, _ = fmt.Fprint(w, `{"version":"1.119.0"}`)
 			return
 		}
 		window := r.URL.Query().Get("window")
@@ -192,7 +192,7 @@ func TestOpenCostSevenDayComparisonHasEqualSourceWindows(t *testing.T) {
 		if strings.HasPrefix(window, "2026-10-04") {
 			cost = 10
 		}
-		fmt.Fprintf(w, `{"data":[{"a":{"totalCost":%d,"properties":{"labels":{"kubeorch.io/workspace-id":"%s","kubeorch.io/application-id":"a","kubeorch.io/environment-id":"e"}}}}]}`, cost, workspaceID)
+		_, _ = fmt.Fprintf(w, `{"data":[{"a":{"totalCost":%d,"properties":{"labels":{"kubeorch.io/workspace-id":"%s","kubeorch.io/application-id":"a","kubeorch.io/environment-id":"e"}}}}]}`, cost, workspaceID)
 	})
 	response, err := a.Query(context.Background(), credentials, OpenCostQuery{Start: costFixtureNow.Add(-24 * time.Hour), End: costFixtureNow, WorkspaceID: workspaceID, IncludeSevenDay: true})
 	require.NoError(t, err)
@@ -211,13 +211,13 @@ func TestOpenCostRetriesOnlyTransientResponsesAndHasDeadline(t *testing.T) {
 	a, credentials := fixtureOpenCost(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			w.WriteHeader(503)
-			fmt.Fprint(w, "SECRET")
+			_, _ = fmt.Fprint(w, "SECRET")
 			return
 		}
 		if r.URL.Path == openCostHealthPath {
-			fmt.Fprint(w, `{"version":"1.119.0"}`)
+			_, _ = fmt.Fprint(w, `{"version":"1.119.0"}`)
 		} else {
-			fmt.Fprint(w, `{"data":[]}`)
+			_, _ = fmt.Fprint(w, `{"data":[]}`)
 		}
 	})
 	a.maxRetries = 1
@@ -289,14 +289,14 @@ func TestOpenCostComparisonPreservesPriorQualityAndZeroSemantics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, credentials := fixtureOpenCost(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == openCostHealthPath {
-					fmt.Fprint(w, `{"version":"1.119.0"}`)
+					_, _ = fmt.Fprint(w, `{"version":"1.119.0"}`)
 					return
 				}
 				if strings.HasPrefix(r.URL.Query().Get("window"), "2026-10-04") {
-					fmt.Fprint(w, tc.prior)
+					_, _ = fmt.Fprint(w, tc.prior)
 					return
 				}
-				fmt.Fprintf(w, `{"data":[{"a":{"totalCost":5,"properties":{"labels":{"kubeorch.io/workspace-id":"%s"}}}}]}`, workspaceID)
+				_, _ = fmt.Fprintf(w, `{"data":[{"a":{"totalCost":5,"properties":{"labels":{"kubeorch.io/workspace-id":"%s"}}}}]}`, workspaceID)
 			})
 			response, err := a.Query(context.Background(), credentials, OpenCostQuery{Start: costFixtureNow.Add(-24 * time.Hour), End: costFixtureNow, WorkspaceID: workspaceID, IncludeSevenDay: true})
 			require.NoError(t, err)

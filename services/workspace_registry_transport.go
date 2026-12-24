@@ -144,7 +144,7 @@ func probeWorkspaceRegistry(ctx context.Context, row models.WorkspaceRegistry, v
 			return ErrRegistryAuthentication
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(anonymous.Body, 4096))
-		anonymous.Body.Close()
+		_ = anonymous.Body.Close()
 		if anonymous.StatusCode != http.StatusUnauthorized {
 			return ErrRegistryAuthentication
 		}
@@ -153,7 +153,7 @@ func probeWorkspaceRegistry(ctx context.Context, row models.WorkspaceRegistry, v
 		if err != nil {
 			return ErrRegistryAuthentication
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		body, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
 		if err != nil || len(body) > 64<<10 || response.StatusCode != http.StatusOK {
 			return ErrRegistryAuthentication
@@ -240,13 +240,13 @@ func VerifyBuildManifest(ctx context.Context, credential RegistryBuildCredential
 			scheme, _, _ := strings.Cut(strings.TrimSpace(header), " ")
 			if strings.EqualFold(scheme, "Bearer") {
 				if challenge != "" {
-					response.Body.Close()
+					_ = response.Body.Close()
 					return "", ErrRegistryAuthentication
 				}
 				challenge = header
 			}
 		}
-		response.Body.Close()
+		_ = response.Body.Close()
 		params, err := parseRegistryBearerChallenge(challenge)
 		expectedScope := "repository:" + repository + ":pull"
 		if err != nil || params["realm"] != realm || params["service"] != service || params["scope"] != expectedScope {
@@ -259,7 +259,7 @@ func VerifyBuildManifest(ctx context.Context, credential RegistryBuildCredential
 			return "", err
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(exchange.Body, (64<<10)+1))
-		exchange.Body.Close()
+		_ = exchange.Body.Close()
 		if readErr != nil || len(raw) > 64<<10 || exchange.StatusCode != http.StatusOK {
 			return "", ErrRegistryAuthentication
 		}
@@ -272,7 +272,7 @@ func VerifyBuildManifest(ctx context.Context, credential RegistryBuildCredential
 			return "", err
 		}
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(response.Body, (2<<20)+1))
 	if err != nil || len(raw) > 2<<20 || response.StatusCode != http.StatusOK {
 		return "", ErrRegistryAuthentication

@@ -152,10 +152,10 @@ func TestRegistryBearerActualTLSExchangeAndRedirectDenial(t *testing.T) {
 					require.Equal(t, "fixture", user)
 					require.Equal(t, "fixture-secret", password)
 					if redirect {
-						http.Redirect(w, r, "https://ghcr.io/credential-leak", 307)
+						http.Redirect(w, r, "https://ghcr.io/credential-leak", http.StatusTemporaryRedirect)
 						return
 					}
-					json.NewEncoder(w).Encode(map[string]string{"access_token": "real-fixture-token"})
+					_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "real-fixture-token"})
 					return
 				}
 				t.Error("redirect exposed credentials")
