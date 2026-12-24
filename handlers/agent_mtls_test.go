@@ -87,7 +87,7 @@ func TestAgentMTLSEnrollmentSessionAndRevocation(t *testing.T) {
 		}
 		resp, err := c.Do(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		raw, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
 		return resp.StatusCode, raw
@@ -109,17 +109,21 @@ func TestAgentMTLSEnrollmentSessionAndRevocation(t *testing.T) {
 	require.Equal(t, 401, code, "replay accepted")
 	session, _ := store.GetSession(enrolled.Session.ID)
 	session.ExpiresAt = time.Now().Add(-time.Second)
-	store.PutSession(session)
+	if err := store.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
 	code, _ = post("/api/agent-sessions/"+enrolled.Session.ID.Hex()+"/heartbeat", "Bearer "+enrolled.Credential, map[string]uint64{"sequence": 2})
 	require.Equal(t, 401, code, "expired session accepted")
 	session.ExpiresAt = time.Now().Add(time.Minute)
-	store.PutSession(session)
+	if err := store.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
 	resp, err := c.Get(s.URL + "/api/agent-registrations/" + registration.ID.Hex() + "/resume-info")
 	require.NoError(t, err)
 	require.Equal(t, 200, resp.StatusCode)
 	require.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
 	raw, err = io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), enrolled.Credential)
 	require.Contains(t, string(raw), enrolled.Session.ID.Hex())

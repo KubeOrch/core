@@ -200,7 +200,8 @@ func safeIntegrationClaims(values []string) []string {
 		}
 		valid := true
 		for _, r := range value {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_:-./", r)) {
+			allowed := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_:-./", r)
+			if !allowed {
 				valid = false
 				break
 			}

@@ -49,7 +49,7 @@ func TestProductionImageExportsPersistedTemplatedApplication(t *testing.T) {
 		_ = exec.CommandContext(cleanup, "docker", "stop", name).Run()
 		client, err := mongo.Connect(cleanup, options.Client().ApplyURI(hostMongo))
 		if err == nil {
-			defer client.Disconnect(cleanup)
+			defer func() { _ = client.Disconnect(cleanup) }()
 			if err := client.Database(dbName).Drop(cleanup); err != nil {
 				t.Errorf("isolated acceptance database cleanup failed: %v", err)
 			}
@@ -62,7 +62,7 @@ func TestProductionImageExportsPersistedTemplatedApplication(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		r.Body.Close()
+		_ = r.Body.Close()
 		return r.StatusCode == http.StatusOK
 	}, 45*time.Second, 250*time.Millisecond)
 	token := ""
@@ -83,7 +83,7 @@ func TestProductionImageExportsPersistedTemplatedApplication(t *testing.T) {
 		}
 		r, err := client.Do(req)
 		require.NoError(t, err)
-		defer r.Body.Close()
+		defer func() { _ = r.Body.Close() }()
 		require.Equal(t, status, r.StatusCode, "image API operation %s %s", method, path)
 		if output != nil {
 			require.NoError(t, json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(output))

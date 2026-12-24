@@ -28,7 +28,7 @@ func routeFixtureDatabase(t *testing.T) {
 	require.NoError(t, err)
 	previous := database.Database
 	database.Database = client.Database("hosted_route_fixture")
-	t.Cleanup(func() { database.Database = previous; client.Disconnect(context.Background()) })
+	t.Cleanup(func() { database.Database = previous; _ = client.Disconnect(context.Background()) })
 }
 
 func TestHostedBlocksCompleteLegacyRouteInventoryBeforeAuthOrUpgrade(t *testing.T) {

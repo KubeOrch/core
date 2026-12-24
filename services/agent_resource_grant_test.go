@@ -50,7 +50,9 @@ func TestLiveResourceGrantRemovalEmptyAndWideningWithoutSessionExpansion(t *test
 		t.Fatalf("heartbeat did not narrow: %#v %v", response.Resources, err)
 	}
 	registration.Resources = []models.AgentResource{svcs, maps}
-	store.PutRegistration(registration)
+	if err := store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 2)
 	if err != nil || !reflect.DeepEqual(response.Resources, []models.AgentResource{svcs}) {
 		t.Fatalf("registration widening expanded session: %#v %v", response.Resources, err)
@@ -62,7 +64,9 @@ func TestLiveResourceGrantRemovalEmptyAndWideningWithoutSessionExpansion(t *test
 		t.Fatalf("retained type denied: %v", err)
 	}
 	registration.Resources = []models.AgentResource{}
-	store.PutRegistration(registration)
+	if err := store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 3)
 	if err != nil || response.Resources == nil || len(response.Resources) != 0 {
 		t.Fatalf("empty registration not deny-all: %#v %v", response.Resources, err)
@@ -80,7 +84,9 @@ func TestLiveResourceGrantRemovalEmptyAndWideningWithoutSessionExpansion(t *test
 	}
 	// Nil is the legacy registration fallback, still bounded by the original session.
 	registration.Resources = nil
-	store.PutRegistration(registration)
+	if err := store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 4)
 	if err != nil || !reflect.DeepEqual(response.Resources, originalBound) {
 		t.Fatalf("legacy fallback lost original bound: %#v %v", response.Resources, err)
@@ -105,10 +111,14 @@ func TestLiveObserveCapabilityRemovalPreservesCostsWithoutSessionExpansion(t *te
 	// Seed a persisted mixed Observe/cost fixture. The companion feature owns
 	// costs.read creation; this test exercises shared authorization independently.
 	session.Capabilities = []string{"observe", "costs.read"}
-	store.PutSession(session)
+	if err := store.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
 	registration, _ := store.GetRegistration(r.ID)
 	registration.Capabilities = []string{"costs.read"}
-	store.PutRegistration(registration)
+	if err := store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	response, err := agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 1)
 	if err != nil || !reflect.DeepEqual(response.Capabilities, []string{"costs.read"}) {
 		t.Fatalf("heartbeat did not remove Observe: %#v %v", response.Capabilities, err)
@@ -118,7 +128,9 @@ func TestLiveObserveCapabilityRemovalPreservesCostsWithoutSessionExpansion(t *te
 		t.Fatalf("shared auth did not remove Observe: %#v %v", response.Capabilities, err)
 	}
 	registration.Capabilities = []string{"costs.read", "metrics"}
-	store.PutRegistration(registration)
+	if err := store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 2)
 	if err != nil || !reflect.DeepEqual(response.Capabilities, []string{"costs.read"}) {
 		t.Fatalf("new registration capability expanded original session: %#v %v", response.Capabilities, err)
@@ -128,7 +140,9 @@ func TestLiveObserveCapabilityRemovalPreservesCostsWithoutSessionExpansion(t *te
 		t.Fatal("stored original capability bound changed")
 	}
 	registration.Capabilities = []string{}
-	store.PutRegistration(registration)
+	if err := store.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	response, err = agents.HeartbeatMTLSContext(ctx, session.ID, r.ID, bearer, 3)
 	if err != nil || response.Capabilities == nil || len(response.Capabilities) != 0 {
 		t.Fatalf("empty capability grant not denied: %#v %v", response.Capabilities, err)

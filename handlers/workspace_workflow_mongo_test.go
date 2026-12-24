@@ -4,6 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/middleware"
 	"github.com/KubeOrch/core/models"
@@ -15,11 +21,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"strings"
-	"testing"
 )
 
 func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
@@ -31,9 +32,9 @@ func TestWorkspaceWorkflowHTTPMongoAuthority(t *testing.T) {
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
 	require.NoError(t, client.Ping(ctx, nil))
-	defer client.Disconnect(ctx)
+	defer func() { _ = client.Disconnect(ctx) }()
 	db := client.Database("workflow_http_v2_" + primitive.NewObjectID().Hex())
-	defer db.Drop(ctx)
+	defer func() { _ = db.Drop(ctx) }()
 	oldW, oldV, oldR, oldWS, oldE, oldAudit := database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl, database.AuditEventColl
 	database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl, database.AuditEventColl = db.Collection("workflows"), db.Collection("versions"), db.Collection("runs"), db.Collection("workspaces"), db.Collection("environments"), db.Collection("audit")
 	defer func() {

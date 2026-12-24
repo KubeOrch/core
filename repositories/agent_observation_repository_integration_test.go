@@ -25,12 +25,12 @@ func TestMongoObservationCASReplaySnapshotAndTenantIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Disconnect(context.Background())
+	defer func() { _ = client.Disconnect(context.Background()) }()
 	if err := client.Ping(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	database := client.Database("kubeorch_observe_test_" + primitive.NewObjectID().Hex())
-	defer database.Drop(context.Background())
+	defer func() { _ = database.Drop(context.Background()) }()
 	repositoryA, repositoryB := NewAgentObservationRepository(database), NewAgentObservationRepository(database)
 	id := primitive.NewObjectID()
 	workspace, environment, session := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()

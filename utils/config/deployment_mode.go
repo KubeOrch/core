@@ -15,7 +15,7 @@ const (
 	DeploymentHosted    DeploymentMode = "hosted"
 )
 
-var ErrHostedSurfaceUnavailable = errors.New("This feature is unavailable in hosted mode until its workspace and execution boundaries are supported.")
+var ErrHostedSurfaceUnavailable = errors.New("This feature is unavailable in hosted mode until its workspace and execution boundaries are supported.") //nolint:staticcheck // ST1005: shown to users as a full sentence.
 
 func ValidateDeploymentMode(raw string) (DeploymentMode, error) {
 	switch DeploymentMode(strings.TrimSpace(raw)) {

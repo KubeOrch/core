@@ -25,7 +25,7 @@ func NewAuditEventService(store AuditEventStore) *AuditEventService {
 	return &AuditEventService{store: store}
 }
 func (s *AuditEventService) Record(ctx context.Context, event models.AuditEvent) error {
-	if !models.ValidAuditAction(event.Action) || !models.ValidAuditOutcome(event.Outcome) || event.ActorID.IsZero() || event.OperationID.IsZero() || (event.WorkspaceID.IsZero() && !(event.Action == "workspace.created" && event.Outcome != "succeeded")) {
+	if !models.ValidAuditAction(event.Action) || !models.ValidAuditOutcome(event.Outcome) || event.ActorID.IsZero() || event.OperationID.IsZero() || (event.WorkspaceID.IsZero() && (event.Action != "workspace.created" || event.Outcome == "succeeded")) {
 		return errors.New("invalid audit event")
 	}
 	if id, err := uuid.Parse(event.RequestID); err == nil {

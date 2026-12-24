@@ -120,20 +120,3 @@ func (h *ClusterHandler) ShareCluster(c *gin.Context) {
 func (h *ClusterHandler) GetClusterMetrics(c *gin.Context) {
 	RetiredDirectHandler(c)
 }
-
-// Helper function to convert cluster model to response
-func clusterToResponse(cluster *models.Cluster) ClusterResponse {
-	return ClusterResponse{
-		ID:          cluster.ID.Hex(),
-		Name:        cluster.Name,
-		DisplayName: cluster.DisplayName,
-		Description: cluster.Description,
-		Server:      cluster.Server,
-		AuthType:    cluster.AuthType,
-		Status:      cluster.Status,
-		Default:     cluster.Default,
-		SingleNode:  cluster.SingleNode,
-		Labels:      cluster.Labels,
-		Metadata:    cluster.Metadata,
-	}
-}
