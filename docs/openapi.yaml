@@ -4842,6 +4842,13 @@ paths:
       responses:
         "200":
           description: List of static catalogue plugins without personal preference fields
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plugins]
+                properties:
+                  plugins: {type: array, items: {$ref: '#/components/schemas/CatalogPlugin'}}
 
   /api/dashboard/stats:
     get:
@@ -16059,12 +16066,49 @@ components:
         crdGroup: {type: string}
         crdKinds: {type: array, items: {type: string}}
         nodeTypes: {type: array, items: {type: object}}
+        support: {$ref: '#/components/schemas/PluginSupport'}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
         preferenceId: {type: string, pattern: '^[0-9a-f]{24}$'}
         enabled: {type: boolean}
         revision: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
         enabledAt: {type: string, format: date-time}
+    PluginSupport:
+      type: object
+      description: >-
+        Support status of a catalogue entry against the integration contract. This is
+        catalogue metadata only. Enabling an extension makes its nodes available for
+        authoring; it does not mean an operator or CRD is installed or healthy, and it
+        does not change this status. Clients must treat a status value they do not
+        recognize as not compatible rather than failing.
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: >-
+            One of experimental, compatible, deprecated or unsupported. Built-in entries
+            default to experimental. compatible is only published with testedVersion and
+            evidence. Later versions may add values, so this is not a closed enum.
+          example: experimental
+        reason: {type: string, maxLength: 512, description: Plain-text reason for the status.}
+        testedVersion: {type: string, maxLength: 64, description: Adapter or extension version the compatibility evidence covers.}
+        evidence: {type: string, maxLength: 512, description: "Reference to the compatibility evidence, such as an issue, test or document path."}
+    CatalogPlugin:
+      type: object
+      required: [id, name, displayName, description, category, version, crdGroup, crdKinds, nodeTypes]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        displayName: {type: string}
+        description: {type: string}
+        category: {type: string}
+        version: {type: string, description: Static catalogue example version; not an installed version.}
+        crdGroup: {type: string}
+        crdKinds: {type: array, items: {type: string}}
+        nodeTypes: {type: array, items: {type: object}}
+        support: {$ref: '#/components/schemas/PluginSupport'}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
     LegacyExtension:
       type: object
       required: [id, userId, pluginId, status, revision, updatedAt]

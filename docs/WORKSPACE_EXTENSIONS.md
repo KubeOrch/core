@@ -57,6 +57,39 @@ initialization errors disable scoped preference access with503; they are never
 silently merged. Stop old Core instances before upgrading: parallel legacy writers
 and downgrade to the personal-preference implementation are unsupported.
 
+## Support status
+
+Every catalogue entry carries a `support` object in `GET /plugins`, in
+`GET /v1/api/workspaces/{workspaceId}/extensions` and in the extension returned
+by the `PUT .../extensions/{pluginId}` and `POST .../extensions/migrate`
+mutations. It says whether the
+entry has passed the integration contract. `GET .../extensions/legacy` is not
+covered: its entries are personal preference rows, not catalogue metadata, and
+carry no `support` field, even for known plugins.
+
+| `support.status` | Meaning |
+|---|---|
+| `experimental` | Authoring extension only; not tested against the integration contract. Default for every built-in entry. |
+| `compatible` | Passed the integration contract. Always published with `testedVersion` and `evidence`. |
+| `deprecated` | Kept for existing workflows; do not choose it for new work. |
+| `unsupported` | Known not to work. |
+
+Optional fields are `reason` (plain text), `testedVersion` (the adapter or
+extension version the evidence covers) and `evidence` (a reference such as an
+issue, test or document path; never a credential). Text fields are bounded and
+reject control characters. Core refuses to start if a built-in entry claims
+`compatible` without `testedVersion` and `evidence`. Stored catalogue documents
+without a status are read as `experimental`.
+
+Enablement and support status are separate. Enabling an extension means its
+nodes are available for authoring in the workspace editor. It does not mean the
+operator or CRDs are installed, that the integration is healthy, or that the
+entry is `compatible`, and it never changes `support`. Clients must treat a
+status value they do not recognize as not compatible instead of failing; later
+versions may add values.
+
+## Limits and legacy routes
+
 Lists contain at most512 preference rows; oversized rows above64KiB fail closed.
 Catalogue and template metadata are static examples, including catalogue version
 strings. `GET /plugins` remains a deprecated static catalogue alias200 without preference
