@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/pkg/api"
@@ -31,32 +30,6 @@ func getUserIDFromContext(c *gin.Context) (primitive.ObjectID, bool) {
 		return primitive.NilObjectID, false
 	}
 	return userID, true
-}
-
-func sanitizeWorkflowNodes(nodes []models.WorkflowNode) []models.WorkflowNode {
-	for i := range nodes {
-		if nodes[i].Data == nil {
-			continue
-		}
-
-		// Trim image field for deployment and statefulset nodes
-		if nodes[i].Type == "deployment" || nodes[i].Type == "statefulset" {
-			if image, ok := nodes[i].Data["image"].(string); ok {
-				nodes[i].Data["image"] = strings.TrimSpace(image)
-			}
-		}
-
-		// Trim name field for all nodes
-		if name, ok := nodes[i].Data["name"].(string); ok {
-			nodes[i].Data["name"] = strings.TrimSpace(name)
-		}
-
-		// Trim namespace field for all nodes
-		if namespace, ok := nodes[i].Data["namespace"].(string); ok {
-			nodes[i].Data["namespace"] = strings.TrimSpace(namespace)
-		}
-	}
-	return nodes
 }
 
 func GetTemplatesHandler(c *gin.Context) {

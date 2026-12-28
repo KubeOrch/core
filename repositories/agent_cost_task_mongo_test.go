@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
 	"github.com/stretchr/testify/require"
@@ -11,11 +17,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"os"
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
 )
 
 func TestAgentCostMongoEightSlotCASClaimReplayExpiryAndRestart(t *testing.T) {
@@ -27,9 +28,9 @@ func TestAgentCostMongoEightSlotCASClaimReplayExpiryAndRestart(t *testing.T) {
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	defer client.Disconnect(context.Background())
+	defer func() { _ = client.Disconnect(context.Background()) }()
 	db := client.Database("kubeorch_cost_task_test_" + primitive.NewObjectID().Hex())
-	defer db.Drop(context.Background())
+	defer func() { _ = db.Drop(context.Background()) }()
 	a, b := repositories.NewAgentCostTaskRepository(db), repositories.NewAgentCostTaskRepository(db)
 	require.NoError(t, a.EnsureIndexes(ctx))
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -160,9 +161,9 @@ func TestAgentCostMongoInterruptedCompletionRepairsAndInsertFailureFailsClosed(t
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	defer client.Disconnect(context.Background())
+	defer func() { _ = client.Disconnect(context.Background()) }()
 	db := client.Database("kubeorch_cost_fault_test_" + primitive.NewObjectID().Hex())
-	defer db.Drop(context.Background())
+	defer func() { _ = db.Drop(context.Background()) }()
 	repo := repositories.NewAgentCostTaskRepository(db)
 	require.NoError(t, repo.EnsureIndexes(ctx))
 	now := time.Now().UTC().Truncate(time.Millisecond)

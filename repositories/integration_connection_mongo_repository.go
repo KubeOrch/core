@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson"
@@ -53,7 +54,7 @@ func (r *IntegrationConnectionRepository) List(c context.Context, w primitive.Ob
 	if e != nil {
 		return nil, e
 	}
-	defer cur.Close(c)
+	defer func() { _ = cur.Close(c) }()
 	var out []models.IntegrationConnection
 	e = cur.All(c, &out)
 	return out, e

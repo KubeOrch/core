@@ -4,6 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/google/uuid"
@@ -13,10 +18,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"os"
-	"strings"
-	"testing"
-	"time"
 )
 
 type workflowTestAccess struct {
@@ -44,9 +45,9 @@ func TestWorkspaceWorkflowMongoAuthorityHistoryAndLegacy(t *testing.T) {
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
 	require.NoError(t, client.Ping(ctx, nil))
-	defer client.Disconnect(context.Background())
+	defer func() { _ = client.Disconnect(context.Background()) }()
 	db := client.Database("workflow_v2_" + primitive.NewObjectID().Hex())
-	defer db.Drop(context.Background())
+	defer func() { _ = db.Drop(context.Background()) }()
 	oldW, oldV, oldR, oldWS, oldE := database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl
 	database.WorkflowColl, database.WorkflowVersionColl, database.WorkflowRunColl, database.WorkspaceColl, database.EnvironmentColl = db.Collection("workflows"), db.Collection("workflow_versions"), db.Collection("workflow_runs"), db.Collection("workspaces"), db.Collection("environments")
 	defer func() {

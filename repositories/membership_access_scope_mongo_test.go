@@ -2,16 +2,17 @@ package repositories
 
 import (
 	"context"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/KubeOrch/core/models"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"os"
-	"sync"
-	"testing"
-	"time"
 )
 
 func TestMongoMembershipScopesRevisionPromotionAndCurrentLookup(t *testing.T) {
@@ -23,9 +24,9 @@ func TestMongoMembershipScopesRevisionPromotionAndCurrentLookup(t *testing.T) {
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	defer client.Disconnect(context.Background())
+	defer func() { _ = client.Disconnect(context.Background()) }()
 	db := client.Database("kubeorch_scope_" + primitive.NewObjectID().Hex())
-	defer db.Drop(context.Background())
+	defer func() { _ = db.Drop(context.Background()) }()
 	repo := &WorkspaceRepository{collection: db.Collection("workspaces")}
 	w, owner, user, member, e := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
 	now := time.Now().UTC().Truncate(time.Millisecond)

@@ -172,7 +172,7 @@ func allocationFor(app, env, component string, cost any, end time.Time) map[stri
 func TestApplicationCurrentAndPriorFilterBeforeTotalsAndComparison(t *testing.T) {
 	a, credentials := fixtureOpenCost(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == openCostHealthPath {
-			fmt.Fprint(w, `{"version":"v1.119.0"}`)
+			_, _ = fmt.Fprint(w, `{"version":"v1.119.0"}`)
 			return
 		}
 		cost := 20.
@@ -257,7 +257,7 @@ func TestSanitizedApplicationCostCurrentPriorAndCanvasNodeMapping(t *testing.T) 
 	s, app := deliveryFixture("test")
 	a, credentials := fixtureOpenCost(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == openCostHealthPath {
-			fmt.Fprint(w, `{"version":"v1.119.0"}`)
+			_, _ = fmt.Fprint(w, `{"version":"v1.119.0"}`)
 			return
 		}
 		cost := 6.

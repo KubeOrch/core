@@ -105,51 +105,6 @@ func (*RegistryService) GenerateDockerConfigJSON(context.Context, *models.Regist
 
 // Helper functions
 
-func (s *RegistryService) validateRegistry(registry *models.Registry) error {
-	if registry.Name == "" {
-		return fmt.Errorf("registry name is required")
-	}
-
-	switch registry.RegistryType {
-	case models.RegistryTypeDockerHub, models.RegistryTypeGHCR:
-		if registry.Credentials.Username == "" || registry.Credentials.Password == "" {
-			return fmt.Errorf("username and password/token are required")
-		}
-	case models.RegistryTypeECR:
-		if registry.Credentials.AccessKeyID == "" || registry.Credentials.SecretAccessKey == "" {
-			return fmt.Errorf("AWS access key ID and secret access key are required")
-		}
-		if registry.Credentials.Region == "" {
-			return fmt.Errorf("AWS region is required")
-		}
-		if registry.RegistryURL == "" {
-			return fmt.Errorf("ECR registry URL is required")
-		}
-	case models.RegistryTypeGCR:
-		if registry.Credentials.ServiceAccountJSON == "" {
-			return fmt.Errorf("service account JSON is required")
-		}
-	case models.RegistryTypeACR:
-		if registry.RegistryURL == "" {
-			return fmt.Errorf("ACR registry URL is required")
-		}
-		if registry.Credentials.ClientID == "" || registry.Credentials.ClientSecret == "" {
-			return fmt.Errorf("client ID and client secret are required")
-		}
-	case models.RegistryTypeCustom:
-		if registry.RegistryURL == "" {
-			return fmt.Errorf("registry URL is required")
-		}
-		if registry.Credentials.Username == "" || registry.Credentials.Password == "" {
-			return fmt.Errorf("username and password are required")
-		}
-	default:
-		return fmt.Errorf("unsupported registry type: %s", registry.RegistryType)
-	}
-
-	return nil
-}
-
 func (s *RegistryService) testConnection(ctx context.Context, registry *models.Registry) error {
 	switch registry.RegistryType {
 	case models.RegistryTypeDockerHub:
@@ -374,24 +329,6 @@ func (s *RegistryService) getECRAuthToken(ctx context.Context, registry *models.
 	}).Debug("Successfully obtained ECR auth token")
 
 	return parts[0], parts[1], nil // "AWS", <token>
-}
-
-func (s *RegistryService) getAuthCredentials(ctx context.Context, registry *models.Registry) (username, password string, err error) {
-	switch registry.RegistryType {
-	case models.RegistryTypeDockerHub, models.RegistryTypeGHCR, models.RegistryTypeCustom:
-		return registry.Credentials.Username, registry.Credentials.Password, nil
-	case models.RegistryTypeGCR:
-		// GCR uses _json_key as username and the service account JSON as password
-		return "_json_key", registry.Credentials.ServiceAccountJSON, nil
-	case models.RegistryTypeACR:
-		// ACR uses client ID and client secret
-		return registry.Credentials.ClientID, registry.Credentials.ClientSecret, nil
-	case models.RegistryTypeECR:
-		// ECR requires temporary token from AWS API
-		return s.getECRAuthToken(ctx, registry)
-	default:
-		return "", "", fmt.Errorf("unsupported registry type: %s", registry.RegistryType)
-	}
 }
 
 // Singleton instance

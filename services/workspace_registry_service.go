@@ -102,9 +102,6 @@ func registryBinding(row models.WorkspaceRegistry) string {
 	}
 	return binding
 }
-func registryReceiptBinding(row models.WorkspaceRegistry) string {
-	return "registry-create:v1:" + row.ID.Hex() + ":" + row.CreatedBy.Hex() + ":" + row.WorkspaceID.Hex()
-}
 func workspaceRegistryDTO(row models.WorkspaceRegistry) WorkspaceRegistryResponse {
 	w := ""
 	if !row.WorkspaceID.IsZero() {

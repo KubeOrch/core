@@ -52,7 +52,7 @@ func (r *WorkspaceExtensionRepository) initialize(ctx context.Context) error {
 		}
 		_, err = r.coll.Indexes().DropOne(ctx, "unique_user_plugin")
 		var command mongo.CommandError
-		if err != nil && !(errors.As(err, &command) && command.Code == 27) {
+		if err != nil && (!errors.As(err, &command) || command.Code != 27) {
 			return err
 		}
 	}
@@ -88,7 +88,7 @@ func (r *WorkspaceExtensionRepository) list(ctx context.Context, filter bson.M) 
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 	rows := []models.WorkspaceExtension{}
 	err = cursor.All(ctx, &rows)
 	if len(rows) > 512 {

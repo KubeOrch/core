@@ -48,7 +48,7 @@ func (r *AuditEventRepository) List(ctx context.Context, workspaceID primitive.O
 	if err != nil {
 		return nil, "", err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 	events := make([]models.AuditEvent, 0)
 	if err := cursor.All(ctx, &events); err != nil {
 		return nil, "", err

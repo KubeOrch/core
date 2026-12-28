@@ -61,7 +61,6 @@ var _ middleware.APITokenResourceResolver = apiTokenResourceResolver{}
 
 type workspaceResourceScopeResolver struct {
 	applications *repositories.EnvironmentApplicationRepository
-	plans        *repositories.PlanApprovalRepository
 }
 
 func (r workspaceResourceScopeResolver) GetEnvironment(ctx context.Context, w, id primitive.ObjectID) (*models.Environment, error) {

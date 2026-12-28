@@ -33,12 +33,6 @@ func notificationChannelFilter(scope models.NotificationChannelScope) bson.M {
 	}
 	return filter
 }
-func channelRevisionFilter(revision int64) interface{} {
-	if revision == 0 {
-		return bson.M{"$in": bson.A{nil, int64(0)}}
-	}
-	return revision
-}
 func (r *NotificationChannelRepository) Insert(ctx context.Context, ch models.NotificationChannel) error {
 	return ErrWorkspaceCredentialManagementRetired
 }

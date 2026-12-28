@@ -60,11 +60,11 @@ func (s *RegistryService) testRegistryBearerConnection(ctx context.Context, regi
 		return err
 	}
 	if first.StatusCode == http.StatusOK {
-		first.Body.Close()
+		_ = first.Body.Close()
 		return nil
 	}
 	if first.StatusCode != http.StatusUnauthorized {
-		first.Body.Close()
+		_ = first.Body.Close()
 		return fmt.Errorf("%s authentication rejected (HTTP %d)", provider.name, first.StatusCode)
 	}
 	var challenge string
@@ -72,13 +72,13 @@ func (s *RegistryService) testRegistryBearerConnection(ctx context.Context, regi
 		scheme, _, _ := strings.Cut(strings.TrimSpace(value), " ")
 		if strings.EqualFold(scheme, "Bearer") {
 			if challenge != "" {
-				first.Body.Close()
+				_ = first.Body.Close()
 				return fmt.Errorf("%s invalid authentication challenge", provider.name)
 			}
 			challenge = value
 		}
 	}
-	first.Body.Close()
+	_ = first.Body.Close()
 	parameters, err := parseRegistryBearerChallenge(challenge)
 	if err != nil || parameters["realm"] != provider.realm || parameters["service"] != provider.service {
 		return fmt.Errorf("%s invalid or untrusted authentication challenge", provider.name)
@@ -94,11 +94,11 @@ func (s *RegistryService) testRegistryBearerConnection(ctx context.Context, regi
 		return err
 	}
 	if exchange.StatusCode != http.StatusOK {
-		exchange.Body.Close()
+		_ = exchange.Body.Close()
 		return fmt.Errorf("%s token authentication rejected (HTTP %d)", provider.name, exchange.StatusCode)
 	}
 	body, readErr := io.ReadAll(io.LimitReader(exchange.Body, (64<<10)+1))
-	exchange.Body.Close()
+	_ = exchange.Body.Close()
 	if readErr != nil || len(body) > 64<<10 {
 		return fmt.Errorf("%s invalid token response", provider.name)
 	}
@@ -110,7 +110,7 @@ func (s *RegistryService) testRegistryBearerConnection(ctx context.Context, regi
 	if err != nil {
 		return err
 	}
-	verified.Body.Close()
+	_ = verified.Body.Close()
 	if verified.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s bearer authentication rejected (HTTP %d)", provider.name, verified.StatusCode)
 	}
@@ -176,7 +176,8 @@ func validRegistryBearerToken(token string) bool {
 			padding = true
 			continue
 		}
-		if padding || !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || strings.ContainsRune("._~+/-", character)) {
+		allowed := character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || strings.ContainsRune("._~+/-", character)
+		if padding || !allowed {
 			return false
 		}
 		useful++

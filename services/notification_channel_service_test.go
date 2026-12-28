@@ -81,7 +81,7 @@ func TestNotificationApprovedTransportRedactsAndRejectsRedirects(t *testing.T) {
 		data, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
 		require.Contains(t, string(data), "test")
-		http.Redirect(w, r, downstream.URL+"/private-response", 302)
+		http.Redirect(w, r, downstream.URL+"/private-response", http.StatusFound)
 	}))
 	defer receiver.Close()
 	t.Setenv("NOTIFICATION_ALLOWED_ORIGINS", receiver.URL+","+downstream.URL)

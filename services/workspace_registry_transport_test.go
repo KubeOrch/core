@@ -32,7 +32,7 @@ func TestRegistryPinnedDialFallsBackFromUnreachableIPv6ToCheckedIPv4(t *testing.
 	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
 	response, err := client.Get("http://already-checked.example/v2/")
 	require.NoError(t, err)
-	response.Body.Close()
+	_ = response.Body.Close()
 	require.Equal(t, 200, response.StatusCode)
 	require.EqualValues(t, 1, reached.Load())
 	ctx, cancel := context.WithCancel(t.Context())
@@ -63,7 +63,7 @@ func TestWorkspaceRegistryActualCustomProbeRejectsAnonymousRedirectAndSecretBodi
 		require.Equal(t, "fixture-password", password)
 		switch mode {
 		case "redirect":
-			http.Redirect(w, r, destination.URL+"/credential-trap", 302)
+			http.Redirect(w, r, destination.URL+"/credential-trap", http.StatusFound)
 		case "error":
 			w.WriteHeader(500)
 			_, _ = w.Write([]byte("fixture-password"))
@@ -112,7 +112,7 @@ func TestVerifyBuildManifestReadsActualBytesAndRejectsUntrustedDigest(t *testing
 		require.Equal(t, "/v2/fixture/image/manifests/build-fixture", r.URL.Path)
 		switch mode {
 		case "redirect":
-			http.Redirect(w, r, trap.URL+"/secret", 302)
+			http.Redirect(w, r, trap.URL+"/secret", http.StatusFound)
 			return
 		case "auth":
 			w.WriteHeader(401)

@@ -3,13 +3,14 @@ package repositories
 import (
 	"context"
 	"errors"
+	"time"
+
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"time"
 )
 
 var ErrAPITokenNotFound = errors.New("API token not found")
@@ -49,7 +50,7 @@ func (r *APITokenRepository) List(ctx context.Context, w, user primitive.ObjectI
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
+	defer func() { _ = cur.Close(ctx) }()
 	items := []models.APIToken{}
 	err = cur.All(ctx, &items)
 	return items, err

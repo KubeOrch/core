@@ -19,6 +19,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-
@@ -52,6 +55,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-
@@ -82,6 +88,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-
@@ -109,6 +118,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-
@@ -136,6 +148,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-
@@ -163,6 +178,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-
@@ -193,6 +211,9 @@ jobs:
     services:
       mongo:
         image: mongo:8.0.29@sha256:02a0cc7939f5ed38f30f9bc714ef5f682d49baf9350c54acf302ce833087fe8a
+        env:
+          # MongoDB 8.0 refuses to start on Linux 6.19+ unless glibc owns rseq (SERVER-121912).
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         ports:
           - 27017:27017
         options: >-

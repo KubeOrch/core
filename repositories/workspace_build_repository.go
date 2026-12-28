@@ -3,12 +3,13 @@ package repositories
 import (
 	"context"
 	"errors"
+	"time"
+
 	"github.com/KubeOrch/core/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"time"
 )
 
 var ErrBuildConflict = errors.New("build state conflict")
@@ -58,7 +59,7 @@ func (r *WorkspaceBuildRepository) List(ctx context.Context, w, a primitive.Obje
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
+	defer func() { _ = cur.Close(ctx) }()
 	jobs := []models.WorkspaceBuildJob{}
 	err = cur.All(ctx, &jobs)
 	return jobs, err

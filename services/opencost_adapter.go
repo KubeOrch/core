@@ -351,7 +351,6 @@ func (a *OpenCostAdapter) doJSON(ctx context.Context, base *url.URL, token, meth
 		response, requestErr := client.Do(req)
 		if requestErr != nil {
 			cancel()
-			lastErr = requestErr
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
 			}
@@ -364,7 +363,7 @@ func (a *OpenCostAdapter) doJSON(ctx context.Context, base *url.URL, token, meth
 			return nil, nil, ErrOpenCostDisconnected
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, a.maxBodySize+1))
-		response.Body.Close()
+		_ = response.Body.Close()
 		cancel()
 		if readErr != nil {
 			return nil, nil, fmt.Errorf("%w: response read failed", ErrOpenCostDisconnected)
@@ -497,10 +496,6 @@ func discoverVersion(body []byte) string {
 		return ""
 	}
 	return walk(value)
-}
-
-func parseAllocationResponse(body []byte, workspaceID, configuredCurrency string, window OpenCostQueryWindow, retrieved time.Time) (models.OpenCostCostResponse, error) {
-	return parseScopedAllocationResponse(body, OpenCostQuery{WorkspaceID: workspaceID}, configuredCurrency, window, retrieved)
 }
 
 func parseScopedAllocationResponse(body []byte, query OpenCostQuery, configuredCurrency string, window OpenCostQueryWindow, retrieved time.Time) (models.OpenCostCostResponse, error) {
@@ -860,15 +855,6 @@ func firstProperty(properties map[string]string, keys ...string) string {
 
 func allocationKey(value models.CostAttribution) string {
 	return strings.Join([]string{string(value.Status), value.WorkspaceID, value.Application, value.Environment, value.Component, value.Release}, "\x00")
-}
-
-func efficiencyStatus(items []models.CostAllocation) models.CostDataStatus {
-	for _, item := range items {
-		if item.Efficiency.Status == models.CostAvailable {
-			return models.CostAvailable
-		}
-	}
-	return models.CostUnavailable
 }
 
 func compareCosts(current, previous float64, currency string) models.CostComparison {

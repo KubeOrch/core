@@ -7,11 +7,12 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
-	"github.com/KubeOrch/core/models"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/KubeOrch/core/models"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 var (
@@ -30,9 +31,6 @@ type AgentStore interface {
 	UpdateSession(models.AgentSession) error
 	ConsumeEnrollment(primitive.ObjectID, string, time.Time) (models.AgentRegistration, bool)
 	AuthenticateSession(primitive.ObjectID, string) (models.AgentSession, bool)
-}
-type agentRevoker interface {
-	RevokeRegistration(primitive.ObjectID, time.Time) bool
 }
 type MemoryAgentStore struct {
 	mu            sync.RWMutex

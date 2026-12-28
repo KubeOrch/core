@@ -2,15 +2,16 @@ package repositories
 
 import (
 	"context"
+	"os"
+	"testing"
+	"time"
+
 	"github.com/KubeOrch/core/models"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"os"
-	"testing"
-	"time"
 )
 
 func TestMongoWorkspaceBuildClaimsCancelExpiryAndPublicationAreFenced(t *testing.T) {
@@ -22,9 +23,9 @@ func TestMongoWorkspaceBuildClaimsCancelExpiryAndPublicationAreFenced(t *testing
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	defer client.Disconnect(context.Background())
+	defer func() { _ = client.Disconnect(context.Background()) }()
 	db := client.Database("build_claims_" + primitive.NewObjectID().Hex())
-	defer db.Drop(context.Background())
+	defer func() { _ = db.Drop(context.Background()) }()
 	repo := NewWorkspaceBuildRepository(db)
 	require.NoError(t, repo.EnsureIndexes(ctx))
 	w, a, u := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()

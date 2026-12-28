@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 	"math/big"
 	"net"
 	"net/url"
@@ -20,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // This acceptance test uses only the explicitly provided disposable kind
@@ -68,7 +69,9 @@ func TestHelmInstallRestartAndNamespaceRBAC(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("fixture build: %v %s", err, out)
 	}
-	os.WriteFile(filepath.Join(temp, "Dockerfile"), []byte("FROM gcr.io/distroless/static-debian12:nonroot\nCOPY gateway /gateway\nENTRYPOINT [\"/gateway\"]\n"), 0600)
+	if err := os.WriteFile(filepath.Join(temp, "Dockerfile"), []byte("FROM gcr.io/distroless/static-debian12:nonroot\nCOPY gateway /gateway\nENTRYPOINT [\"/gateway\"]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	gatewayImage := "kubeorch-acceptance-gateway:" + id
 	agentImage := "kubeorch-acceptance-agent:" + id
 	run(temp, "docker", "build", "-t", gatewayImage, ".")
@@ -79,12 +82,14 @@ func TestHelmInstallRestartAndNamespaceRBAC(t *testing.T) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		exec.CommandContext(ctx, "helm", "uninstall", release, "--kubeconfig", kubeconfig, "--namespace", ns).Run()
-		exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "delete", "namespace", ns, "--wait=true", "--timeout=50s").Run()
-		exec.Command("docker", "image", "rm", gatewayImage, agentImage).Run()
+		_ = exec.CommandContext(ctx, "helm", "uninstall", release, "--kubeconfig", kubeconfig, "--namespace", ns).Run()
+		_ = exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "delete", "namespace", ns, "--wait=true", "--timeout=50s").Run()
+		_ = exec.Command("docker", "image", "rm", gatewayImage, agentImage).Run()
 	})
 	createCertificates(t, temp, "gateway."+ns+".svc", id)
-	os.WriteFile(filepath.Join(temp, "enrollment-token"), []byte("disposable-fixture-"+id), 0600)
+	if err := os.WriteFile(filepath.Join(temp, "enrollment-token"), []byte("disposable-fixture-"+id), 0600); err != nil {
+		t.Fatal(err)
+	}
 	kube("-n", ns, "create", "secret", "generic", "fixture-tls", "--from-file=ca.crt="+filepath.Join(temp, "ca.crt"), "--from-file=tls.crt="+filepath.Join(temp, "client.crt"), "--from-file=tls.key="+filepath.Join(temp, "client.key"), "--from-file=server.crt="+filepath.Join(temp, "server.crt"), "--from-file=server.key="+filepath.Join(temp, "server.key"))
 	kube("-n", ns, "create", "secret", "generic", "fixture-enrollment", "--from-file=enrollment-token="+filepath.Join(temp, "enrollment-token"))
 	manifest := []any{
@@ -94,7 +99,9 @@ func TestHelmInstallRestartAndNamespaceRBAC(t *testing.T) {
 	for i, item := range manifest {
 		b, _ := json.Marshal(item)
 		p := filepath.Join(temp, "fixture-"+string(rune('0'+i))+".json")
-		os.WriteFile(p, b, 0600)
+		if err := os.WriteFile(p, b, 0600); err != nil {
+			t.Fatal(err)
+		}
 		kube("apply", "-f", p)
 	}
 	kube("-n", ns, "wait", "--for=condition=Ready", "pod/gateway", "--timeout=90s")
@@ -148,7 +155,9 @@ func TestHelmInstallRestartAndNamespaceRBAC(t *testing.T) {
 	values := map[string]any{"image": map[string]any{"repository": "kubeorch-acceptance-agent", "tag": id, "localTest": true, "pullPolicy": "Never"}, "endpoint": "https://gateway." + ns + ".svc:8443/v1", "registrationId": id, "tls": map[string]any{"existingSecret": "fixture-tls"}, "enrollment": map[string]any{"existingSecret": "fixture-enrollment"}, "observe": map[string]any{"namespace": ns, "resources": []any{map[string]string{"group": "", "version": "v1", "resource": "configmaps"}}}, "networkPolicy": policy}
 	b, _ := json.Marshal(values)
 	valuesPath := filepath.Join(temp, "values.json")
-	os.WriteFile(valuesPath, b, 0600)
+	if err := os.WriteFile(valuesPath, b, 0600); err != nil {
+		t.Fatal(err)
+	}
 	run(agentRoot, "helm", "upgrade", "--install", release, "charts/kubeorch-agent", "--kubeconfig", kubeconfig, "--namespace", ns, "-f", valuesPath, "--wait", "--timeout", "2m")
 	t.Logf("Helm installation ready with NetworkPolicy enabled: gateway=%v port=8443 Kubernetes API=%v backend-port=%d; DNS limited to kube-dns", controlCIDRs, apiCIDRs, apiPort)
 	account := "system:serviceaccount:" + ns + ":" + release + "-agent"
@@ -175,7 +184,9 @@ func TestHelmInstallRestartAndNamespaceRBAC(t *testing.T) {
 	// and restart into fresh connections with no existing conntrack state.
 	policy["controlPlaneCIDRs"] = []string{"192.0.2.99/32"}
 	b, _ = json.Marshal(values)
-	os.WriteFile(valuesPath, b, 0600)
+	if err := os.WriteFile(valuesPath, b, 0600); err != nil {
+		t.Fatal(err)
+	}
 	run(agentRoot, "helm", "upgrade", release, "charts/kubeorch-agent", "--kubeconfig", kubeconfig, "--namespace", ns, "-f", valuesPath)
 	// Policy programming is asynchronous. Settle the existing-pod rule update
 	// before creating a fresh pod/connection for the negative check.
@@ -267,7 +278,9 @@ func TestHelmInstallRestartAndNamespaceRBAC(t *testing.T) {
 	t.Logf("Fresh Agent stayed live but unready with Core egress blocked for 20 seconds (%d readiness checks); gateway remained ready", checks)
 	policy["controlPlaneCIDRs"] = controlCIDRs
 	b, _ = json.Marshal(values)
-	os.WriteFile(valuesPath, b, 0600)
+	if err := os.WriteFile(valuesPath, b, 0600); err != nil {
+		t.Fatal(err)
+	}
 	run(agentRoot, "helm", "upgrade", release, "charts/kubeorch-agent", "--kubeconfig", kubeconfig, "--namespace", ns, "-f", valuesPath, "--wait", "--timeout", "2m")
 	kube("-n", ns, "exec", blockedPod, "--", "/agent", "probe", "-ready")
 	t.Log("Helm install, consumed-enrollment restart, RBAC negatives and enforced NetworkPolicy allow/deny/restore recovery passed")
@@ -283,7 +296,9 @@ func createCertificates(t *testing.T, dir, dns, id string) {
 		t.Fatal(err)
 	}
 	ca, _ := x509.ParseCertificate(caDER)
-	os.WriteFile(filepath.Join(dir, "ca.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0600)
+	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for i, name := range []string{"server", "client"} {
 		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		c := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 2)), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
@@ -300,7 +315,11 @@ func createCertificates(t *testing.T, dir, dns, id string) {
 			t.Fatal(err)
 		}
 		kd, _ := x509.MarshalPKCS8PrivateKey(key)
-		os.WriteFile(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600)
-		os.WriteFile(filepath.Join(dir, name+".key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0600)
+		if err := os.WriteFile(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

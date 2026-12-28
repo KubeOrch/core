@@ -126,7 +126,7 @@ func TestMongoProductionRouterRegistryOwnershipEncryptionAndAudit(t *testing.T) 
 	require.Equal(t, id, audit.Items[0].ResourceID)
 	allEvents, err := database.AuditEventColl.Find(t.Context(), bson.M{"workspace_id": workspace, "action": bson.M{"$in": bson.A{"registry.created", "registry.tested"}}})
 	require.NoError(t, err)
-	defer allEvents.Close(t.Context())
+	defer func() { _ = allEvents.Close(t.Context()) }()
 	var events []models.AuditEvent
 	require.NoError(t, allEvents.All(t.Context(), &events))
 	require.Len(t, events, 4)

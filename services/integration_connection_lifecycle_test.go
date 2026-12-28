@@ -236,7 +236,7 @@ func TestIntegrationDetectDiscardsResultAfterConcurrentRotationOrRemoval(t *test
 					close(started)
 					<-release
 				}
-				fmt.Fprint(w, `{"version":"v1.119.0"}`)
+				_, _ = fmt.Fprint(w, `{"version":"v1.119.0"}`)
 			})
 			cipher, _ := NewAESCredentialCipher([]byte("01234567890123456789012345678901"))
 			store := repositories.NewIntegrationConnectionMemoryStore()

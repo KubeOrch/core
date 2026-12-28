@@ -97,9 +97,6 @@ func channelBinding(ch models.NotificationChannel) string {
 	}
 	return binding
 }
-func channelCreateBinding(ch models.NotificationChannel) string {
-	return "notification-create:v1:" + ch.ID.Hex() + ":" + ch.UserID.Hex() + ":" + ch.WorkspaceID.Hex()
-}
 func (s *NotificationChannelService) seal(ch models.NotificationChannel, values map[string]interface{}) (string, error) {
 	if s.cipher == nil || s.decrypt == nil {
 		return "", ErrChannelEncryption

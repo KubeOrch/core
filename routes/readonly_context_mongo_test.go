@@ -3,6 +3,12 @@ package routes
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
 	"github.com/KubeOrch/core/database"
 	"github.com/KubeOrch/core/models"
 	"github.com/KubeOrch/core/repositories"
@@ -14,11 +20,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"testing"
-	"time"
 )
 
 func TestMongoReadOnlyContextProductionRoutesAuditAndTokenGrants(t *testing.T) {
@@ -53,8 +54,8 @@ func TestMongoReadOnlyContextProductionRoutesAuditAndTokenGrants(t *testing.T) {
 		database.APITokenColl = oldTokens
 		database.AgentRegistrationColl = oldAgents
 		database.AgentSessionColl = oldSessions
-		db.Drop(context.Background())
-		client.Disconnect(context.Background())
+		_ = db.Drop(context.Background())
+		_ = client.Disconnect(context.Background())
 	})
 	w, e, user, app := primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID(), primitive.NewObjectID()
 	scope := &models.ResourceAccessScope{Environments: []models.EnvironmentNamespaceGrant{{EnvironmentID: e.Hex(), Namespaces: []string{"apps"}}}}

@@ -173,15 +173,21 @@ func TestObservationExpiryAndCurrentCapabilityAreRechecked(t *testing.T) {
 	f := newObserveFixture(t)
 	session := f.session
 	session.ExpiresAt = time.Now().Add(-time.Second)
-	f.agents.PutSession(session)
+	if err := f.agents.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.service.Ingest(context.Background(), f.session.ID, f.credential, f.batch(1)); !errors.Is(err, services.ErrAgentExpired) {
 		t.Fatalf("expired source accepted: %v", err)
 	}
 	session.ExpiresAt = time.Now().Add(time.Minute)
-	f.agents.PutSession(session)
+	if err := f.agents.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
 	registration, _ := f.agents.GetRegistration(f.registration.ID)
 	registration.Capabilities = []string{"metrics"}
-	f.agents.PutRegistration(registration)
+	if err := f.agents.PutRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.service.Ingest(context.Background(), f.session.ID, f.credential, f.batch(1)); !errors.Is(err, services.ErrAgentCapability) {
 		t.Fatalf("capability demotion ignored: %v", err)
 	}
