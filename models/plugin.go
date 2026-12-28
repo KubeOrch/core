@@ -44,8 +44,13 @@ type Plugin struct {
 	CRDGroup    string           `json:"crdGroup" bson:"crd_group"`
 	CRDKinds    []string         `json:"crdKinds" bson:"crd_kinds"`
 	NodeTypes   []PluginNodeType `json:"nodeTypes" bson:"node_types"`
-	CreatedAt   time.Time        `json:"createdAt" bson:"created_at"`
-	UpdatedAt   time.Time        `json:"updatedAt" bson:"updated_at"`
+	// Support records whether the entry has passed the integration contract.
+	// It is catalogue metadata only: enabling an entry makes its nodes
+	// available for authoring and never means an operator is installed or
+	// healthy.
+	Support   PluginSupport `json:"support" bson:"support"`
+	CreatedAt time.Time     `json:"createdAt" bson:"created_at"`
+	UpdatedAt time.Time     `json:"updatedAt" bson:"updated_at"`
 }
 
 // PluginNodeType defines a workflow node type provided by a plugin
@@ -79,8 +84,10 @@ type UserPlugin struct {
 	UpdatedAt time.Time          `json:"updatedAt" bson:"updated_at"`
 }
 
-// BuiltInPlugins contains the predefined CRD plugins
-var BuiltInPlugins = []Plugin{
+// BuiltInPlugins contains the predefined CRD plugins. Entries without explicit
+// support metadata default to experimental because no built-in entry has
+// recorded integration-contract evidence yet.
+var BuiltInPlugins = withDefaultPluginSupport([]Plugin{
 	// ============================================
 	// VIRTUALIZATION
 	// ============================================
@@ -1721,4 +1728,4 @@ var BuiltInPlugins = []Plugin{
 			},
 		},
 	},
-}
+})

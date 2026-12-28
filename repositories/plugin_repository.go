@@ -83,6 +83,9 @@ func (r *PluginRepository) ListAll(ctx context.Context) ([]models.Plugin, error)
 	if err := cursor.All(ctx, &plugins); err != nil {
 		return nil, fmt.Errorf("failed to decode plugins: %w", err)
 	}
+	for i := range plugins {
+		plugins[i].Support = plugins[i].Support.Normalized()
+	}
 
 	return plugins, nil
 }
@@ -97,5 +100,6 @@ func (r *PluginRepository) GetByID(ctx context.Context, id string) (*models.Plug
 		}
 		return nil, fmt.Errorf("failed to get plugin: %w", err)
 	}
+	plugin.Support = plugin.Support.Normalized()
 	return &plugin, nil
 }
