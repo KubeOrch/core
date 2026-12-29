@@ -115,3 +115,21 @@ func TestLoadTemplatesReportsDuplicateAndMissingIDs(t *testing.T) {
 		t.Fatalf("expected valid template to load: %v", err)
 	}
 }
+
+func TestLoadTemplatesKeepsIDErrorsWhenWalkFails(t *testing.T) {
+	root := t.TempDir()
+	writeMetadata(t, root, "a", "id: core/dup\ndisplayName: First\n")
+	writeMetadata(t, root, "b", "id: core/dup\ndisplayName: Second\n")
+	writeMetadata(t, root, "c", "id: [not-valid-yaml\n")
+
+	registry := NewRegistry(root)
+	err := registry.LoadTemplates()
+	if err == nil {
+		t.Fatal("expected an error for the duplicate ID and invalid metadata")
+	}
+	for _, expected := range []string{`duplicate template id "core/dup"`, "failed to load metadata", "c/metadata.yaml"} {
+		if !strings.Contains(err.Error(), expected) {
+			t.Fatalf("expected error to contain %q, got %q", expected, err.Error())
+		}
+	}
+}

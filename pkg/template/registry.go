@@ -106,15 +106,15 @@ func (r *Registry) LoadTemplates() error {
 
 		return nil
 	})
-	if err != nil {
+	logrus.Infof("Loaded %d templates total", len(r.templates))
+	if len(loadErrors) == 0 {
 		return err
 	}
-
-	logrus.Infof("Loaded %d templates total", len(r.templates))
-	if len(loadErrors) > 0 {
-		return errors.New(strings.Join(loadErrors, "\n"))
+	idErr := errors.New(strings.Join(loadErrors, "\n"))
+	if err != nil {
+		return errors.Join(idErr, err)
 	}
-	return nil
+	return idErr
 }
 
 // loadMetadataFile loads a single metadata file
