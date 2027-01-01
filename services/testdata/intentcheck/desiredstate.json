@@ -1,0 +1,67 @@
+{
+  "nodes": [
+    {
+      "id": "agent-daemon",
+      "type": "daemonset",
+      "position": {"x": 0, "y": 0},
+      "data": {"templateValues": {
+        "Name": "node-agent",
+        "Namespace": "observability",
+        "Image": "ghcr.io/example/node-agent:1.4.0",
+        "HostNetwork": true,
+        "HostPID": true,
+        "SecurityContext": {"Privileged": true, "RunAsUser": 0, "Capabilities": ["SYS_ADMIN", "NET_ADMIN"]},
+        "VolumeMounts": [{"Name": "docker", "Type": "hostPath", "MountPath": "/var/run/docker.sock", "HostPath": "/var/run/docker.sock"}],
+        "Env": {"CLUSTER_TOKEN": "plaintext-token"},
+        "Resources": {"Requests": {"CPU": "100m", "Memory": "128Mi"}}
+      }}
+    },
+    {
+      "id": "api",
+      "type": "deployment",
+      "position": {"x": 220, "y": 0},
+      "data": {"templateValues": {
+        "Name": "api",
+        "Namespace": "checkout",
+        "Image": "example/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Port": 8080
+      }}
+    },
+    {
+      "id": "api-ingress",
+      "type": "ingress",
+      "position": {"x": 440, "y": 0},
+      "data": {"templateValues": {
+        "Name": "api",
+        "Namespace": "checkout",
+        "Host": "api.example.com",
+        "ServiceName": "api",
+        "ServicePort": 80
+      }}
+    },
+    {
+      "id": "api-service",
+      "type": "service",
+      "position": {"x": 220, "y": 180},
+      "data": {"templateValues": {
+        "Name": "api",
+        "Namespace": "checkout",
+        "Type": "LoadBalancer",
+        "TargetApp": "api",
+        "Port": 80,
+        "TargetPort": 8080
+      }}
+    },
+    {
+      "id": "batch",
+      "type": "cronjob",
+      "position": {"x": 0, "y": 180},
+      "data": {"templateValues": {
+        "Name": "batch",
+        "Schedule": "0 * * * *",
+        "Image": "busybox:1.36"
+      }}
+    }
+  ],
+  "edges": []
+}
