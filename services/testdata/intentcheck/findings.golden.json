@@ -1,0 +1,106 @@
+[
+  {
+    "code": "CAPABILITIES_ADDED",
+    "severity": "high",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.containers[0].securityContext.capabilities.add",
+    "message": "Container \"node-agent\" adds Linux capabilities beyond the default set."
+  },
+  {
+    "code": "HOSTPATH_VOLUME",
+    "severity": "high",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.volumes[0].hostPath.path",
+    "message": "Pod mounts the host path \"/var/run/docker.sock\", which exposes node files to the container."
+  },
+  {
+    "code": "HOST_NETWORK_ENABLED",
+    "severity": "high",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.hostNetwork",
+    "message": "Pod runs in the host network namespace, so it can reach node-local services and bind host ports."
+  },
+  {
+    "code": "HOST_PID_ENABLED",
+    "severity": "high",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.hostPID",
+    "message": "Pod shares the host PID namespace, so it can see and signal node processes."
+  },
+  {
+    "code": "IMAGE_TAG_MUTABLE",
+    "severity": "medium",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.containers[0].image",
+    "message": "Container \"node-agent\" uses image \"ghcr.io/example/node-agent:1.4.0\", which is not pinned to a digest, so the deployed content can change under the same reference."
+  },
+  {
+    "code": "PLAINTEXT_CREDENTIAL_ENV",
+    "severity": "high",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.containers[0].env[0].value",
+    "message": "Environment variable \"CLUSTER_TOKEN\" looks like a credential and carries a plaintext value, which is written into exported YAML."
+  },
+  {
+    "code": "PRIVILEGED_CONTAINER",
+    "severity": "high",
+    "nodeId": "agent-daemon",
+    "componentLabel": "agent-daemon",
+    "fieldPath": "spec.template.spec.containers[0].securityContext.privileged",
+    "message": "Container \"node-agent\" runs privileged, which grants full access to the node."
+  },
+  {
+    "code": "MISSING_RESOURCE_REQUESTS",
+    "severity": "low",
+    "nodeId": "api",
+    "componentLabel": "api",
+    "fieldPath": "spec.template.spec.containers[0].resources.requests",
+    "message": "Container \"api\" sets no CPU or memory requests, so the pod has no scheduling guarantee."
+  },
+  {
+    "code": "INGRESS_WITHOUT_TLS",
+    "severity": "medium",
+    "nodeId": "api-ingress",
+    "componentLabel": "api-ingress",
+    "fieldPath": "spec.tls",
+    "message": "Ingress has no TLS entry, so its hosts are served over plaintext HTTP."
+  },
+  {
+    "code": "PUBLIC_SERVICE_EXPOSURE",
+    "severity": "medium",
+    "nodeId": "api-service",
+    "componentLabel": "api-service",
+    "fieldPath": "spec.type",
+    "message": "Service type LoadBalancer accepts traffic from every source because loadBalancerSourceRanges is not set."
+  },
+  {
+    "code": "DEFAULT_NAMESPACE",
+    "severity": "low",
+    "nodeId": "batch",
+    "componentLabel": "batch",
+    "fieldPath": "metadata.namespace",
+    "message": "Workload is generated in the default namespace; set Namespace on the node to place it in a dedicated namespace."
+  },
+  {
+    "code": "IMAGE_TAG_MUTABLE",
+    "severity": "medium",
+    "nodeId": "batch",
+    "componentLabel": "batch",
+    "fieldPath": "spec.jobTemplate.spec.template.spec.containers[0].image",
+    "message": "Container \"batch\" uses image \"busybox:1.36\", which is not pinned to a digest, so the deployed content can change under the same reference."
+  },
+  {
+    "code": "MISSING_RESOURCE_REQUESTS",
+    "severity": "low",
+    "nodeId": "batch",
+    "componentLabel": "batch",
+    "fieldPath": "spec.jobTemplate.spec.template.spec.containers[0].resources.requests",
+    "message": "Container \"batch\" sets no CPU or memory requests, so the pod has no scheduling guarantee."
+  }
+]
