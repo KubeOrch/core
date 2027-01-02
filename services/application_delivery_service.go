@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/KubeOrch/core/models"
+	"github.com/KubeOrch/core/pkg/intentcheck"
 	"github.com/KubeOrch/core/pkg/managedmanifest"
 	"github.com/KubeOrch/core/pkg/template"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -135,8 +136,9 @@ func (s *ApplicationDeliveryService) Manifests(ctx context.Context, workspaceID,
 	encoded, _ := json.Marshal(application.DesiredState)
 	digest := sha256.Sum256(encoded)
 	revision := "r-" + hex.EncodeToString(digest[:12])
-	result := models.ApplicationManifestResponse{WorkspaceID: workspaceID.Hex(), ApplicationID: applicationID.Hex(), EnvironmentID: application.EnvironmentID.Hex(), Revision: revision, Components: components, Manifests: []map[string]any{}}
+	result := models.ApplicationManifestResponse{WorkspaceID: workspaceID.Hex(), ApplicationID: applicationID.Hex(), EnvironmentID: application.EnvironmentID.Hex(), Revision: revision, Components: components, Manifests: []map[string]any{}, Findings: []models.ApplicationFinding{}}
 	seenResources := map[string]bool{}
+	checkNodes := make([]intentcheck.Node, 0, len(nodes))
 	for _, node := range nodes {
 		expectedKind, supported := managedKinds[node.Type]
 		if !supported {
@@ -160,6 +162,7 @@ func (s *ApplicationDeliveryService) Manifests(ctx context.Context, workspaceID,
 			}
 		}
 		identity := managedmanifest.Identity{WorkspaceID: workspaceID.Hex(), ApplicationID: applicationID.Hex(), EnvironmentID: application.EnvironmentID.Hex(), Component: managedmanifest.ComponentLabel(node.ID), Release: revision}
+		stampedForNode := make([]map[string]any, 0, len(manifests))
 		for _, manifest := range manifests {
 			if manifest["kind"] != expectedKind {
 				return result, fmt.Errorf("%w: generated kind does not match node type", ErrInvalidApplicationData)
@@ -202,9 +205,22 @@ func (s *ApplicationDeliveryService) Manifests(ctx context.Context, workspaceID,
 				return result, fmt.Errorf("%w: generated manifests exceed two MiB", ErrInvalidApplicationData)
 			}
 			result.Manifests = append(result.Manifests, stamped)
+			stampedForNode = append(stampedForNode, stamped)
 		}
+		checkNodes = append(checkNodes, intentcheck.Node{ID: node.ID, Type: node.Type, ComponentLabel: managedmanifest.ComponentLabel(node.ID), Manifests: stampedForNode})
 	}
+	result.Findings = applicationFindings(intentcheck.Check(checkNodes))
 	return result, nil
+}
+
+// applicationFindings converts offline intent-check results into the additive
+// response field, keeping the pkg type out of the API model.
+func applicationFindings(findings []intentcheck.Finding) []models.ApplicationFinding {
+	converted := make([]models.ApplicationFinding, 0, len(findings))
+	for _, finding := range findings {
+		converted = append(converted, models.ApplicationFinding{Code: finding.Code, Severity: string(finding.Severity), NodeID: finding.NodeID, ComponentLabel: finding.ComponentLabel, FieldPath: finding.FieldPath, Message: finding.Message})
+	}
+	return converted
 }
 
 func (s *ApplicationDeliveryService) Costs(ctx context.Context, workspaceID, applicationID, integrationID primitive.ObjectID, query OpenCostQuery) (models.ApplicationCostResponse, error) {
