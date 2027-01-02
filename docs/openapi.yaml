@@ -5527,7 +5527,7 @@ paths:
       tags: [Applications]
       operationId: exportApplicationManifests
       summary: Generate managed manifests from saved application nodes
-      description: Read-only generation of desiredState.nodes. Nodes use existing WorkflowNode identity/type/position/data with exactly one data.manifest or data.templateValues object. Core templates are selected by an allowlisted node type. Reserved labels and server-derived revision are stamped on resource and Pod template metadata. Conflicting identities and invalid selectors are rejected. No Kubernetes apply is performed.
+      description: Read-only generation of desiredState.nodes. Nodes use existing WorkflowNode identity/type/position/data with exactly one data.manifest or data.templateValues object. Core templates are selected by an allowlisted node type. Reserved labels and server-derived revision are stamped on resource and Pod template metadata. Conflicting identities and invalid selectors are rejected. Additive findings come from a pure offline intent pass with no cluster client or network access; they never block the export. No Kubernetes apply is performed.
       x-stability-level: beta
       x-kubeorch-workspace-boundary: workspace
       x-kubeorch-required-scopes: [applications:read]
@@ -16475,7 +16475,7 @@ components:
         componentLabel: { type: string, maxLength: 63 }
     ApplicationManifestResponse:
       type: object
-      required: [workspaceId, applicationId, environmentId, revision, components, manifests, yaml]
+      required: [workspaceId, applicationId, environmentId, revision, components, manifests, findings, yaml]
       properties:
         workspaceId: { type: string }
         applicationId: { type: string }
@@ -16483,7 +16483,21 @@ components:
         revision: { type: string, description: Deterministic server-derived desired-state revision used as kubeorch.io/release. }
         components: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/ApplicationComponent" } }
         manifests: { type: array, items: { type: object, additionalProperties: true } }
+        findings:
+          type: array
+          description: Offline intent-check results for the generated manifests. Additive information only; a finding never blocks the export.
+          items: { $ref: "#/components/schemas/ApplicationFinding" }
         yaml: { type: string, description: Generated manifests separated with YAML document separators. }
+    ApplicationFinding:
+      type: object
+      required: [code, severity, nodeId, componentLabel, fieldPath, message]
+      properties:
+        code: { type: string, description: "Stable check code; the fixed set is documented in docs/APPLICATION_MANIFESTS_AND_COSTS.md." }
+        severity: { type: string, enum: [high, medium, low], description: "Informational rank only; findings are reported, never enforced." }
+        nodeId: { type: string, description: Saved node the finding belongs to. }
+        componentLabel: { type: string, maxLength: 63 }
+        fieldPath: { type: string, description: "Dotted path from the manifest root, for example spec.template.spec.containers[0].image." }
+        message: { type: string, description: Human-readable explanation that never repeats a credential value. }
     ApplicationComponentCost:
       allOf:
         - $ref: "#/components/schemas/ApplicationComponent"
